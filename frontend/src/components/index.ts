@@ -78,6 +78,7 @@ export {
 } from './onboarding/tours';
 export { useCountUp, useWebSocket, useDebouncedValue, useLocalStorage, useClickOutside } from '@/hooks';
 export { useToast, ToastProvider } from '@/components/ui/toast';
+export { Unavailable } from '@/components/ui/unavailable';
 export type { Toast, ToastVariant } from '@/components/ui/toast';
 export { usePolling } from '@/hooks/use-polling';
 export type { PollingState } from '@/hooks/use-polling';

@@ -40,6 +40,7 @@ Only `verified` and `pilot` may be advertised as available.
 | OPS-002 | Backup/restore evidence | implemented | Docs and scripts; no restore test run |
 | WEB-001 | Truthful public landing page | verified (copy) | Rewritten; visual review pending |
 | WEB-002 | Dev-only routes excluded from production | blocked | `dashboard/dev/*`, `/graphql/playground` still routable |
+| WEB-003 | A withheld capability is shown as unavailable, never as zero | implemented | `Unavailable` component, `isWithheld`, analytics page; other screens pending |
 | SEC-007 | Default-deny API boundary; identity headers come from the token | verified | `tests/test_default_deny.py` (public list reviewed, other routes 401) |
 | SEC-008 | Withhold invented results instead of returning them | implemented | `shared/core/withheld.py`, 48 routes, ADR 0006 |
 | AI-005 | CENTRAL-BRAIN gateway client (register, submit, poll, cancel, health) | implemented | `shared/brain/`, `tests/test_brain_client.py`; no live project configured |

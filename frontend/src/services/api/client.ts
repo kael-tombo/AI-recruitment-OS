@@ -135,15 +135,24 @@ class APIClient {
     }
 
     if (!response.ok) {
-      let detail = '';
+      let detail: unknown = '';
+      let code: string | undefined;
+      let capability: string | undefined;
       try {
         const body = await response.json();
-        detail = body?.detail || body?.message || '';
-        if (Array.isArray(detail)) detail = detail.map((d) => d.msg).join('; ');
+        detail = body?.detail ?? body?.message ?? '';
+        if (Array.isArray(detail)) detail = detail.map((d) => d?.msg ?? '').join('; ');
+        if (detail && typeof detail === 'object') {
+          const structured = detail as { code?: string; capability?: string; message?: string };
+          code = structured.code;
+          capability = structured.capability;
+          detail = structured.message || '';
+        }
       } catch {
         /* noop */
       }
-      throw new APIError(detail || `API error: ${response.status}`, response.status);
+      const message = typeof detail === 'string' && detail ? detail : `API error: ${response.status}`;
+      throw new APIError(message, response.status, code, capability);
     }
 
     if (response.status === 204) return undefined as T;
@@ -1809,10 +1818,25 @@ class APIClient {
 }
 
 class APIError extends Error {
-  constructor(message: string, public status: number) {
+  constructor(
+    message: string,
+    public status: number,
+    /** Machine-readable code from the API, e.g. "capability_withheld". */
+    public code?: string,
+    /** The capability the API refuses to serve, when it says so. */
+    public capability?: string,
+  ) {
     super(message);
     this.name = 'APIError';
   }
+}
+
+/**
+ * The API answers 501 with `capability_withheld` when it has no real result.
+ * A screen must say "not available yet", not show zeroes or an error code.
+ */
+export function isWithheld(error: unknown): boolean {
+  return error instanceof APIError && (error.status === 501 || error.code === 'capability_withheld');
 }
 
 export const api = new APIClient();

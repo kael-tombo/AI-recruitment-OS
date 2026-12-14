@@ -258,3 +258,48 @@ run stands at 128 passed for the backend set and a passing frontend build.
 ### Next action
 
 RESUME-004 first: it is the only path that can move G2 and G3.
+
+## Batch 6 — 2026-12-14 — Backlog, user stories and an honest unavailable state
+
+- Deliverable: D (execution backlog)
+- Story: AIROS-S003
+- Pain points: PP-016, PP-003
+- ADR: 0011
+
+### What changed
+
+- `docs/engineering/BACKLOG.md` — 15 ordered stories with dependencies and the
+  gate each one releases.
+- `docs/engineering/USER_STORIES.md` — four stories in the required YAML shape,
+  with evidence and honest status.
+- `frontend/src/services/api/client.ts` — `APIError` now carries `code` and
+  `capability`. The API sends `detail` as an object for withheld routes, and the
+  old parser put that object into `message`, so screens showed `[object Object]`.
+  New `isWithheld()` helper.
+- `frontend/src/components/ui/unavailable.tsx` — says a capability is not
+  available, shows its code, links to the availability list. It shows no number.
+- `dashboard/analytics/page.tsx` — three calls went through
+  `Promise.allSettled` and a rejection became `{}`, which rendered as zeroes.
+  A rejection now shows the unavailable state or an error with a working retry.
+  Also fixed the CSV export: cells were joined with a newline instead of a comma.
+
+### Commands and results
+
+```
+cd frontend && npx next build
+→ exit 0, 73/73 static pages
+```
+
+No backend change in this batch, so the backend suite was not re-run.
+
+### Known limitations
+
+- Only the analytics screen was converted. About 20 other screens still turn a
+  withheld answer into an empty list or a zero.
+- The screen was not viewed in a browser. The build proves it compiles, not that
+  it reads well.
+
+### Next action
+
+1. Convert the remaining screens that call withheld routes (backlog 8).
+2. Backlog 1 and 2: the platform project and the contract check.
