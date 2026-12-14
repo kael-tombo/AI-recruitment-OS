@@ -6,6 +6,14 @@ const config: Config = {
   theme: {
     extend: {
       colors: {
+        // AIROS brand tokens — validated in docs/brand/BRAND_GUIDE.md.
+        // navy #101D31 on off-white #F7F9FC: 16.03:1. White on teal #087E80: 4.88:1.
+        airos: {
+          navy: '#101D31',
+          teal: '#087E80',
+          paper: '#F7F9FC',
+          slate: '#526175',
+        },
         brand: {
           50: '#eff6ff',
           100: '#dbeafe',

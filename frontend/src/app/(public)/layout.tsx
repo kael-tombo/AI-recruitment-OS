@@ -2,10 +2,32 @@
 
 import Link from 'next/link';
 import { useState, useEffect } from 'react';
-import { Bot, Menu, X } from 'lucide-react';
+import { Menu, X } from 'lucide-react';
 import { useLocaleStore, translate } from '@/stores/locale-store';
 import { ThemeToggle } from '@/components/ui/theme-toggle';
 import { LanguageToggle } from '@/components/ui/language-toggle';
+import { ToastProvider } from '@/components/ui/toast';
+
+/** Original bridge motif: two supports and a span, echoing "opportunity meets capability". */
+function BridgeMark({ className }: { className?: string }) {
+  return (
+    <svg
+      viewBox="0 0 32 32"
+      className={className}
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <path d="M4 23V13" />
+      <path d="M28 23V13" />
+      <path d="M4 17c5 0 8-5 12-5s7 5 12 5" />
+      <path d="M16 12v11" />
+    </svg>
+  );
+}
 
 export default function PublicLayout({ children }: { children: React.ReactNode }) {
   const locale = useLocaleStore((s) => s.locale);
@@ -21,12 +43,16 @@ export default function PublicLayout({ children }: { children: React.ReactNode }
   }, []);
 
   const navLinks = [
-    { label: t('public.nav.home', 'Home'), href: '/' },
-    { label: t('public.nav.jobs', 'Open Positions'), href: '/jobs' },
-    { label: t('public.nav.saved', 'Saved'), href: '/jobs/saved' },
+    { label: t('public.nav.products', 'Products'), href: '/#products' },
+    { label: t('public.nav.solutions', 'Solutions'), href: '/#how-it-works' },
+    { label: t('public.nav.how', 'How it works'), href: '/#how-it-works' },
+    { label: t('public.nav.trust', 'Trust'), href: '/#trust' },
+    { label: t('public.nav.resources', 'Resources'), href: '/#faq' },
+    { label: t('public.nav.jobs', 'Open roles'), href: '/jobs' },
   ];
 
   return (
+    <ToastProvider>
     <div className="min-h-screen flex flex-col bg-white text-gray-900 dark:bg-surface-950 dark:text-gray-100">
       <header
         className={`sticky top-0 z-40 w-full transition-all duration-300 ${
@@ -39,15 +65,15 @@ export default function PublicLayout({ children }: { children: React.ReactNode }
           <Link
             href="/"
             className="flex items-center gap-2.5 group"
-            aria-label={t('common.appName', 'AI-ROS')}
+            aria-label={t('common.appName', 'AIROS — Talent & Work Intelligence')}
           >
-            <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-gradient-to-br from-brand-500 to-accent-600 shadow-md shadow-brand-500/20 group-hover:scale-105 transition-transform">
-              <Bot className="h-5 w-5 text-white" aria-hidden="true" />
+            <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-airos-navy text-white">
+              <BridgeMark className="h-5 w-5" />
             </div>
             <div className="flex flex-col leading-none">
-              <span className="text-lg font-bold tracking-tight">AI-ROS</span>
-              <span className="hidden sm:block text-[10px] uppercase tracking-widest text-gray-500 dark:text-gray-400">
-                {t('public.nav.tagline', 'AI-native recruitment')}
+              <span className="text-lg font-bold tracking-tight text-airos-navy dark:text-white">AIROS</span>
+              <span className="hidden sm:block text-[10px] uppercase tracking-widest text-airos-slate">
+                {t('public.nav.tagline', 'Talent & Work Intelligence')}
               </span>
             </div>
           </Link>
@@ -74,10 +100,10 @@ export default function PublicLayout({ children }: { children: React.ReactNode }
               {t('public.nav.login', 'Sign in')}
             </Link>
             <Link
-              href="/register"
-              className="inline-flex h-9 items-center rounded-lg bg-gradient-to-r from-brand-500 to-accent-600 px-3.5 text-sm font-semibold text-white shadow-sm shadow-brand-500/30 hover:from-brand-600 hover:to-accent-700 transition-colors"
+              href="/contact"
+              className="inline-flex h-9 items-center rounded-lg bg-airos-navy px-3.5 text-sm font-semibold text-white transition-colors hover:bg-airos-teal"
             >
-              {t('public.nav.signup', 'Get started')}
+              {t('public.nav.demo', 'Book a demo')}
             </Link>
           </div>
 
@@ -117,11 +143,11 @@ export default function PublicLayout({ children }: { children: React.ReactNode }
                 {t('public.nav.login', 'Sign in')}
               </Link>
               <Link
-                href="/register"
-                className="block rounded-lg bg-gradient-to-r from-brand-500 to-accent-600 px-3 py-2 text-center text-sm font-semibold text-white"
+                href="/contact"
+                className="block rounded-lg bg-airos-navy px-3 py-2 text-center text-sm font-semibold text-white"
                 onClick={() => setMobileOpen(false)}
               >
-                {t('public.nav.signup', 'Get started')}
+                {t('public.nav.demo', 'Book a demo')}
               </Link>
             </div>
           </div>
@@ -135,15 +161,15 @@ export default function PublicLayout({ children }: { children: React.ReactNode }
           <div className="grid grid-cols-2 gap-8 md:grid-cols-5">
             <div className="col-span-2">
               <Link href="/" className="flex items-center gap-2.5">
-                <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-gradient-to-br from-brand-500 to-accent-600">
-                  <Bot className="h-5 w-5 text-white" aria-hidden="true" />
+                <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-airos-navy text-white">
+                  <BridgeMark className="h-5 w-5" />
                 </div>
-                <span className="text-lg font-bold">AI-ROS</span>
+                <span className="text-lg font-bold">AIROS</span>
               </Link>
               <p className="mt-3 max-w-sm text-sm text-gray-500 dark:text-gray-400">
                 {t(
                   'public.footer.tagline',
-                  'AI-native recruitment platform for modern teams. Hire faster, fairer, smarter.',
+                  'Evidence-first talent and work intelligence. Opportunity meets capability.',
                 )}
               </p>
             </div>
@@ -158,18 +184,18 @@ export default function PublicLayout({ children }: { children: React.ReactNode }
                   </Link>
                 </li>
                 <li>
-                  <Link href="/#pricing" className="hover:text-gray-900 dark:hover:text-white">
+                  <Link href="/pricing" className="hover:text-gray-900 dark:hover:text-white">
                     {t('public.footer.links.pricing', 'Pricing')}
                   </Link>
                 </li>
                 <li>
-                  <Link href="/#features" className="hover:text-gray-900 dark:hover:text-white">
-                    {t('public.footer.links.integrations', 'Integrations')}
+                  <Link href="/#products" className="hover:text-gray-900 dark:hover:text-white">
+                    {t('public.footer.links.status', 'Product status')}
                   </Link>
                 </li>
                 <li>
-                  <Link href="/#features" className="hover:text-gray-900 dark:hover:text-white">
-                    {t('public.footer.links.api', 'API Docs')}
+                  <Link href="/#faq" className="hover:text-gray-900 dark:hover:text-white">
+                    {t('public.footer.links.faq', 'FAQ')}
                   </Link>
                 </li>
               </ul>
@@ -180,17 +206,17 @@ export default function PublicLayout({ children }: { children: React.ReactNode }
               </h4>
               <ul className="mt-3 space-y-2 text-sm text-gray-500 dark:text-gray-400">
                 <li>
-                  <Link href="/" className="hover:text-gray-900 dark:hover:text-white">
+                  <Link href="/about" className="hover:text-gray-900 dark:hover:text-white">
                     {t('public.footer.links.about', 'About')}
                   </Link>
                 </li>
                 <li>
                   <Link href="/jobs" className="hover:text-gray-900 dark:hover:text-white">
-                    {t('public.footer.links.careers', 'Careers')}
+                    {t('public.footer.links.careers', 'Open roles')}
                   </Link>
                 </li>
                 <li>
-                  <Link href="/" className="hover:text-gray-900 dark:hover:text-white">
+                  <Link href="/contact" className="hover:text-gray-900 dark:hover:text-white">
                     {t('public.footer.links.contact', 'Contact')}
                   </Link>
                 </li>
@@ -202,18 +228,13 @@ export default function PublicLayout({ children }: { children: React.ReactNode }
               </h4>
               <ul className="mt-3 space-y-2 text-sm text-gray-500 dark:text-gray-400">
                 <li>
-                  <Link href="/" className="hover:text-gray-900 dark:hover:text-white">
-                    {t('public.footer.links.privacy', 'Privacy')}
+                  <Link href="/contact" className="hover:text-gray-900 dark:hover:text-white">
+                    {t('public.footer.links.privacy', 'Privacy request')}
                   </Link>
                 </li>
                 <li>
-                  <Link href="/" className="hover:text-gray-900 dark:hover:text-white">
-                    {t('public.footer.links.terms', 'Terms')}
-                  </Link>
-                </li>
-                <li>
-                  <Link href="/" className="hover:text-gray-900 dark:hover:text-white">
-                    {t('public.footer.links.cookies', 'Cookies')}
+                  <Link href="/about" className="hover:text-gray-900 dark:hover:text-white">
+                    {t('public.footer.links.trust', 'Trust commitments')}
                   </Link>
                 </li>
               </ul>
@@ -221,7 +242,7 @@ export default function PublicLayout({ children }: { children: React.ReactNode }
           </div>
           <div className="mt-10 flex flex-col items-center justify-between gap-3 border-t border-gray-200 pt-6 dark:border-surface-800 sm:flex-row">
             <p className="text-xs text-gray-500 dark:text-gray-400">
-              {t('public.footer.rights', '© 2026 AI-ROS. All rights reserved.')}
+              {t('public.footer.rights', '© 2026 AIROS, a Jabady product. All rights reserved.')}
             </p>
             <div className="flex items-center gap-3">
               <LanguageToggle />
@@ -231,5 +252,6 @@ export default function PublicLayout({ children }: { children: React.ReactNode }
         </div>
       </footer>
     </div>
+    </ToastProvider>
   );
 }
