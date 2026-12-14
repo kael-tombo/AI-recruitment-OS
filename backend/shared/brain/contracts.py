@@ -1,7 +1,12 @@
 """The parts of the CENTRAL-BRAIN contract AIROS uses.
 
-Mirrors ``packages/contracts/src/index.ts``. Definitions we send are strict;
-views we receive ignore unknown fields, so the platform can add some.
+Status: NOT yet checked against the platform source. The schema was written
+from the endpoint list in the mission and the documented contract shape; the
+CENTRAL-BRAIN repository is not on this machine. Check every field against
+``packages/contracts/src/index.ts`` before the first real run (RESUME-004).
+
+Definitions we send are strict; views we receive ignore unknown fields, so the
+platform can add some.
 """
 from __future__ import annotations
 

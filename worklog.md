@@ -219,3 +219,42 @@ command above. They are not evidence for or against this change.
    (ASSESS-003) so execution can return a real result.
 2. View the landing page at 360px and 1280px.
 3. RESUME-004: a real CENTRAL-BRAIN project and one real run.
+
+## Batch 5 — 2026-12-14 — Audit set, missing ADRs and product registry
+
+- Deliverables: A (repository assessment), B (product alignment), C (ADRs)
+- Stories: none new; documentation and truth reconciliation
+
+### What changed
+
+- `docs/audit/` — 10 files plus an index: current state, feature inventory,
+  architectural debt, security findings, AI integrity, persistence, platform
+  capability matrix, frontend/backend alignment, migration matrix, production
+  readiness. Every claim names its evidence, and every gap says "not inspected".
+- `docs/adr/README.md` — index that maps the mission's ADR-001..012 to the files
+  this repository actually has.
+- `docs/adr/0008` real AI and failure handling, `0009` knowledge and evidence
+  ownership, `0010` cross-system retention, `0011` product availability,
+  `0012` incremental modular architecture.
+- `docs/product/PAIN_POINT_REGISTRY.md` — the 16 pain points, each marked as an
+  unvalidated hypothesis with a plan for what would validate it.
+- `backend/shared/brain/contracts.py` — the docstring said the schema mirrors
+  the platform source. It does not: the platform repository is not on this
+  machine. It now says so and names RESUME-004.
+
+### Findings recorded in this batch
+
+- 62 routers mounted, 79 frontend pages, 15 hyphenated duplicate service
+  directories, 25+ services with module-level stores.
+- The CENTRAL-BRAIN repository is absent, so no contract row is verified.
+- G2 (real platform run) and G6 (assessment integrity) are not met. AIROS no
+  longer invents results; it cannot yet prove real ones.
+
+### Commands
+
+No test run in this batch: documentation and one docstring only. The previous
+run stands at 128 passed for the backend set and a passing frontend build.
+
+### Next action
+
+RESUME-004 first: it is the only path that can move G2 and G3.
