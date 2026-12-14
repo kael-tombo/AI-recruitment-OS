@@ -212,6 +212,7 @@ from shared.core.models.coding_assessment import (
     CodingProblem,
     CodingSubmission,
 )
+from shared.core.models.assessment_session import AssessmentSession
 from shared.core.models.performance_review import (
     PerformanceReview,
     ReviewQuestion,
@@ -308,6 +309,7 @@ __all__ = [
     "Question", "QuestionRead", "QuestionType",
     "SubmitAnswersRequest", "SubmitAnswersResponse",
     "CodingProblem", "CodingSubmission",
+    "AssessmentSession",
     "PerformanceReview", "ReviewQuestion", "ReviewAnswer", "ReviewCycle",
     "ReviewStatus", "ReviewQuestionType", "ReviewCycleStatus",
     "PerformanceReviewCreate", "PerformanceReviewUpdate", "PerformanceReviewRead",

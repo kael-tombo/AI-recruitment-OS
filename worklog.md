@@ -167,3 +167,55 @@ longer flat. No product code was changed for that; the environment was pinned.
    smoke script, and record the real run ids in the worklog.
 2. View the landing page at 360px and 1280px and fix what is wrong.
 3. ASSESS-002: durable tenant-scoped assessment sessions.
+
+## Batch 4 — 2026-12-14 — Durable assessment sessions and honest workflow runs
+
+- Stories: ASSESS-002, WF-001
+- Pain points: PP-006, PP-003
+- ADR: 0006 (extended)
+
+### What changed
+
+- `backend/shared/core/models/assessment_session.py` — new `assessment_sessions`
+  table: tenant, owner, problem, status, hint and submission counters, nullable
+  result columns. No result column is filled until a verified runner exists.
+- `backend/apps/ppe_service/main.py` — the process-wide `SESSIONS_DB` is gone.
+  Every route loads and saves its row. `execute` commits the submission count
+  before it answers 503, so a saved submission is not lost.
+- `backend/alembic/versions/0004_assessment_sessions.py` — new migration with a
+  matching downgrade.
+- `backend/apps/workflow_engine/main.py` — `POST /workflows/{id}/trigger` used to
+  write a run that marked each step `completed` without running any step. It now
+  returns 501 `capability_withheld` and writes no run.
+- `backend/tests/test_e2e.py` — assertions follow the real answers: withheld
+  endpoints answer 501 with a code, admin-only routes use an admin token,
+  workflow fields are `is_active`, and a 200 must carry the real structure.
+
+### Commands and results
+
+```
+cd backend
+.venv/Scripts/python -m pytest tests/test_e2e.py tests/test_fail_closed_guards.py \
+  tests/test_coding_assessment.py tests/test_default_deny.py \
+  tests/test_brain_client.py tests/test_resume_evidence.py \
+  tests/test_resume_slice.py -q -p no:cacheprovider
+→ 128 passed
+```
+
+New test `test_ppe_session_survives_a_restart` writes a session to a SQLite file,
+disposes the engine, opens the file again and reads the session and its hint
+count through HTTP.
+
+### Known failures
+
+`tests/integration/test_api_ppe.py` has 3 failures: it posts to `/ppe/sessions`
+with an old body (`interview_id`, `duration`), and that path is not mounted, so
+it answers 404. These tests were stale before this batch and were not run by the
+command above. They are not evidence for or against this change.
+
+### Next action
+
+1. ASSESS-005: rubric versions and hidden tests, then an isolated runner
+   (ASSESS-003) so execution can return a real result.
+2. View the landing page at 360px and 1280px.
+3. RESUME-004: a real CENTRAL-BRAIN project and one real run.

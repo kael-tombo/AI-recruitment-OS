@@ -15,6 +15,9 @@ characters of a candidate id, fixed "AI" analyses, random metrics, heuristic
   `{"code": "capability_withheld", "capability": ..., "message": ...}`.
 - 48 endpoints across the services now return this response. The route stays in
   the OpenAPI description so a client can tell "not built" from "failed".
+- Endpoints that wrote a false success are included. `POST /workflows/{id}/trigger`
+  used to save a run with every step marked `completed` without running a step.
+  It now returns `501` and writes nothing.
 - There is no setting that restores the old behaviour.
 
 ## Consequences

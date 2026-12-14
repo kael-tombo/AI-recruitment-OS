@@ -12,8 +12,11 @@ os.environ.setdefault("SECRET_KEY", "test-secret-key-that-is-at-least-32-chars-l
 os.environ.setdefault("ENCRYPTION_KEY", "test-encryption-key-that-is-at-least-32-chars!!")
 
 import pytest
+import pytest_asyncio
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+from sqlalchemy.pool import StaticPool
 
 from shared.ai.llm_router import LLMRouter, LLMUnavailable, resolve_allow_mock
 from shared.assessments.access import SessionAccessDenied, check_session_access
@@ -147,13 +150,40 @@ def _token(tenant_id: str, user_id: str) -> dict[str, str]:
     return {"Authorization": f"Bearer {token}"}
 
 
-@pytest.fixture
-def ppe_app() -> FastAPI:
+async def _ppe_app_for(engine) -> FastAPI:
     from apps.ppe_service.main import router as ppe_router
+    from shared.core.database import get_db_dependency
 
+    sessions = async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
     app = FastAPI()
     app.include_router(ppe_router, prefix="/api/v1/ppe")
+
+    async def override_db():
+        async with sessions() as session:
+            yield session
+            await session.commit()
+
+    app.dependency_overrides[get_db_dependency] = override_db
     return app
+
+
+async def _new_engine(path: str | None = None):
+    from shared.core.models.assessment_session import AssessmentSession
+
+    url = f"sqlite+aiosqlite:///{path}" if path else "sqlite+aiosqlite://"
+    engine = create_async_engine(url, poolclass=StaticPool)
+    async with engine.begin() as conn:
+        await conn.run_sync(
+            lambda c: AssessmentSession.metadata.create_all(c, tables=[AssessmentSession.__table__])
+        )
+    return engine
+
+
+@pytest_asyncio.fixture
+async def ppe_app() -> FastAPI:
+    engine = await _new_engine()
+    yield await _ppe_app_for(engine)
+    await engine.dispose()
 
 
 @pytest.mark.asyncio
@@ -196,3 +226,31 @@ async def test_ppe_cross_tenant_access_returns_404(ppe_app: FastAPI):
         )
         assert response.status_code == 404
         assert session_id not in response.text
+
+
+@pytest.mark.asyncio
+async def test_ppe_session_survives_a_restart(tmp_path):
+    """A new process on the same database finds the session and its hint count."""
+    db_path = tmp_path / "assess.db"
+    url = "sqlite+aiosqlite:///" + db_path.as_posix()
+
+    first = await _new_engine(db_path.as_posix())
+    async with AsyncClient(transport=ASGITransport(app=await _ppe_app_for(first)), base_url="http://test") as client:
+        headers = _token("tenant-a", "user-a")
+        created = await client.post(
+            "/api/v1/ppe/sessions", json={"problem_id": "p1"}, headers=headers
+        )
+        session_id = created.json()["id"]
+        hint = await client.post(f"/api/v1/ppe/sessions/{session_id}/hint", headers=headers)
+        assert hint.status_code == 200
+        assert hint.json()["hints_remaining"] == 2
+    await first.dispose()
+
+    second = create_async_engine(url)
+    async with AsyncClient(transport=ASGITransport(app=await _ppe_app_for(second)), base_url="http://test") as client:
+        response = await client.get(
+            f"/api/v1/ppe/sessions/{session_id}", headers=_token("tenant-a", "user-a")
+        )
+        assert response.status_code == 200, response.text
+        assert response.json()["hints_used"] == 1
+    await second.dispose()

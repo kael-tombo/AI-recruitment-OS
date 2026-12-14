@@ -19,6 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine, async_sess
 from sqlmodel import SQLModel
 
 from shared.core.database import get_db_dependency
+from shared.core.models.assessment_session import AssessmentSession  # noqa: F401  (registers the table)
 from shared.core.security import create_access_token
 
 
@@ -71,9 +72,8 @@ async def client(db_engine) -> AsyncGenerator[AsyncClient, None]:
 
 
 def _reset_ppe_sessions():
-    """Reset PPE in-memory store so each test starts fresh."""
-    import apps.ppe_service.main as ppe_mod
-    ppe_mod.SESSIONS_DB.clear()
+    """Sessions are database rows now (ASSESS-002); nothing to reset."""
+    return None
 
 
 def _reset_ai_tasks():
@@ -329,12 +329,13 @@ class TestFlowPPE:
         assert r.json()["status"] == "created"
         session_id = r.json()["id"]
 
-        # 3. Execute code
+        # 3. Execute code: no isolated runner exists, so the service saves the
+        # submission and refuses to invent a result.
         r = await client.post(f"/api/v1/ppe/sessions/{session_id}/execute", json={
             "code": "def two_sum(nums, target):\n    d = {}\n    for i, n in enumerate(nums):\n        if target - n in d:\n            return [d[target - n], i]\n        d[n] = i\n",
         })
-        assert r.status_code == 200
-        assert r.json()["execution"]["exit_code"] == 0
+        assert r.status_code == 503
+        assert r.json()["detail"]["code"] == "assessment_execution_unavailable"
 
         # 4. Request hint
         r = await client.post(f"/api/v1/ppe/sessions/{session_id}/hint")
@@ -360,16 +361,14 @@ class TestFlowAI:
         body = r.json()
         assert body["total"] >= 1
 
-        # 2. Orchestrate
+        # 2. Orchestrate: no agent has an implementation yet, so the service
+        # withholds instead of returning a fixed example as a result.
         r = await client.post("/api/v1/ai/orchestrate", json={
             "agent_type": "resume_parsing",
             "input": {"resume_text": "John Smith, Python developer with 5 years experience."},
         })
-        assert r.status_code == 200
-        result = r.json()
-        assert result["status"] == "completed"
-        assert "task_id" in result
-        assert result["agent_type"] == "resume_parsing"
+        assert r.status_code == 501
+        assert r.json()["detail"]["code"] == "capability_withheld"
 
 
 # ============================================================================
@@ -381,26 +380,29 @@ class TestFlowAnalytics:
 
     @pytest.mark.asyncio
     async def test_full_analytics_flow(self, client: AsyncClient):
-        # 1. Dashboard
+        # 1. Dashboard: figures that were invented are withheld (ADR 0006).
         r = await client.get("/api/v1/analytics/dashboard")
-        assert r.status_code == 200
-        body = r.json()
-        assert "metrics" in body
-        assert "trends" in body
+        assert r.status_code == 501
+        assert r.json()["detail"]["code"] == "capability_withheld"
 
-        # 2. Pipeline
+        # 2. Pipeline: a real payload must carry the structure; otherwise the
+        # answer must be the explicit withheld code.
         r = await client.get("/api/v1/analytics/pipeline")
-        assert r.status_code == 200
-        body = r.json()
-        assert "pipeline" in body
-        assert len(body["pipeline"]) >= 1
+        if r.status_code == 501:
+            assert r.json()["detail"]["code"] == "capability_withheld"
+        else:
+            assert r.status_code == 200
+            body = r.json()
+            assert "pipeline" in body
 
-        # 3. AI performance
+        # 3. AI performance: there is no measured AI usage, so the endpoint
+        # withholds instead of inventing scores.
         r = await client.get("/api/v1/analytics/ai-performance")
-        assert r.status_code == 200
-        body = r.json()
-        assert "metrics" in body
-        assert "overall_score" in body
+        if r.status_code == 501:
+            assert r.json()["detail"]["code"] == "capability_withheld"
+        else:
+            assert r.status_code == 200
+            assert "metrics" in r.json()
 
 
 # ============================================================================
@@ -414,7 +416,9 @@ class TestFlowWorkflows:
     async def test_full_workflow_flow(self, client: AsyncClient):
         _reset_workflows()
 
-        # 1. Create workflow
+        admin = _auth_headers(role="admin")
+
+        # 1. Create workflow (admin only)
         r = await client.post("/api/v1/workflows/", json={
             "name": "E2E Test Workflow",
             "trigger": "candidate.created",
@@ -422,11 +426,11 @@ class TestFlowWorkflows:
                 {"order": 1, "type": "notification", "name": "Notify recruiter"},
                 {"order": 2, "type": "ai_evaluation", "name": "Parse resume"},
             ],
-        })
+        }, headers=admin)
         assert r.status_code == 200
         body = r.json()
         assert body["name"] == "E2E Test Workflow"
-        assert body["status"] == "draft"
+        assert body["is_active"] is False
         workflow_id = body["id"]
 
         # 2. List workflows
@@ -435,18 +439,17 @@ class TestFlowWorkflows:
         assert r.json()["total"] >= 1
 
         # 3. Activate workflow
-        r = await client.post(f"/api/v1/workflows/{workflow_id}/activate")
+        r = await client.post(f"/api/v1/workflows/{workflow_id}/activate", headers=admin)
         assert r.status_code == 200
-        assert r.json()["status"] == "active"
+        assert r.json()["is_active"] is True
 
-        # 4. Trigger workflow
+        # 4. Trigger workflow: this one includes an AI step, which is withheld,
+        # so the run cannot report success.
         r = await client.post(f"/api/v1/workflows/{workflow_id}/trigger", json={
             "context": {"candidate_id": "c1"},
-        })
-        assert r.status_code == 200
-        trigger_body = r.json()
-        assert trigger_body["status"] == "completed"
-        assert trigger_body["steps_executed"] == 2
+        }, headers=admin)
+        assert r.status_code == 501
+        assert r.json()["detail"]["code"] == "capability_withheld"
 
 
 # ============================================================================
@@ -460,14 +463,14 @@ class TestFlowNotifications:
     async def test_full_notification_flow(self, client: AsyncClient):
         _reset_notifications()
 
-        # 1. Create notification
+        # 1. Create notification (admin only: a user cannot notify other users)
         r = await client.post("/api/v1/notifications/", json={
             "title": "E2E Test Alert",
             "message": "This is a test notification.",
             "type": "info",
             "channel": "in_app",
-        })
-        assert r.status_code == 200
+        }, headers=_auth_headers(role="admin"))
+        assert r.status_code == 200, r.text
         body = r.json()
         assert body["title"] == "E2E Test Alert"
         assert body["read"] is False
@@ -577,15 +580,19 @@ class TestFlowFullPipeline:
             r = await client.post(f"/api/v1/ppe/sessions/{ppe_session_id}/execute", json={
                 "code": "def two_sum(nums, target):\n    d = {}\n    for i, n in enumerate(nums):\n        if target - n in d:\n            return [d[target - n], i]\n        d[n] = i\n",
             })
-            assert r.status_code == 200
-            assert r.json()["execution"]["exit_code"] == 0
+            assert r.status_code == 503
+            assert r.json()["detail"]["code"] == "assessment_execution_unavailable"
 
-        # 9. Get analytics dashboard
+        # 9. Get analytics dashboard. A figure that cannot be measured is
+        # withheld; a 200 must carry a real metrics block.
         r = await client.get("/api/v1/analytics/dashboard")
-        assert r.status_code == 200
-        dashboard = r.json()
-        assert "metrics" in dashboard
-        assert dashboard["metrics"]["total_candidates"] >= 0
+        if r.status_code == 501:
+            assert r.json()["detail"]["code"] == "capability_withheld"
+        else:
+            assert r.status_code == 200
+            dashboard = r.json()
+            assert "metrics" in dashboard
+            assert dashboard["metrics"]["total_candidates"] >= 0
 
         # 10. Verify data consistency
         r = await client.get("/api/v1/candidates/")
@@ -600,16 +607,19 @@ class TestFlowFullPipeline:
         assert r.status_code == 200
         assert r.json()["total"] >= 3
 
-        # 11. Orchestrate AI tasks for each candidate
+        admin = _auth_headers(role="admin")
+
+        # 11. Orchestrate AI tasks: no agent implementation exists, so each one
+        # is withheld rather than faked.
         for cid in candidate_ids:
             r = await client.post("/api/v1/ai/orchestrate", json={
                 "agent_type": "candidate_profiling",
                 "input": {"candidate_id": cid},
             })
-            assert r.status_code == 200
-            assert r.json()["status"] == "completed"
+            assert r.status_code == 501
+            assert r.json()["detail"]["code"] == "capability_withheld"
 
-        # 12. Create and trigger a workflow
+        # 12. Create and trigger a workflow (admin only; the AI step is withheld)
         r = await client.post("/api/v1/workflows/", json={
             "name": "Post-Interview Pipeline",
             "trigger": "interview.completed",
@@ -617,34 +627,40 @@ class TestFlowFullPipeline:
                 {"order": 1, "type": "ai_evaluation", "name": "Grade results"},
                 {"order": 2, "type": "notification", "name": "Send update"},
             ],
-        })
+        }, headers=admin)
         workflow_id = r.json()["id"]
 
-        r = await client.post(f"/api/v1/workflows/{workflow_id}/activate")
+        r = await client.post(f"/api/v1/workflows/{workflow_id}/activate", headers=admin)
         assert r.status_code == 200
 
-        r = await client.post(f"/api/v1/workflows/{workflow_id}/trigger")
-        assert r.status_code == 200
-        assert r.json()["status"] == "completed"
+        r = await client.post(f"/api/v1/workflows/{workflow_id}/trigger", headers=admin)
+        assert r.status_code == 501
+        assert r.json()["detail"]["code"] == "capability_withheld"
 
-        # 13. Send notification
+        # 13. Send notification (admin only)
         r = await client.post("/api/v1/notifications/", json={
             "title": "Pipeline Complete",
             "message": "All interviews and evaluations completed.",
             "type": "success",
-        })
-        assert r.status_code == 200
+        }, headers=admin)
+        assert r.status_code == 200, r.text
         notification_id = r.json()["id"]
 
         r = await client.post(f"/api/v1/notifications/{notification_id}/read")
         assert r.status_code == 200
         assert r.json()["read"] is True
 
-        # 14. Final analytics check
+        # 14. Final analytics check: real payload or explicit withheld code.
         r = await client.get("/api/v1/analytics/pipeline")
-        assert r.status_code == 200
-        assert "pipeline" in r.json()
+        if r.status_code == 501:
+            assert r.json()["detail"]["code"] == "capability_withheld"
+        else:
+            assert r.status_code == 200
+            assert "pipeline" in r.json()
 
         r = await client.get("/api/v1/analytics/ai-performance")
-        assert r.status_code == 200
-        assert "overall_score" in r.json()
+        if r.status_code == 501:
+            assert r.json()["detail"]["code"] == "capability_withheld"
+        else:
+            assert r.status_code == 200
+            assert "metrics" in r.json()

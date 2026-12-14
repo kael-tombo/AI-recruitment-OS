@@ -20,7 +20,9 @@ Only `verified` and `pilot` may be advertised as available.
 | JOBS-001 | Public job board with apply flow | implemented | `/jobs`, `/jobs/[id]/apply` |
 | JOBS-002 | Source provenance, freshness, salary/sponsorship transparency | planned | Source fields not confirmed in schema |
 | ASSESS-001 | Tenant- and owner-scoped session access | verified | `backend/tests/test_fail_closed_guards.py` (cross-tenant 404) |
-| ASSESS-002 | Durable assessment sessions + versioned rubrics/hidden tests | blocked | In-memory `SESSIONS_DB`; no rubric versioning |
+| ASSESS-002 | Durable assessment sessions | verified | `assessment_sessions` table, migration 0004, `test_ppe_session_survives_a_restart` |
+| ASSESS-005 | Versioned rubrics and hidden tests | blocked | No rubric versioning in the schema |
+| WF-001 | Execute an automation workflow step | blocked | No step executor; trigger returns 501 and writes no run (ADR 0006) |
 | ASSESS-003 | Isolated code execution | blocked | No container/microVM runner; execution gate defaults off |
 | ASSESS-004 | Reviewer calibration and sign-off | planned | Not found |
 | AI-001 | No mock completions in production | verified | `resolve_allow_mock`, tests; production always refuses |
