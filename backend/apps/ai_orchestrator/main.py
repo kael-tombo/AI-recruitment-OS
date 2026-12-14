@@ -32,6 +32,7 @@ from shared.ai.memory import AgentMemory
 from shared.auth import require_authenticated_user, require_tenant_id
 from shared.core.database import get_db_dependency
 from shared.core.models.conversation import Conversation, ConversationMessage
+from shared.core.withheld import withheld
 from shared.middleware.rate_limit import rate_limit_ai as _rate_limit_ai_dep
 
 logger = logging.getLogger("ai.orchestrator")
@@ -215,190 +216,7 @@ class TaskListResponse(BaseModel):
     limit: int
 
 
-router = APIRouter(dependencies=[Depends(_rate_limit_ai_dep)])
-
-
-# ── Response Generation Helpers ─────────────────────────────────────────────────
-
-def _build_reasoning_chain(agent_type: str, input_data: dict, context: dict | None) -> list[dict[str, Any]]:
-    """Build a structured reasoning chain for an agent's decision."""
-    base_chain = [
-        {"step": 1, "action": "input_validation", "description": f"Validated input for {agent_type}", "result": "valid"},
-        {"step": 2, "action": "context_loading", "description": "Loaded relevant context and history", "result": "loaded"},
-    ]
-    if agent_type == "resume_parsing":
-        base_chain.extend([
-            {"step": 3, "action": "section_detection", "description": "Detected resume sections", "result": "contact, experience, education, skills"},
-            {"step": 4, "action": "field_extraction", "description": "Extracted structured fields per section", "result": "extracted"},
-            {"step": 5, "action": "confidence_scoring", "description": "Computed confidence per field", "result": "0.94"},
-        ])
-    elif agent_type == "candidate_matcher":
-        base_chain.extend([
-            {"step": 3, "action": "skill_alignment", "description": "Compared candidate skills to job requirements", "result": "80% overlap"},
-            {"step": 4, "action": "experience_fit", "description": "Evaluated experience level vs requirements", "result": "match"},
-            {"step": 5, "action": "semantic_similarity", "description": "Computed embedding-based similarity", "result": "0.87"},
-            {"step": 6, "action": "weighted_score", "description": "Combined factors with weights", "result": "0.85"},
-        ])
-    elif agent_type == "bias_detector":
-        base_chain.extend([
-            {"step": 3, "action": "text_tokenization", "description": "Tokenized input text", "result": "tokens"},
-            {"step": 4, "action": "pattern_matching", "description": "Matched against bias patterns", "result": "low risk"},
-            {"step": 5, "action": "context_analysis", "description": "Analyzed phrases in context", "result": "neutral"},
-        ])
-    elif agent_type == "resume_screener":
-        base_chain.extend([
-            {"step": 3, "action": "requirement_extraction", "description": "Extracted job requirements", "result": "list"},
-            {"step": 4, "action": "qualification_check", "description": "Checked candidate qualifications", "result": "qualified"},
-            {"step": 5, "action": "red_flag_scan", "description": "Scanned for red flags", "result": "none"},
-        ])
-    elif agent_type == "interview_assessor":
-        base_chain.extend([
-            {"step": 3, "action": "transcript_parsing", "description": "Parsed interview transcript", "result": "parsed"},
-            {"step": 4, "action": "answer_scoring", "description": "Scored each answer", "result": "scored"},
-            {"step": 5, "action": "competency_evaluation", "description": "Evaluated competencies", "result": "evaluated"},
-        ])
-    else:
-        base_chain.append({"step": 3, "action": "task_processing", "description": f"Processed {agent_type} task", "result": "completed"})
-    base_chain.append({"step": len(base_chain) + 1, "action": "result_generation", "description": "Generated final result", "result": "success"})
-    return base_chain
-
-
-def _generate_result(agent_type: str, input_data: dict, context: dict | None,
-                     job_id: str | None, candidate_id: str | None, resume_id: str | None) -> dict[str, Any]:
-    """Generate a structured result for the given agent type."""
-    response_map = {
-        "resume_parsing": {
-            "parsed_data": {
-                "name": "Extracted Name",
-                "email": "candidate@example.com",
-                "phone": "+1-555-0100",
-                "skills": ["Python", "FastAPI", "PostgreSQL"],
-                "experience_years": 5,
-                "education": [{"degree": "B.S. Computer Science", "year": 2019}],
-            },
-            "confidence_score": 0.94,
-        },
-        "skill_extraction": {
-            "skills": [
-                {"name": "Python", "level": "expert", "category": "programming_language"},
-                {"name": "SQL", "level": "intermediate", "category": "database"},
-                {"name": "Docker", "level": "advanced", "category": "devops"},
-            ],
-            "total_skills": 3,
-            "confidence_score": 0.89,
-        },
-        "candidate_profiling": {
-            "profile": {
-                "seniority": "senior",
-                "domain": "backend",
-                "strengths": ["system design", "APIs", "performance"],
-                "years_experience": 8,
-            },
-            "confidence_score": 0.87,
-        },
-        "ppe_evaluation": {
-            "score": 7.5,
-            "tests_passed": "8/10",
-            "code_quality": "good",
-            "recommendation": "hire",
-            "confidence_score": 0.85,
-        },
-        "hr_interview": {
-            "scores": {"communication": 8, "culture_fit": 7, "motivation": 9},
-            "overall_score": 8.0,
-            "recommendation": "hire",
-            "confidence_score": 0.82,
-        },
-        "technical_interview": {
-            "scores": {"coding": 8, "system_design": 7, "problem_solving": 8},
-            "overall_score": 7.7,
-            "recommendation": "hire",
-            "confidence_score": 0.88,
-        },
-        "recruiting_copilot": {
-            "suggestions": [
-                {"action": "Follow up with Sarah Chen", "priority": "high", "reason": "No response after 5 days"},
-                {"action": "Schedule technical screen", "priority": "medium", "reason": "Resume looks promising"},
-            ],
-            "email_drafts": [{
-                "to": "candidate@example.com",
-                "subject": "Following up on your application",
-                "body": "Hi, I wanted to follow up on your application..."
-            }],
-            "pipeline_summary": {"new": 23, "screening": 15, "interview": 8, "offer": 3},
-            "confidence_score": 0.91,
-        },
-        "resume_screener": {
-            "qualified": True,
-            "match_score": 0.84,
-            "passed_requirements": ["5+ years experience", "Python proficient", "Cloud experience"],
-            "missing_requirements": ["Kubernetes certification"],
-            "red_flags": [],
-            "reasons": [
-                "Strong technical background matching the role",
-                "Progressive career growth",
-                "Relevant domain experience",
-            ],
-            "confidence_score": 0.90,
-        },
-        "interview_assessor": {
-            "scores": {
-                "technical_depth": 8.2,
-                "communication": 8.5,
-                "problem_solving": 7.8,
-                "cultural_alignment": 8.0,
-            },
-            "overall_score": 8.13,
-            "key_observations": [
-                "Strong system design fundamentals",
-                "Clear communication and structured responses",
-                "Good follow-up questions",
-            ],
-            "concerns": ["Limited experience with the specific tech stack"],
-            "recommendation": "hire",
-            "confidence_score": 0.87,
-        },
-        "candidate_matcher": {
-            "match_score": 0.85,
-            "factors": {
-                "skill_alignment": 0.92,
-                "experience_fit": 0.88,
-                "seniority_match": 0.85,
-                "domain_relevance": 0.80,
-            },
-            "matching_skills": ["Python", "PostgreSQL", "Docker"],
-            "missing_skills": ["Kubernetes"],
-            "recommendation": "Strong match - proceed with interview",
-            "confidence_score": 0.89,
-        },
-        "bias_detector": {
-            "bias_score": 0.15,
-            "bias_level": "low",
-            "flagged_phrases": [],
-            "categories": {
-                "gender_bias": 0.05,
-                "age_bias": 0.10,
-                "ethnicity_bias": 0.05,
-                "education_bias": 0.15,
-            },
-            "suggestions": [
-                "Consider using gender-neutral pronouns throughout",
-                "Avoid phrases that imply specific age groups",
-            ],
-            "confidence_score": 0.92,
-        },
-    }
-
-    result = response_map.get(agent_type, {"status": "processed", "confidence_score": 0.5})
-
-    # Attach context references
-    if job_id:
-        result["job_id"] = job_id
-    if candidate_id:
-        result["candidate_id"] = candidate_id
-    if resume_id:
-        result["resume_id"] = resume_id
-    return result
+router = APIRouter(dependencies=[Depends(_rate_limit_ai_dep())])
 
 
 # ── Endpoints ───────────────────────────────────────────────────────────────────
@@ -449,18 +267,14 @@ async def get_agent_capabilities(agent_type: str):
 
 
 @router.post("/orchestrate")
-async def orchestrate(data: OrchestrateRequest):
+async def orchestrate(data: OrchestrateRequest, tenant_id: str = Depends(require_tenant_id)):
     agent = next((a for a in AGENTS_DB.values() if a["type"] == data.agent_type), None)
     if not agent:
         raise HTTPException(status_code=404, detail=f"Agent type '{data.agent_type}' not found")
 
     task_id = f"task_{uuid.uuid4().hex[:12]}"
     now = datetime.now(timezone.utc).isoformat()
-    tenant_id = data.tenant_id or "default"
 
-    # Real LLM-backed agents (screening, matching) get dispatched through the
-    # agent registry; everything else still returns the deterministic mock
-    # so the demo flows keep working without API keys.
     if data.agent_type in AGENT_REGISTRY:
         candidate_payload = {
             "id": data.candidate_id or data.input.get("candidate_id"),
@@ -475,7 +289,8 @@ async def orchestrate(data: OrchestrateRequest):
             result = await real_agent.process_task(
                 {"candidate": candidate_payload, "job": job_payload}
             )
-            reasoning_chain = _build_reasoning_chain(data.agent_type, data.input, data.context)
+            # The model gives no verifiable trace, so none is claimed.
+            reasoning_chain: list[dict[str, Any]] = []
             confidence_score = float(result.get("confidence_score", 0.0))
             model_used = result.get("model_used") or agent["model"]
         except Exception as exc:
@@ -487,13 +302,7 @@ async def orchestrate(data: OrchestrateRequest):
                 detail=f"Agent '{data.agent_type}' failed: {exc}",
             ) from exc
     else:
-        result = _generate_result(
-            data.agent_type, data.input, data.context,
-            data.job_id, data.candidate_id, data.resume_id,
-        )
-        reasoning_chain = _build_reasoning_chain(data.agent_type, data.input, data.context)
-        confidence_score = result.get("confidence_score", 0.85)
-        model_used = agent["model"]
+        withheld(data.agent_type, "This agent has no implementation. It returned a fixed example as if it were a result.")
 
     if data.job_id:
         result["job_id"] = data.job_id
@@ -1194,13 +1003,7 @@ async def _generate_agent_response(
             )
             metadata["agent_error"] = str(exc)
 
-    # Deterministic fallback so the endpoint works without an LLM key.
-    summary = memory.get_summary()
-    reply = (
-        f"[{agent_type}] Acknowledged: {user_content.strip()[:200]}"
-        f" (context: {summary['counts'].get('user', 0)} prior user / "
-        f"{summary['counts'].get('assistant', 0)} prior assistant)"
-    )
+    reply = "No AI response: the assistant is not available. Your message was saved."
     metadata["fallback"] = True
     return reply, metadata
 

@@ -117,7 +117,8 @@ def _current_user(
                 "user_id": user_id,
                 "email": email or "",
                 "role": role or "candidate",
-                "tenant_id": tenant_id,
+                # The header never overrides the tenant in the verified token.
+                "tenant_id": payload.get("tenant_id") or "default",
                 "is_authenticated": True,
             }
     # Anonymous — keep the legacy global state working.

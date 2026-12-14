@@ -1,32 +1,51 @@
-"""Dashboard Service — fast pre-aggregated widgets for the home page.
+"""Dashboard Service — home-page widgets, counted from the tenant's own records.
 
-Designed to power the dashboard SPA in <50ms by composing
-existing data from the candidate/job/interview/activity services
-and exposing them under a small, stable surface:
+- ``GET /api/v1/dashboard/stats``
+- ``GET /api/v1/dashboard/recent-activity``
+- ``GET /api/v1/dashboard/upcoming``
+- ``GET /api/v1/dashboard/funnel``
+- ``GET /api/v1/dashboard/widgets``
 
-- ``GET /api/v1/dashboard/stats``          — KPIs (candidates, jobs, interviews, hires)
-- ``GET /api/v1/dashboard/recent-activity``— last N activities for the caller's tenant
-- ``GET /api/v1/dashboard/upcoming``       — upcoming interviews in the next 14 days
-- ``GET /api/v1/dashboard/funnel``         — recruitment funnel breakdown
-- ``GET /api/v1/dashboard/widgets``        — single-shot payload for the entire home screen
+A new tenant sees zeros and empty lists. Figures that AIROS does not measure
+(time to hire, satisfaction, "AI accuracy", trends) are not returned at all.
 """
 from __future__ import annotations
 
-import logging
-import random
 from datetime import datetime, timedelta, timezone
-from typing import Any, Optional
 
 from fastapi import APIRouter, Depends, Query
-from pydantic import BaseModel, Field
+from pydantic import BaseModel
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from shared.auth.dependencies import require_tenant_id
+from shared.core.database import get_db_dependency
+from shared.core.models.candidate import Candidate
+from shared.core.models.candidate_activity import CandidateActivity
+from shared.core.models.interview import Interview, InterviewStatus
+from shared.core.models.offer import Offer, OfferStatus
+from shared.core.models.recruitment import Application, ApplicationStatus, Job, JobStatus
 
-logger = logging.getLogger("dashboard_service")
 router = APIRouter()
 
+_RANGE_DAYS = {"7d": 7, "30d": 30, "90d": 90}
 
-# ── Models ─────────────────────────────────────────────────────────────────────
+# The furthest funnel stage that each live status proves.
+_STAGES = ("applied", "screening", "interview", "evaluation", "offer", "hired")
+_STAGE_OF_STATUS = {
+    ApplicationStatus.APPLIED: 0,
+    ApplicationStatus.SCREENING: 1,
+    ApplicationStatus.INTERVIEW_SCHEDULED: 2,
+    ApplicationStatus.INTERVIEWING: 2,
+    ApplicationStatus.EVALUATION: 3,
+    ApplicationStatus.SHORTLISTED: 3,
+    ApplicationStatus.OFFER_PENDING: 4,
+    ApplicationStatus.OFFERED: 4,
+    ApplicationStatus.HIRED: 5,
+    # The stage reached before these is not recorded, so only "applied" is known.
+    ApplicationStatus.REJECTED: 0,
+    ApplicationStatus.WITHDRAWN: 0,
+}
 
 
 class DashboardStats(BaseModel):
@@ -34,49 +53,41 @@ class DashboardStats(BaseModel):
     new_candidates_this_week: int
     open_jobs: int
     active_interviews: int
-    hires_this_month: int
+    offers_accepted_last_30_days: int
     pending_offers: int
-    avg_time_to_hire_days: float
-    candidate_satisfaction: float
-    conversion_rate: float
-    ai_accuracy: float
-    trends: dict[str, float] = Field(default_factory=dict)
-    generated_at: str
 
 
 class RecentActivity(BaseModel):
     id: str
     action: str
     description: str
-    user_name: Optional[str] = None
     timestamp: str
-    resource_type: Optional[str] = None
-    resource_id: Optional[str] = None
+    resource_type: str = "candidate"
+    resource_id: str
 
 
 class UpcomingItem(BaseModel):
     id: str
-    type: str  # interview | follow_up | offer_expiry | ppe
+    type: str = "interview"
     title: str
-    candidate_name: Optional[str] = None
-    job_title: Optional[str] = None
+    candidate_name: str | None = None
+    job_title: str | None = None
     scheduled_at: str
-    duration_minutes: Optional[int] = None
+    duration_minutes: int
     status: str
 
 
 class FunnelStage(BaseModel):
     stage: str
     count: int
-    conversion_from_previous: float
+    conversion_from_previous: float | None  # None when there is nothing to divide by
 
 
 class FunnelResponse(BaseModel):
     stages: list[FunnelStage]
     total_entered: int
     total_hired: int
-    overall_conversion: float
-    generated_at: str
+    overall_conversion: float | None
 
 
 class WidgetsResponse(BaseModel):
@@ -84,215 +95,135 @@ class WidgetsResponse(BaseModel):
     recent_activity: list[RecentActivity]
     upcoming: list[UpcomingItem]
     funnel: FunnelResponse
-    generated_at: str
-
-
-# ── Helpers ────────────────────────────────────────────────────────────────────
 
 
 def _now() -> datetime:
     return datetime.now(timezone.utc).replace(tzinfo=None)
 
 
-def _deterministic_count(seed: str, lo: int, hi: int) -> int:
-    rng = random.Random(hash(seed) & 0xFFFFFFFF)
-    return rng.randint(lo, hi)
+def _ratio(part: int, whole: int) -> float | None:
+    return round(part / whole, 4) if whole else None
 
 
-# ── Endpoints ──────────────────────────────────────────────────────────────────
-
-
-@router.get("/stats", response_model=DashboardStats, tags=["Dashboard"], summary="Quick KPI stats")
+@router.get("/stats", response_model=DashboardStats, tags=["Dashboard"], summary="Counts from the tenant's records")
 async def get_stats(
     tenant_id: str = Depends(require_tenant_id),
-    time_range: str = Query(default="30d", description="7d | 30d | 90d"),
+    db: AsyncSession = Depends(get_db_dependency),
 ) -> DashboardStats:
-    """Aggregate KPIs for the dashboard widget strip.
+    async def count(model, *where) -> int:
+        stmt = select(func.count()).select_from(model).where(model.tenant_id == tenant_id, *where)
+        return (await db.execute(stmt)).scalar_one()
 
-    In production this would call the analytics service.  The mock
-    implementation here is deterministic per (tenant, time_range) so
-    widgets remain stable across refreshes.
-    """
-    seed = f"{tenant_id}:{time_range}"
+    now = _now()
     return DashboardStats(
-        total_candidates=_deterministic_count(seed + ":c", 800, 1500),
-        new_candidates_this_week=_deterministic_count(seed + ":new", 20, 80),
-        open_jobs=_deterministic_count(seed + ":jobs", 12, 40),
-        active_interviews=_deterministic_count(seed + ":intv", 15, 50),
-        hires_this_month=_deterministic_count(seed + ":hires", 3, 12),
-        pending_offers=_deterministic_count(seed + ":offers", 1, 6),
-        avg_time_to_hire_days=round(_deterministic_count(seed + ":tth", 120, 180) / 10.0, 1),
-        candidate_satisfaction=round(_deterministic_count(seed + ":sat", 40, 48) / 10.0, 1),
-        conversion_rate=round(_deterministic_count(seed + ":conv", 80, 180) / 1000.0, 3),
-        ai_accuracy=round(_deterministic_count(seed + ":ai", 880, 950) / 10.0, 1),
-        trends={
-            "candidates_delta": round(_deterministic_count(seed + ":dt-c", -50, 200) / 1000.0, 3),
-            "jobs_delta": round(_deterministic_count(seed + ":dt-j", -20, 50) / 1000.0, 3),
-            "interviews_delta": round(_deterministic_count(seed + ":dt-i", -20, 80) / 1000.0, 3),
-            "hires_delta": round(_deterministic_count(seed + ":dt-h", -10, 60) / 1000.0, 3),
-        },
-        generated_at="deterministic",  # Stable for cache purposes
+        total_candidates=await count(Candidate),
+        new_candidates_this_week=await count(Candidate, Candidate.created_at >= now - timedelta(days=7)),
+        open_jobs=await count(Job, Job.status == JobStatus.OPEN),
+        active_interviews=await count(
+            Interview, Interview.status.in_([InterviewStatus.SCHEDULED, InterviewStatus.IN_PROGRESS])
+        ),
+        offers_accepted_last_30_days=await count(Offer, Offer.accepted_at >= now - timedelta(days=30)),
+        pending_offers=await count(Offer, Offer.status == OfferStatus.SENT.value),
     )
 
 
-@router.get(
-    "/recent-activity",
-    response_model=list[RecentActivity],
-    tags=["Dashboard"],
-    summary="Recent activity for the dashboard feed",
-)
+@router.get("/recent-activity", response_model=list[RecentActivity], tags=["Dashboard"], summary="Latest candidate activity")
 async def get_recent_activity(
     limit: int = Query(default=10, ge=1, le=50),
     tenant_id: str = Depends(require_tenant_id),
+    db: AsyncSession = Depends(get_db_dependency),
 ) -> list[RecentActivity]:
-    """Return a curated list of recent tenant activities for the dashboard.
-
-    The activity service is the source of truth — this endpoint synthesises
-    a small fixture list deterministically per (tenant, limit) so the
-    frontend can render a stable feed during development.
-    """
-    actions = [
-        ("candidate.created", "New candidate Alice Johnson"),
-        ("interview.scheduled", "Interview scheduled with Bob Smith"),
-        ("job.published", "Job posting published: Senior Backend Engineer"),
-        ("candidate.tagged", "Tagged candidate Carol Lee as 'priority'"),
-        ("offer.extended", "Offer extended to David Kim"),
-        ("ppe.completed", "PPE session completed by Eve Martinez"),
-        ("workflow.completed", "Workflow 'send rejection email' completed"),
-        ("user.joined", "New team member Frank Wong joined"),
-        ("candidate.hired", "Candidate Grace Patel hired"),
-        ("interview.completed", "Interview with Henry Adams completed"),
-        ("job.archived", "Job 'Mobile Engineer' archived"),
-        ("comment.added", "Note added to candidate Ivy Chen"),
-    ]
-    rng = random.Random(hash(tenant_id) & 0xFFFFFFFF)
-    selected = rng.sample(actions, k=min(limit, len(actions)))
-    base = datetime(2025, 1, 1, 12, 0, 0)
+    stmt = (
+        select(CandidateActivity)
+        .where(CandidateActivity.tenant_id == tenant_id)
+        .order_by(CandidateActivity.created_at.desc())
+        .limit(limit)
+    )
     return [
         RecentActivity(
-            id=f"act_{i:04d}",
-            action=action,
-            description=desc,
-            user_name=rng.choice(["Demo User", "Jane Recruiter", "Alex Manager"]),
-            timestamp=(base - timedelta(minutes=i * 12 + rng.randint(0, 6))).isoformat(),
-            resource_type=action.split(".")[0],
-            resource_id=f"res_{i:04d}",
+            id=row.id,
+            action=row.activity_type,
+            description=row.title,
+            timestamp=row.created_at.isoformat(),
+            resource_id=row.candidate_id,
         )
-        for i, (action, desc) in enumerate(selected)
+        for row in (await db.execute(stmt)).scalars()
     ]
 
 
-@router.get(
-    "/upcoming",
-    response_model=list[UpcomingItem],
-    tags=["Dashboard"],
-    summary="Upcoming interviews and follow-ups in the next 14 days",
-)
+@router.get("/upcoming", response_model=list[UpcomingItem], tags=["Dashboard"], summary="Interviews in the next 14 days")
 async def get_upcoming(
     limit: int = Query(default=10, ge=1, le=50),
     tenant_id: str = Depends(require_tenant_id),
+    db: AsyncSession = Depends(get_db_dependency),
 ) -> list[UpcomingItem]:
-    """Return a deterministic list of upcoming items for the dashboard widget."""
-    rng = random.Random(hash(tenant_id + ":upcoming") & 0xFFFFFFFF)
-    now = datetime(2025, 1, 2, 9, 0, 0)  # Deterministic baseline for cache stability
-    candidates = [
-        ("Sarah Lin", "Senior Backend Engineer"),
-        ("Tom Brady", "Staff iOS Engineer"),
-        ("Maya Angelou", "Engineering Manager"),
-        ("Niels Bohr", "Research Scientist"),
-        ("Ada Lovelace", "Principal Engineer"),
-    ]
-    types = ["interview", "follow_up", "offer_expiry", "ppe"]
-    statuses = ["scheduled", "confirmed", "pending"]
+    now = _now()
+    stmt = (
+        select(Interview, Candidate.full_name, Job.title)
+        .outerjoin(Candidate, (Candidate.id == Interview.candidate_id) & (Candidate.tenant_id == tenant_id))
+        .outerjoin(Job, (Job.id == Interview.job_id) & (Job.tenant_id == tenant_id))
+        .where(
+            Interview.tenant_id == tenant_id,
+            Interview.status == InterviewStatus.SCHEDULED,
+            Interview.scheduled_at >= now,
+            Interview.scheduled_at <= now + timedelta(days=14),
+        )
+        .order_by(Interview.scheduled_at)
+        .limit(limit)
+    )
     return [
         UpcomingItem(
-            id=f"up_{i:04d}",
-            type=types[rng.randint(0, len(types) - 1)],
-            title=f"{candidates[i % len(candidates)][1]} — Round {i % 3 + 1}",
-            candidate_name=candidates[i % len(candidates)][0],
-            job_title=candidates[i % len(candidates)][1],
-            scheduled_at=(datetime(2025, 1, 2, 9, 0, 0) + timedelta(hours=i * 5 + rng.randint(1, 4))).isoformat(),
-            duration_minutes=rng.choice([30, 45, 60, 90]),
-            status=statuses[rng.randint(0, len(statuses) - 1)],
+            id=interview.id,
+            title=interview.interview_type.replace("_", " ").capitalize(),
+            candidate_name=candidate_name,
+            job_title=job_title,
+            scheduled_at=interview.scheduled_at.isoformat(),
+            duration_minutes=interview.duration_minutes,
+            status=interview.status.value,
         )
-        for i in range(min(limit, 5))
+        for interview, candidate_name, job_title in (await db.execute(stmt)).all()
     ]
 
 
-@router.get(
-    "/funnel",
-    response_model=FunnelResponse,
-    tags=["Dashboard"],
-    summary="Recruitment funnel breakdown",
-)
+@router.get("/funnel", response_model=FunnelResponse, tags=["Dashboard"], summary="Applications by furthest known stage")
 async def get_funnel(
-    time_range: str = Query(default="30d"),
-    department: str = Query(default="engineering"),
+    time_range: str = Query(default="30d", pattern="^(7d|30d|90d)$"),
     tenant_id: str = Depends(require_tenant_id),
+    db: AsyncSession = Depends(get_db_dependency),
 ) -> FunnelResponse:
-    """Standard recruitment funnel used in dashboards and reports."""
-    seed = f"{tenant_id}:{time_range}:{department}"
-    applied = _deterministic_count(seed + ":a", 200, 500)
-    screening = int(applied * 0.65)
-    interview = int(screening * 0.55)
-    evaluation = int(interview * 0.7)
-    offer = int(evaluation * 0.45)
-    hired = int(offer * 0.8)
-    stages = [
-        FunnelStage(stage="applied", count=applied, conversion_from_previous=1.0),
-        FunnelStage(
-            stage="screening",
-            count=screening,
-            conversion_from_previous=round(screening / applied, 3) if applied else 0.0,
-        ),
-        FunnelStage(
-            stage="interview",
-            count=interview,
-            conversion_from_previous=round(interview / screening, 3) if screening else 0.0,
-        ),
-        FunnelStage(
-            stage="evaluation",
-            count=evaluation,
-            conversion_from_previous=round(evaluation / interview, 3) if interview else 0.0,
-        ),
-        FunnelStage(
-            stage="offer",
-            count=offer,
-            conversion_from_previous=round(offer / evaluation, 3) if evaluation else 0.0,
-        ),
-        FunnelStage(
-            stage="hired",
-            count=hired,
-            conversion_from_previous=round(hired / offer, 3) if offer else 0.0,
-        ),
-    ]
+    since = _now() - timedelta(days=_RANGE_DAYS[time_range])
+    stmt = (
+        select(Application.status, func.count())
+        .where(Application.tenant_id == tenant_id, Application.applied_at >= since)
+        .group_by(Application.status)
+    )
+    reached = [0] * len(_STAGES)
+    for status, count in (await db.execute(stmt)).all():
+        for stage in range(_STAGE_OF_STATUS[ApplicationStatus(status)] + 1):
+            reached[stage] += count
     return FunnelResponse(
-        stages=stages,
-        total_entered=applied,
-        total_hired=hired,
-        overall_conversion=round(hired / applied, 4) if applied else 0.0,
-        generated_at="deterministic",
+        stages=[
+            FunnelStage(
+                stage=name,
+                count=reached[i],
+                conversion_from_previous=_ratio(reached[i], reached[i - 1] if i else reached[0]),
+            )
+            for i, name in enumerate(_STAGES)
+        ],
+        total_entered=reached[0],
+        total_hired=reached[-1],
+        overall_conversion=_ratio(reached[-1], reached[0]),
     )
 
 
-@router.get(
-    "/widgets",
-    response_model=WidgetsResponse,
-    tags=["Dashboard"],
-    summary="Single-shot payload powering the entire dashboard home screen",
-)
+@router.get("/widgets", response_model=WidgetsResponse, tags=["Dashboard"], summary="All widgets in one response")
 async def get_widgets(
     tenant_id: str = Depends(require_tenant_id),
+    db: AsyncSession = Depends(get_db_dependency),
 ) -> WidgetsResponse:
-    """Compose the four most common widgets in one round trip."""
-    stats = await get_stats(tenant_id=tenant_id)
-    recent = await get_recent_activity(limit=8, tenant_id=tenant_id)
-    upcoming = await get_upcoming(limit=8, tenant_id=tenant_id)
-    funnel = await get_funnel(tenant_id=tenant_id)
     return WidgetsResponse(
-        stats=stats,
-        recent_activity=recent,
-        upcoming=upcoming,
-        funnel=funnel,
-        generated_at="deterministic",
+        stats=await get_stats(tenant_id=tenant_id, db=db),
+        recent_activity=await get_recent_activity(limit=8, tenant_id=tenant_id, db=db),
+        upcoming=await get_upcoming(limit=8, tenant_id=tenant_id, db=db),
+        funnel=await get_funnel(time_range="30d", tenant_id=tenant_id, db=db),
     )

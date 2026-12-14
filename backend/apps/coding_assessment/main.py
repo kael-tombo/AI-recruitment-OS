@@ -164,6 +164,10 @@ async def submit_solution(
     return {
         "submission_id": submission.id,
         "status": submission.status,
+        # When execution is gated off, the code is stored but nothing ran.
+        # Callers must show an unavailable state, not a score.
+        "execution_available": execution_result["status"] != "unavailable",
+        "reason": execution_result.get("reason"),
         "test_results": execution_result.get("test_results", []),
         "summary": {
             "total_tests": execution_result.get("total_tests", 0),

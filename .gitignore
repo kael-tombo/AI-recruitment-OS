@@ -48,3 +48,6 @@ tmp/
 temp/
 frontend/test-results/
 frontend/playwright-report/
+
+# ShipStudio metadata
+.shipstudio/

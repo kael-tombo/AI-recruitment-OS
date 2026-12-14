@@ -7,6 +7,12 @@ from typing import Any
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
+from shared.core.withheld import withheld
+
+_WITHHELD_CAPABILITY = "schedule_optimization"
+_WITHHELD_REASON = (
+    "Suggested times ignored every calendar. Withheld until real availability is used."
+)
 
 
 # ── In-Memory Store ─────────────────────────────────────────────────────────────
@@ -55,34 +61,12 @@ async def health():
 
 @router.post("/suggest", tags=["Scheduling"], summary="Suggest interview times")
 async def suggest_slots(data: SuggestRequest):
-    schedule_id = f"sch_{uuid.uuid4().hex[:12]}"
-    result = {
-        "id": schedule_id,
-        "candidate_id": data.candidate_id,
-        "job_id": data.job_id,
-        "interview_type": data.interview_type,
-        "suggested_slots": [
-            {"date": "2025-01-22", "time": "10:00", "duration_minutes": data.duration_minutes, "confidence": 0.95},
-            {"date": "2025-01-22", "time": "14:00", "duration_minutes": data.duration_minutes, "confidence": 0.92},
-            {"date": "2025-01-23", "time": "11:00", "duration_minutes": data.duration_minutes, "confidence": 0.88},
-        ],
-        "timezone": "America/New_York",
-        "reasoning": "Based on candidate availability and interviewer schedules, these slots optimize for minimal conflict.",
-    }
-    _schedules[schedule_id] = result
-    return result
+    withheld(_WITHHELD_CAPABILITY, _WITHHELD_REASON)
 
 
 @router.post("/optimize", tags=["Scheduling"], summary="Optimize interview schedule")
 async def optimize_schedule(data: OptimizeRequest):
-    return {
-        "optimized_schedule": [
-            {"candidate": "John Smith", "interviewer": "Alex Chen", "date": "2025-01-22", "time": "10:00", "type": "technical"},
-            {"candidate": "Sarah Chen", "interviewer": "Maria Garcia", "date": "2025-01-22", "time": "14:00", "type": "system_design"},
-        ],
-        "efficiency_score": 0.92,
-        "conflicts_resolved": len(data.interviews),
-    }
+    withheld(_WITHHELD_CAPABILITY, _WITHHELD_REASON)
 
 
 @router.get("/availability/{interviewer_id}", tags=["Scheduling"], summary="Get interviewer availability")

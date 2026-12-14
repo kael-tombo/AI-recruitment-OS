@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any, Callable
 
 import strawberry
-from fastapi import Request
+from fastapi import HTTPException, Request
 from strawberry.fastapi import GraphQLRouter
 
 from apps.graphql_api.queries import Query
@@ -16,18 +16,13 @@ from shared.core.security import decode_token
 schema = strawberry.Schema(query=Query, mutation=Mutation)
 
 
-def _extract_auth(request: Request) -> tuple[str | None, str]:
+def _extract_auth(request: Request) -> tuple[str, str]:
     authorization = request.headers.get("authorization", "")
     payload = decode_token(authorization[7:]) if authorization.startswith("Bearer ") else None
 
-    user_id = payload.get("sub") if payload else None
-    tenant_id = payload.get("tenant_id", "default") if payload else "default"
-
-    x_tenant = request.headers.get("x-tenant-id")
-    if x_tenant:
-        tenant_id = x_tenant
-
-    return user_id, tenant_id
+    if not payload or payload.get("type") != "access" or not payload.get("tenant_id"):
+        raise HTTPException(status_code=401, detail="Authentication required")
+    return payload["sub"], payload["tenant_id"]
 
 
 async def _make_context(

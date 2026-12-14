@@ -6,7 +6,6 @@ the endpoints below.
 """
 from __future__ import annotations
 
-import random
 import time
 import uuid
 from datetime import datetime, timezone
@@ -74,40 +73,6 @@ def _new_job_id() -> str:
     return f"job_{uuid.uuid4().hex[:14]}"
 
 
-def _seed_initial() -> None:
-    if _jobs:
-        return
-    now = _now()
-    samples = [
-        ("resume.parse", "succeeded", 100.0, 1500, {"resume_id": "r_001"}),
-        ("candidate.enrich", "succeeded", 100.0, 3200, {"candidate_id": "c_001"}),
-        ("interview.transcribe", "running", 65.0, None, {"interview_id": "i_001"}),
-        ("ppe.evaluate", "queued", 0.0, None, {"session_id": "s_001"}),
-        ("export.candidates", "succeeded", 100.0, 800, {"format": "csv"}),
-        ("workflow.run", "failed", 35.0, 2100, {"workflow_id": "w_001"}),
-    ]
-    for i, (name, status, progress, duration_ms, args) in enumerate(samples):
-        job_id = _new_job_id()
-        created = now.timestamp() - (i * 600)
-        record = {
-            "id": job_id,
-            "name": name,
-            "status": status,
-            "progress": progress,
-            "queue": "default",
-            "created_at": datetime.fromtimestamp(created, tz=timezone.utc).isoformat(),
-            "started_at": datetime.fromtimestamp(created + 1, tz=timezone.utc).isoformat() if status != "queued" else None,
-            "finished_at": datetime.fromtimestamp(created + (duration_ms or 0) / 1000 + 1, tz=timezone.utc).isoformat() if status in ("succeeded", "failed", "cancelled") else None,
-            "duration_ms": duration_ms,
-            "result": {"ok": True} if status == "succeeded" else None,
-            "error": "Workflow step timed out" if status == "failed" else None,
-            "args": args,
-            "metadata": {},
-            "retry_count": 1 if status == "failed" else 0,
-        }
-        _jobs[job_id] = record
-
-
 def enqueue(
     name: str,
     *,
@@ -157,7 +122,6 @@ async def enqueue_job(data: EnqueueRequest):
 
 @router.get("/active", response_model=JobListResponse, tags=["Background Jobs"], summary="List active jobs")
 async def list_active(limit: int = Query(50, ge=1, le=200)):
-    _seed_initial()
     active = [j for j in _jobs.values() if j["status"] in ("running", "queued", "retrying", "pending")]
     active.sort(key=lambda j: j["created_at"], reverse=True)
     return JobListResponse(
@@ -173,7 +137,6 @@ async def list_history(
     limit: int = Query(50, ge=1, le=200),
     offset: int = Query(0, ge=0),
 ):
-    _seed_initial()
     items = list(_jobs.values())
     if status_filter:
         items = [j for j in items if j["status"] == status_filter]
@@ -188,7 +151,6 @@ async def list_history(
 
 @router.get("/stats", tags=["Background Jobs"], summary="Aggregate job stats")
 async def get_stats():
-    _seed_initial()
     by_status: dict[str, int] = {}
     by_queue: dict[str, int] = {}
     by_name: dict[str, int] = {}
@@ -211,7 +173,6 @@ async def get_stats():
 
 @router.get("/{job_id}", response_model=JobInfo, tags=["Background Jobs"], summary="Get background job status")
 async def get_job(job_id: str):
-    _seed_initial()
     if job_id not in _jobs:
         raise HTTPException(status_code=404, detail="Job not found")
     return JobInfo(**_jobs[job_id])
@@ -219,7 +180,6 @@ async def get_job(job_id: str):
 
 @router.get("/{job_id}/status", tags=["Background Jobs"], summary="Get just status + progress")
 async def get_job_status(job_id: str):
-    _seed_initial()
     if job_id not in _jobs:
         raise HTTPException(status_code=404, detail="Job not found")
     j = _jobs[job_id]
@@ -233,7 +193,6 @@ async def get_job_status(job_id: str):
 
 @router.post("/{job_id}/cancel", response_model=JobInfo, tags=["Background Jobs"])
 async def cancel_job(job_id: str):
-    _seed_initial()
     if job_id not in _jobs:
         raise HTTPException(status_code=404, detail="Job not found")
     j = _jobs[job_id]
@@ -246,7 +205,6 @@ async def cancel_job(job_id: str):
 
 @router.post("/{job_id}/retry", response_model=JobInfo, tags=["Background Jobs"])
 async def retry_job(job_id: str):
-    _seed_initial()
     if job_id not in _jobs:
         raise HTTPException(status_code=404, detail="Job not found")
     j = _jobs[job_id]
@@ -263,7 +221,6 @@ async def retry_job(job_id: str):
 
 @router.delete("/{job_id}", tags=["Background Jobs"])
 async def delete_job(job_id: str):
-    _seed_initial()
     if job_id not in _jobs:
         raise HTTPException(status_code=404, detail="Job not found")
     _jobs.pop(job_id)

@@ -7,6 +7,12 @@ from typing import Any
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
+from shared.core.withheld import withheld
+
+_WITHHELD_CAPABILITY = "candidate_evaluation"
+_WITHHELD_REASON = (
+    "Scores were computed from the characters of the candidate id. Withheld: AIROS does not score people without job-related evidence and human review."
+)
 
 
 # ── In-Memory Store ─────────────────────────────────────────────────────────────
@@ -114,88 +120,7 @@ async def health():
 
 @router.post("/evaluate", tags=["AI Evaluation"], summary="Evaluate candidate with weighted scoring")
 async def evaluate_candidate(data: EvaluationRequest):
-    """Multi-dimensional evaluation with configurable weights and reasoning."""
-    eval_id = f"eval_{uuid.uuid4().hex[:12]}"
-    now = datetime.now(timezone.utc).isoformat()
-
-    criteria = data.criteria or EvaluationCriteria()
-    base_scores = _candidate_seed_scores(data.candidate_id)
-    skill_scores = _build_skill_scores(data.candidate_id, criteria.required_skills)
-    overall_score = _compute_weighted_score(base_scores, criteria)
-
-    strengths = []
-    weaknesses = []
-    if base_scores["skill_score"] >= 8.0:
-        strengths.append("Strong technical skills matching the role requirements")
-    elif base_scores["skill_score"] < 6.5:
-        weaknesses.append("Some required technical skills need improvement")
-    if base_scores["experience_score"] >= 8.0:
-        strengths.append("Extensive relevant experience")
-    elif base_scores["experience_score"] < 6.5:
-        weaknesses.append("Limited experience in similar roles")
-    if base_scores["culture_fit_score"] >= 8.0:
-        strengths.append("Excellent alignment with team culture")
-    elif base_scores["culture_fit_score"] < 6.5:
-        weaknesses.append("Cultural fit may need attention")
-    if base_scores["communication_score"] >= 8.0:
-        strengths.append("Clear and effective communication")
-    elif base_scores["communication_score"] < 6.5:
-        weaknesses.append("Communication style could be more concise")
-
-    if not strengths:
-        strengths.append("Solid baseline competencies across dimensions")
-    if not weaknesses:
-        weaknesses.append("Minor gaps in specific tooling experience")
-
-    reasoning = {
-        "scoring_methodology": "Multi-dimensional weighted scoring across skills, experience, culture_fit, and communication.",
-        "weights_used": {
-            "skill_weight": criteria.skill_weight,
-            "experience_weight": criteria.experience_weight,
-            "culture_fit_weight": criteria.culture_fit_weight,
-            "communication_weight": criteria.communication_weight,
-        },
-        "skill_assessment": f"Skill score of {base_scores['skill_score']} based on {len(skill_scores)} required skills.",
-        "experience_analysis": f"Experience score of {base_scores['experience_score']}; minimum required {criteria.min_years_experience} years.",
-        "culture_evaluation": f"Culture fit score of {base_scores['culture_fit_score']} based on inferred values alignment.",
-        "communication_assessment": f"Communication score of {base_scores['communication_score']} from past interactions.",
-        "confidence_drivers": ["Consistent multi-source evidence", "Aligned reference signals"],
-    }
-
-    result = {
-        "id": eval_id,
-        "candidate_id": data.candidate_id,
-        "job_id": data.job_id,
-        "evaluation_type": data.evaluation_type,
-        "overall_score": overall_score,
-        "skill_scores": skill_scores,
-        "experience_score": base_scores["experience_score"],
-        "culture_fit_score": base_scores["culture_fit_score"],
-        "communication_score": base_scores["communication_score"],
-        "problem_solving_score": base_scores["problem_solving_score"],
-        "dimensions": {
-            "technical_skills": base_scores["skill_score"],
-            "experience": base_scores["experience_score"],
-            "culture_fit": base_scores["culture_fit_score"],
-            "communication": base_scores["communication_score"],
-            "problem_solving": base_scores["problem_solving_score"],
-        },
-        "seniority_estimation": (
-            "principal" if overall_score >= 9.0 else
-            "staff" if overall_score >= 8.3 else
-            "senior" if overall_score >= 7.0 else
-            "mid" if overall_score >= 5.5 else "junior"
-        ),
-        "confidence": 0.85 + (overall_score % 1) / 20,
-        "strengths": strengths,
-        "weaknesses": weaknesses,
-        "recommendation": _recommendation(overall_score),
-        "reasoning": reasoning,
-        "criteria_used": criteria.model_dump(),
-        "created_at": now,
-    }
-    _evaluations[eval_id] = result
-    return result
+    withheld(_WITHHELD_CAPABILITY, _WITHHELD_REASON)
 
 
 @router.get("/list", tags=["AI Evaluation"], summary="List all evaluations")
@@ -206,25 +131,7 @@ async def list_evaluations():
 
 @router.get("/{evaluation_id}/explain", tags=["AI Evaluation"], summary="Explain evaluation score")
 async def explain_evaluation(evaluation_id: str):
-    if evaluation_id not in _evaluations:
-        raise HTTPException(status_code=404, detail="Evaluation not found")
-    ev = _evaluations[evaluation_id]
-    return {
-        "evaluation_id": evaluation_id,
-        "overall_score": ev["overall_score"],
-        "reasoning": ev["reasoning"],
-        "confidence_factors": [
-            "Consistent performance across evaluations",
-            "Strong reference feedback",
-            "Relevant domain experience",
-        ],
-        "risk_factors": [
-            "Limited experience with specific tech stack",
-            "Salary expectations may exceed budget",
-        ],
-        "dimension_breakdown": ev["dimensions"],
-        "weights_applied": ev["criteria_used"],
-    }
+    withheld(_WITHHELD_CAPABILITY, _WITHHELD_REASON)
 
 
 @router.post("/{evaluation_id}/feedback", tags=["AI Evaluation"], summary="Submit feedback on an evaluation")
@@ -261,55 +168,9 @@ async def get_feedback(evaluation_id: str):
 
 @router.post("/compare", tags=["AI Evaluation"], summary="Compare candidates side-by-side")
 async def compare_candidates(data: CompareRequest):
-    """Side-by-side comparison with detailed per-dimension scores."""
-    comparison = []
-    criteria = EvaluationCriteria()
-    for cid in data.candidate_ids:
-        base = _candidate_seed_scores(cid)
-        overall = _compute_weighted_score(base, criteria)
-        comparison.append({
-            "candidate_id": cid,
-            "overall_score": overall,
-            "dimensions": {
-                "technical_skills": base["skill_score"],
-                "experience": base["experience_score"],
-                "culture_fit": base["culture_fit_score"],
-                "communication": base["communication_score"],
-                "problem_solving": base["problem_solving_score"],
-            },
-            "strengths": ["Strong technical fundamentals", "Good communication"] if overall > 7.5 else ["Solid baseline competencies"],
-            "weaknesses": ["Limited cloud experience"] if overall < 8 else [],
-            "recommendation": _recommendation(overall),
-        })
-
-    comparison.sort(key=lambda x: x["overall_score"], reverse=True)
-    for rank, candidate in enumerate(comparison, start=1):
-        candidate["rank"] = rank
-
-    winner = comparison[0]
-    side_by_side = {
-        dim: {c["candidate_id"]: c["dimensions"][dim] for c in comparison}
-        for dim in ["technical_skills", "experience", "culture_fit", "communication", "problem_solving"]
-    }
-
-    return {
-        "job_id": data.job_id,
-        "comparison": comparison,
-        "side_by_side": side_by_side,
-        "winner": winner["candidate_id"],
-        "recommendation": f"Candidate {winner['candidate_id']} is the strongest match with overall score {winner['overall_score']}.",
-        "scoring_methodology": "Weighted multi-dimensional evaluation across 5 dimensions.",
-    }
+    withheld(_WITHHELD_CAPABILITY, _WITHHELD_REASON)
 
 
 @router.get("/benchmarks", tags=["AI Evaluation"], summary="Get evaluation benchmarks")
 async def get_benchmarks():
-    return {
-        "benchmarks": {
-            "junior": {"min_score": 3.0, "max_score": 5.0, "avg_score": 4.2},
-            "mid": {"min_score": 5.0, "max_score": 7.0, "avg_score": 6.1},
-            "senior": {"min_score": 7.0, "max_score": 8.5, "avg_score": 7.8},
-            "staff": {"min_score": 8.5, "max_score": 9.5, "avg_score": 8.9},
-            "principal": {"min_score": 9.0, "max_score": 10.0, "avg_score": 9.3},
-        }
-    }
+    withheld(_WITHHELD_CAPABILITY, _WITHHELD_REASON)

@@ -145,3 +145,15 @@ def mock_kafka_producer() -> MagicMock:
     producer.stop = AsyncMock()
     producer.flush = AsyncMock()
     return producer
+
+
+@pytest.fixture(autouse=True)
+def _fresh_rate_limits():
+    """Every test shares one client address, so limits must not leak between tests."""
+    from shared.core import ratelimit
+    from shared.middleware import rate_limit
+
+    for module in (ratelimit, rate_limit):
+        for value in vars(module).values():
+            if isinstance(value, module.RateLimiter) and isinstance(value._backend, module._InMemoryBackend):
+                value._backend._buckets.clear()

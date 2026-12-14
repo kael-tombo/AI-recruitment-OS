@@ -45,6 +45,7 @@ from shared.core.security import (
     hash_api_key,
 )
 from shared.audit import audit
+from shared.auth.dependencies import require_admin
 from shared.auth.mfa import (
     generate_backup_codes,
     generate_secret,
@@ -1572,14 +1573,30 @@ class SSOLoginResponse(BaseModel):
     "/sso/{provider}",
     response_model=SSOLoginResponse,
     tags=["Auth"],
-    summary="Login via SSO provider",
+    summary="Login via SSO provider (unavailable)",
+    deprecated=True,
 )
 async def sso_login(provider: str, code: str, redirect_uri: str):
-    return SSOLoginResponse(
-        access_token=f"sso_token_{provider}",
-        refresh_token=f"sso_refresh_{provider}",
-        provider=provider,
-        is_new_user=False,
+    # SECURITY: this legacy endpoint used to return placeholder bearer tokens
+    # (``sso_token_<provider>``) that were never validated, so it was an
+    # authentication bypass. It now fails closed. Use the real OAuth flow at
+    # /api/v1/sso/{provider}/login and /api/v1/sso/{provider}/callback.
+    from shared.core.config import get_settings
+
+    if get_settings().is_production:
+        raise HTTPException(
+            status_code=status.HTTP_501_NOT_IMPLEMENTED,
+            detail=(
+                "This legacy SSO endpoint is disabled. Use "
+                "/api/v1/sso/{provider}/login and /api/v1/sso/{provider}/callback."
+            ),
+        )
+    raise HTTPException(
+        status_code=status.HTTP_501_NOT_IMPLEMENTED,
+        detail=(
+            "Legacy placeholder SSO login removed. Use "
+            "/api/v1/sso/{provider}/login and /api/v1/sso/{provider}/callback."
+        ),
     )
 
 
@@ -1593,7 +1610,16 @@ async def sso_login(provider: str, code: str, redirect_uri: str):
     summary="Seed or refresh the demo account (idempotent)",
     description="Seeds demo@airos.io with password demo1234 and sample data. Safe to call repeatedly.",
 )
-async def admin_seed_demo(db: AsyncSession = Depends(get_db_dependency)):
+async def admin_seed_demo(
+    db: AsyncSession = Depends(get_db_dependency),
+    user: dict = Depends(require_admin),
+):
+    from shared.core.config import get_settings
+
+    settings = get_settings()
+    if settings.is_production or not settings.DEMO_ENABLED:
+        # Do not reveal whether demo data exists in a production deployment.
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found")
     result = await seed_demo_account(db=db)
     return MessageResponse(message=f"Demo seed complete: {result}")
 

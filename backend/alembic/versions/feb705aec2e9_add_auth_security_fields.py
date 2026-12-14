@@ -1,7 +1,7 @@
 """add_auth_security_fields
 
 Revision ID: feb705aec2e9
-Revises:
+Revises: 0001_baseline
 Create Date: 2026-06-03 23:10:20.442430
 """
 from typing import Sequence, Union
@@ -10,7 +10,7 @@ import sqlalchemy as sa
 
 
 revision: str = 'feb705aec2e9'
-down_revision: Union[str, None] = None
+down_revision: Union[str, None] = '0001_baseline'
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 

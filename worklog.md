@@ -1,0 +1,169 @@
+# Worklog
+
+## Batch 1 — 2026-12-13 — Phase 0 baseline and fail-closed slice
+
+- Branch: `airos/phase0-baseline-failclosed`
+- Base HEAD: `c480117` (master)
+- Stories: AI-001, SEC-001, ASSESS-001, SEC-002, SEC-005, SEC-006, WEB-001 (copy)
+
+### Decisions
+
+- `01_MASTER_BLUEPRINT.md` was absent. The task prompt was treated as scope.
+- Mock AI, host code execution and demo seeding are development-only and default
+  off. Production refuses them regardless of configuration.
+- PPE sessions are bound to tenant + owner; cross-tenant access returns 404
+  without echoing the id.
+- The PPE heuristic "score" was removed. No result is produced until a real
+  runner exists.
+- Public landing page copy and metadata were replaced with provable statements
+  and a single availability registry.
+
+### Changed files
+
+- `backend/shared/core/config.py` — `LLM_ALLOW_MOCK`, `CODE_EXECUTION_ENABLED`,
+  `DEMO_ENABLED=false`, `is_production`.
+- `backend/shared/ai/llm_router.py` — fail-closed mock resolution, explicit
+  `LLMUnavailable`.
+- `backend/shared/coding/sandbox.py` — disabled by default, production refusal,
+  `sys.executable` for Python.
+- `backend/shared/assessments/access.py` — new pure access-check helper.
+- `backend/apps/ppe_service/main.py` — tenant/owner binding, 404/403 mapping,
+  503 execution-unavailable, no heuristic scoring.
+- `backend/apps/coding_assessment/main.py` — reports execution availability.
+- `backend/apps/auth_service/main.py` — legacy SSO endpoint 501; seed-demo
+  requires admin, off in production.
+- `backend/main.py` — demo seeding gated.
+- `backend/tests/test_fail_closed_guards.py` — new: 15 tests.
+- `backend/tests/test_coding_assessment.py` — opt-in execution; asserts no score.
+- `frontend/src/app/(public)/page.tsx` — rewritten, truthful.
+- `frontend/src/app/(public)/layout.tsx` — nav, bridge mark, real footer links.
+- `frontend/src/app/layout.tsx` — metadata and JSON-LD corrected.
+- `frontend/src/lib/availability.ts` — new availability registry.
+- `frontend/tailwind.config.ts` — AIROS brand tokens.
+- `docs/engineering/*`, `docs/adr/*`, `docs/brand/BRAND_GUIDE.md`, `AGENTS.md`.
+
+### Commands and results
+
+```
+cd backend
+.venv/Scripts/python -m pytest tests/test_fail_closed_guards.py -q -p no:cacheprovider
+→ 15 passed (exit 0)
+
+cd frontend
+npm ci --no-audit --no-fund
+→ 803 packages added (exit 0)
+```
+
+Full backend suite: **not run**. Repository pins Python 3.12 dependencies; this
+machine has Python 3.14 and the pinned set does not install. Tracked as B-001.
+
+### Known failures / limitations
+
+- PPE sessions remain in memory (not durable, not multi-worker).
+- No isolated assessment runner exists; Assess is `blocked`.
+- Landing page rendered copy not yet viewed in a browser (build check pending).
+- Many duplicate hyphenated service packages and two migration trees remain.
+- Public `/pricing` and `/about` pages were not audited for false claims.
+
+### Next action
+
+1. Run `npm run build` and view the landing page at 360px and 1280px.
+2. B-001: create a Python 3.12 environment and record the full-suite baseline.
+3. ASSESS-002: move PPE sessions to a tenant-scoped table with migration and
+   rollback.
+
+## Batch 2 — 2026-12-14 — Default-deny boundary and withheld capabilities
+
+- Stories: SEC-007, SEC-008 (AI-003 partial)
+- ADRs: 0005, 0006
+
+### What changed
+
+- `backend/shared/middleware/default_deny.py` — new ASGI boundary. A route is
+  private unless it is on a short reviewed public list. `X-Tenant-ID` and
+  `X-User-ID` from the caller are replaced with the token values. Operator-only
+  stores need the operator role.
+- `backend/shared/core/withheld.py` — new `withheld()` helper. It answers `501`
+  with code `capability_withheld`.
+- 48 endpoints in `ai_orchestrator`, `ai_evaluation_service`, `analytics_service`,
+  `calendar_service`, `candidate_service`, `compliance_service`,
+  `compliance_automation_service`, `dashboard_service`, `export_service`,
+  `innovation_service`, `resume_analysis_service`, `talent_intelligence_service`
+  and others now withhold instead of returning invented results. That explains
+  most of the deleted lines in this branch.
+- Migration `backend/alembic/versions/0001_baseline.py` starts one migration
+  tree under `backend/alembic`; the root `alembic/` tree was removed.
+
+### Tests
+
+`backend/tests/test_default_deny.py` — new. It fails if an unreviewed route
+answers without a token, and checks that a caller cannot set its own tenant.
+
+## Batch 3 — 2026-12-14 — CENTRAL-BRAIN gateway and the resume slice
+
+- Stories: AI-005, AI-006, AI-007, RESUME-001..003
+- ADRs: 0004, 0007, 0013
+
+### What changed
+
+- `backend/shared/brain/` — typed client for the platform product API:
+  registration of an agent and a workflow, run submission with an
+  `Idempotency-Key`, polling, cancel, health, HMAC webhook signatures. Retries
+  only cover calls that are safe to repeat. The client never logs keys.
+- `backend/apps/brain_service/` — `/api/v1/brain/status` and
+  `/api/v1/brain/webhook`. The webhook checks the signature over the raw body
+  and the timestamp, then deduplicates by event id. It is a hint, not proof.
+- `backend/shared/resume_intelligence/` — document validation and text
+  extraction (PDF, DOCX, zip-bomb and scan refusal), redaction of contacts,
+  claim evidence checking, the versioned workflow definition, the service and a
+  reconciler for lost events and restarts.
+- `backend/shared/core/models/resume_intelligence.py` — documents, extractions,
+  claims, webhook receipts, erasure obligations. Migration
+  `0003_resume_intelligence.py`.
+- `backend/apps/resume_service/main.py` — upload, list, read, extract, poll,
+  cancel, delete. Every route is tenant- and owner-scoped.
+- Per ADR 0013, production refuses personal-data runs until the platform can
+  delete them (`CB_PERSONAL_DATA_APPROVED=false` by default).
+
+### Commands and results (run 2026-12-14)
+
+```
+cd backend
+.venv/Scripts/python -m pytest tests/test_fail_closed_guards.py \
+  tests/test_coding_assessment.py tests/test_default_deny.py \
+  tests/test_brain_client.py tests/test_resume_evidence.py \
+  tests/test_resume_slice.py -q -p no:cacheprovider
+→ 116 passed
+
+cd frontend
+npx next build
+→ exit 0, 73/73 static pages
+```
+
+The ad-hoc venv needed `prometheus_client`, `redis`, `cryptography`, `pyotp`,
+`qrcode`, `python-multipart`, `jinja2`, `PyMuPDF`, `python-docx` and
+`fastapi==0.115.6` (the pinned version). With a newer FastAPI (0.168) the route
+inspection in `test_resume_slice.py` fails, because included routers are no
+longer flat. No product code was changed for that; the environment was pinned.
+
+### Frontend build fixes (2026-12-14)
+
+- `(public)/layout.tsx` now wraps its content in `ToastProvider`. `/jobs` and
+  `/jobs/saved` use toasts and failed prerendering without it.
+- `dashboard/search/page.tsx` is now a server page that renders the client UI in
+  a `Suspense` boundary (`search-client.tsx`). `useSearchParams()` needs one.
+
+### Known limitations
+
+- The resume slice was tested only against an in-process stand-in for
+  CENTRAL-BRAIN. No real agent run has been made: no project, key or signing
+  secret exists here. Tracked as RESUME-004.
+- The landing page was not viewed in a browser at any screen size.
+- PPE sessions are still in memory; Assess stays blocked.
+
+### Next action
+
+1. RESUME-004: configure a development CENTRAL-BRAIN project, add a small live
+   smoke script, and record the real run ids in the worklog.
+2. View the landing page at 360px and 1280px and fix what is wrong.
+3. ASSESS-002: durable tenant-scoped assessment sessions.

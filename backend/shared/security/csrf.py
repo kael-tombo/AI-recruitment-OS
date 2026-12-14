@@ -25,6 +25,9 @@ class CSRFMiddleware(BaseHTTPMiddleware):
             "/graphql",
             "/health",
             "/metrics",
+            # Servers, not browsers: they carry no cookie and sign the body.
+            "/api/v1/billing/webhook",
+            "/api/v1/brain/webhook",
         ]
 
     async def dispatch(self, request: Request, call_next):

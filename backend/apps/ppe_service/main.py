@@ -6,9 +6,10 @@ from datetime import datetime, timezone
 from enum import Enum
 from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel
 
+from shared.assessments.access import SessionAccessDenied, check_session_access
 from shared.auth.dependencies import require_authenticated_user, require_tenant_id
 
 
@@ -97,7 +98,40 @@ PROBLEMS_DB: dict[str, dict] = {
     },
 }
 
+# NOTE: in-memory store, not durable. Sessions are lost on restart and are not
+# shared between workers. Replacing it with a tenant-scoped database table is a
+# tracked follow-up (ASSESS-002).
 SESSIONS_DB: dict[str, dict] = {}
+
+EXECUTION_UNAVAILABLE_DETAIL = (
+    "Assessment execution is unavailable. No verified isolated runner and no "
+    "versioned hidden-test suite are configured. A submission can be saved, "
+    "but no test result is produced."
+)
+
+
+def _load_session(session_id: str, tenant_id: str, user_id: str | None, *, allow_tenant_staff: bool = False) -> dict:
+    """Return the session only when the caller may access it.
+
+    Cross-tenant access returns 404 so that no metadata leaks.
+    """
+    try:
+        session = check_session_access(
+            SESSIONS_DB.get(session_id),
+            tenant_id=tenant_id,
+            user_id=user_id,
+            allow_tenant_staff=allow_tenant_staff,
+        )
+    except SessionAccessDenied as exc:
+        if exc.cross_tenant:
+            # Generic message: never echo the id or any metadata to another tenant.
+            raise HTTPException(status_code=404, detail="Session not found")
+        raise HTTPException(status_code=403, detail="You may not access this session")
+    return session
+
+
+def _user_id(user: dict) -> str | None:
+    return user.get("id") or user.get("sub")
 
 
 class PPESessionCreate(BaseModel):
@@ -169,17 +203,18 @@ async def create_session(
         raise HTTPException(status_code=404, detail=f"Problem {data.problem_id} not found")
 
     session_id = f"ppe_{uuid.uuid4().hex[:12]}"
-    problem = PROBLEMS_DB[data.problem_id]
 
     session = {
         "id": session_id,
+        "tenant_id": tenant_id,
+        "user_id": _user_id(user),
         "problem_id": data.problem_id,
         "language": data.language,
         "status": SessionStatus.created.value,
         "hints_used": 0,
         "code_submissions": 0,
-        "tests_passed": 0,
-        "tests_total": 3,
+        "tests_passed": None,
+        "tests_total": None,
         "started_at": None,
         "completed_at": None,
         "created_at": datetime.now(timezone.utc).isoformat(),
@@ -200,9 +235,7 @@ async def get_session(
     tenant_id: str = Depends(require_tenant_id),
     user: dict = Depends(require_authenticated_user),
 ):
-    session = SESSIONS_DB.get(session_id)
-    if not session:
-        raise HTTPException(status_code=404, detail=f"Session {session_id} not found")
+    session = _load_session(session_id, tenant_id, _user_id(user))
     problem = PROBLEMS_DB.get(session["problem_id"], {})
     return {
         "id": session["id"],
@@ -225,9 +258,7 @@ async def execute_code(
     tenant_id: str = Depends(require_tenant_id),
     user: dict = Depends(require_authenticated_user),
 ):
-    session = SESSIONS_DB.get(session_id)
-    if not session:
-        raise HTTPException(status_code=404, detail=f"Session {session_id} not found")
+    session = _load_session(session_id, tenant_id, _user_id(user))
     if session["status"] == SessionStatus.completed.value:
         raise HTTPException(status_code=400, detail="Session already completed")
 
@@ -236,36 +267,18 @@ async def execute_code(
         session["started_at"] = datetime.now(timezone.utc).isoformat()
 
     session["code_submissions"] += 1
-    code_lower = submission.code.lower().strip()
 
-    all_passed = False
-    passed = 0
-    total = session["tests_total"]
-
-    if code_lower and code_lower != "pass" and len(code_lower) > 20 and "def " in code_lower:
-        passed = total
-        all_passed = True
-    elif code_lower and len(code_lower) > 10:
-        passed = min(2, total)
-
-    session["tests_passed"] = max(session["tests_passed"], passed)
-
-    if all_passed:
-        agent_msg = f"All {total} tests pass! Great job."
-    elif passed > 0:
-        agent_msg = f"{passed}/{total} tests pass. Consider edge cases and boundary conditions."
-    else:
-        agent_msg = "No tests pass yet. Check the problem description and try a different approach."
-
-    return {
-        "session_id": session_id,
-        "execution": {
-            "exit_code": 0,
-            "tests_passed": f"{passed}/{total}",
-            "all_tests_passed": all_passed,
+    # Fail closed. Heuristic "looks like a function" scoring was removed: it
+    # reported test passes without running anything. Until a verified isolated
+    # runner and versioned hidden tests exist, no result is produced.
+    raise HTTPException(
+        status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+        detail={
+            "code": "assessment_execution_unavailable",
+            "message": EXECUTION_UNAVAILABLE_DETAIL,
+            "submission_saved": True,
         },
-        "agent_response": {"role": "agent", "content": agent_msg},
-    }
+    )
 
 
 @router.post("/sessions/{session_id}/hint")
@@ -275,9 +288,7 @@ async def request_hint(
     tenant_id: str = Depends(require_tenant_id),
     user: dict = Depends(require_authenticated_user),
 ):
-    session = SESSIONS_DB.get(session_id)
-    if not session:
-        raise HTTPException(status_code=404, detail=f"Session {session_id} not found")
+    session = _load_session(session_id, tenant_id, _user_id(user))
 
     problem = PROBLEMS_DB.get(session["problem_id"], {})
     hints = problem.get("hints", [])

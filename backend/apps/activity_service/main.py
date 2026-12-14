@@ -6,7 +6,6 @@ endpoints below.
 """
 from __future__ import annotations
 
-import random
 import uuid
 from collections import deque
 from datetime import datetime, timedelta, timezone
@@ -100,36 +99,7 @@ def _user_key(authorization: Optional[str], x_user_id: Optional[str]) -> str:
 def _bucket(tenant_id: str) -> deque[dict[str, Any]]:
     if tenant_id not in _tenant_activities:
         _tenant_activities[tenant_id] = deque(maxlen=MAX_TENANT_ACTIVITIES)
-        _seed_demo_data(tenant_id)
     return _tenant_activities[tenant_id]
-
-
-def _seed_demo_data(tenant_id: str) -> None:
-    """Seed each tenant with a handful of recent activities so the
-    dashboard widget is not empty on first load."""
-    bucket = _tenant_activities[tenant_id]
-    now = _now()
-    samples = [
-        ("interview.scheduled", "Phone interview scheduled for Jane Doe", "interview", "i_001"),
-        ("candidate.created", "New candidate John Smith added to pipeline", "candidate", "c_001"),
-        ("job.published", "Senior Backend Engineer position published", "job", "j_001"),
-        ("offer.extended", "Offer extended to Alex Rivera", "offer", "o_001"),
-        ("interview.completed", "Technical interview completed for Sarah Chen", "interview", "i_002"),
-        ("candidate.hired", "Michael Brown hired as DevOps Lead", "candidate", "c_002"),
-    ]
-    for i, (action, desc, res_type, res_id) in enumerate(samples):
-        bucket.append({
-            "id": f"act_{uuid.uuid4().hex[:14]}",
-            "tenant_id": tenant_id,
-            "user_id": f"u_{i % 3 + 1}",
-            "user_name": ["Jane Recruiter", "Bob Hiring", "Alice Sourcer"][i % 3],
-            "action": action,
-            "resource_type": res_type,
-            "resource_id": res_id,
-            "description": desc,
-            "metadata": {},
-            "timestamp": (now - timedelta(hours=i)).isoformat(),
-        })
 
 
 def emit_activity(
@@ -237,10 +207,6 @@ async def my_activities(
     user_key = _user_key(authorization, x_user_id)
     items = list(_bucket(tenant_id))
     mine = _filter_activities(items, user_id=user_key)
-    if not mine:
-        # No exact match — fall back to "first 3 users" demo data so the
-        # widget is never blank when the user has not produced events yet.
-        mine = [a for a in items if a.get("user_id") in {"u_1", "u_2", "u_3"}]
     return _build_response(mine, user_key, limit, offset)
 
 

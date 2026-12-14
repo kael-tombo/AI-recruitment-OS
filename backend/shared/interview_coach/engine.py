@@ -123,11 +123,12 @@ class InterviewCoach:
 
     def _fallback_evaluation(self) -> dict[str, Any]:
         return {
-            "score": 5,
-            "strengths": ["Clear communication"],
-            "weaknesses": ["Could use more specific examples"],
-            "improvements": ["Add quantifiable results", "Include more context"],
-            "overall_feedback": "Good answer but could be strengthened with specific examples and metrics.",
+            "score": None,
+            "strengths": [],
+            "weaknesses": [],
+            "improvements": [],
+            "overall_feedback": "Your answer was not evaluated because the AI service is unavailable.",
+            "fallback": True,
         }
 
     def _fallback_prep(self) -> dict[str, Any]:

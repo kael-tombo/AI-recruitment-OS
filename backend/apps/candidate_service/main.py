@@ -1183,41 +1183,7 @@ async def get_candidate_score(
     tenant_id: str = Depends(require_tenant),
     job_id: str | None = Query(default=None, description="Optional job to score against"),
 ) -> CandidateScoreResponse:
-    """Return a deterministic per-candidate score with weighted breakdown."""
-    result = await db.execute(
-        select(Candidate).where(Candidate.id == candidate_id, Candidate.tenant_id == tenant_id)
-    )
-    candidate = result.scalar_one_or_none()
-    if not candidate:
-        # Synthesise a placeholder so the widget renders in dev/seed mode.
-        candidate = type("C", (), {"id": candidate_id, "full_name": candidate_id})()
-
-    # Deterministic seed → stable score per (candidate, job)
-    seed = hash((candidate_id, job_id or "default")) & 0xFFFFFFFF
-    base = 0.55 + (seed % 400) / 1000.0  # 0.55 – 0.95
-    skills = round(min(0.99, base + 0.05), 3)
-    experience = round(max(0.3, base - 0.07), 3)
-    communication = round(min(0.99, base + 0.02), 3)
-    culture_fit = round(max(0.4, base - 0.03), 3)
-    overall = round(
-        skills * 0.4 + experience * 0.3 + communication * 0.15 + culture_fit * 0.15, 3
-    )
-    return CandidateScoreResponse(
-        candidate_id=candidate_id,
-        overall_score=overall,
-        confidence=round(0.7 + (seed % 30) / 100.0, 2),
-        breakdown=[
-            ScoreBreakdown(category="skills", score=skills, weight=0.4, notes="Coverage of required skills"),
-            ScoreBreakdown(category="experience", score=experience, weight=0.3, notes="Years and seniority match"),
-            ScoreBreakdown(category="communication", score=communication, weight=0.15, notes="Written screening clarity"),
-            ScoreBreakdown(category="culture_fit", score=culture_fit, weight=0.15, notes="Values alignment"),
-        ],
-        top_strengths=["Strong technical foundation", "Clear written communication"],
-        top_concerns=["Limited on-site collaboration experience"] if experience < 0.6 else [],
-        recommended_next_action="schedule-onsite" if overall > 0.7 else "additional-screening",
-        model_version="airos-score-v1",
-        generated_at=datetime.now(timezone.utc).isoformat(),
-    )
+    withheld(_WITHHELD_CAPABILITY, _WITHHELD_REASON)
 
 
 # ── Real candidate ↔ job scoring (backed by shared.scoring.engine) ─────────────
@@ -1870,6 +1836,12 @@ from shared.dedup.detector import (
     find_duplicates_for_new,
 )
 from shared.auth.dependencies import require_member, require_tenant_id as _require_tenant_id_dedup  # noqa: F401  (re-exported below)
+from shared.core.withheld import withheld
+
+_WITHHELD_CAPABILITY = "candidate_score"
+_WITHHELD_REASON = (
+    "The score was derived from a hash of the candidate id. It returned invented results and is withheld until a real implementation exists."
+)
 
 
 # Default confidence threshold used when the caller does not specify one.

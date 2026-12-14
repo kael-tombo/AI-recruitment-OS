@@ -15,6 +15,12 @@ from typing import Any, Literal, Optional
 from fastapi import APIRouter, Header, HTTPException, Query
 from fastapi.responses import RedirectResponse
 from pydantic import BaseModel, Field
+from shared.core.withheld import withheld
+
+_WITHHELD_CAPABILITY = "calendar_integration"
+_WITHHELD_REASON = (
+    "The connection was simulated and showed invented events. Withheld until real Google and Microsoft OAuth exists."
+)
 
 
 # ── In-Memory Store ────────────────────────────────────────────────────────────
@@ -173,23 +179,7 @@ async def connect_calendar(
     authorization: Optional[str] = Header(None),
     x_user_id: Optional[str] = Header(None, alias="X-User-ID"),
 ):
-    user_key = _user_key(authorization, x_user_id)
-    state = secrets.token_urlsafe(24)
-    _oauth_states[state] = {
-        "provider": provider,
-        "user_key": user_key,
-        "created_at": _now().isoformat(),
-        "redirect_uri": redirect_uri or "/calendar/callback",
-    }
-    # Mock authorize URL
-    base = "https://accounts.google.com/o/oauth2/v2/auth" if provider == "google" \
-        else "https://login.microsoftonline.com/common/oauth2/v2.0/authorize"
-    authorize_url = (
-        f"{base}?response_type=code&client_id=mock-client-id"
-        f"&redirect_uri=http://localhost:8000/api/v1/calendar/callback/{provider}"
-        f"&state={state}&scope=calendar.events"
-    )
-    return ConnectResponse(provider=provider, authorize_url=authorize_url, state=state)
+    withheld(_WITHHELD_CAPABILITY, _WITHHELD_REASON)
 
 
 @router.get("/callback/{provider}", response_model=CallbackResponse, tags=["Calendar"])
@@ -199,37 +189,7 @@ async def calendar_callback(
     state: Optional[str] = Query(None),
     error: Optional[str] = Query(None),
 ):
-    if error:
-        raise HTTPException(status_code=400, detail=f"OAuth error: {error}")
-    if not code or not state:
-        raise HTTPException(status_code=422, detail="Missing code or state")
-    record = _oauth_states.pop(state, None)
-    if not record:
-        raise HTTPException(status_code=400, detail="Invalid or expired state")
-    if record["provider"] != provider:
-        raise HTTPException(status_code=400, detail="State/provider mismatch")
-
-    user_key = record["user_key"]
-    connected_at = _now()
-    expires_at = connected_at + timedelta(hours=1)
-    email = f"{user_key}@{'gmail.com' if provider == 'google' else 'outlook.com'}"
-    conn = {
-        "provider": provider,
-        "email": email,
-        "access_token": f"mock_access_{uuid.uuid4().hex}",
-        "refresh_token": f"mock_refresh_{uuid.uuid4().hex}",
-        "connected_at": connected_at.isoformat(),
-        "expires_at": expires_at.isoformat(),
-    }
-    _connections.setdefault(user_key, {})[provider] = conn
-    _seed_user_events(user_key)
-    return CallbackResponse(
-        provider=provider,
-        connected=True,
-        user_key=user_key,
-        expires_at=expires_at.isoformat(),
-        email=email,
-    )
+    withheld(_WITHHELD_CAPABILITY, _WITHHELD_REASON)
 
 
 @router.get("/connections", tags=["Calendar"], summary="List connected calendar providers")

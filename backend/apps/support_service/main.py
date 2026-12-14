@@ -5,8 +5,10 @@ import uuid
 from datetime import datetime, timezone
 from typing import Any, Literal, Optional
 
-from fastapi import APIRouter, Header, HTTPException, Query
+from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from pydantic import BaseModel, Field
+
+from shared.auth.dependencies import require_authenticated_user
 
 
 # ── In-Memory Store ────────────────────────────────────────────────────────────
@@ -121,6 +123,19 @@ def _to_ticket(t: dict[str, Any]) -> Ticket:
 
 
 router = APIRouter()
+_User = Depends(require_authenticated_user)
+
+
+def _is_operator(user: dict[str, Any]) -> bool:
+    return user.get("role") == "super_admin"
+
+
+def _own_ticket(ticket_id: str, user: dict[str, Any]) -> dict[str, Any]:
+    """The ticket, for its author or the platform operator. 404 for anyone else."""
+    ticket = _tickets.get(ticket_id)
+    if ticket is None or not (_is_operator(user) or ticket["created_by"] == user["id"]):
+        raise HTTPException(status_code=404, detail="Ticket not found")
+    return ticket
 
 
 @router.get("/health", response_model=HealthResponse, tags=["Support"])
@@ -171,12 +186,11 @@ async def list_tickets(
     mine_only: bool = Query(True),
     limit: int = Query(50, ge=1, le=200),
     offset: int = Query(0, ge=0),
-    authorization: Optional[str] = Header(None),
-    x_user_id: Optional[str] = Header(None, alias="X-User-ID"),
+    user: dict = _User,
 ):
-    user_key = _user_key(authorization, x_user_id)
+    user_key = user["id"]
     items = list(_tickets.values())
-    if mine_only:
+    if mine_only or not _is_operator(user):
         items = [t for t in items if t["created_by"] == user_key]
     if status_filter:
         items = [t for t in items if t["status"] == status_filter]
@@ -190,20 +204,16 @@ async def list_tickets(
 
 
 @router.get("/tickets/{ticket_id}", response_model=TicketDetail, tags=["Support"])
-async def get_ticket(ticket_id: str):
-    if ticket_id not in _tickets:
-        raise HTTPException(status_code=404, detail="Ticket not found")
-    t = _tickets[ticket_id]
+async def get_ticket(ticket_id: str, user: dict = _User):
+    t = _own_ticket(ticket_id, user)
     messages = [TicketMessage(**m) for m in _messages.get(ticket_id, [])]
     base = _to_ticket(t).model_dump()
     return TicketDetail(**base, messages=messages)
 
 
 @router.put("/tickets/{ticket_id}", response_model=Ticket, tags=["Support"])
-async def update_ticket(ticket_id: str, data: TicketUpdate):
-    if ticket_id not in _tickets:
-        raise HTTPException(status_code=404, detail="Ticket not found")
-    t = _tickets[ticket_id]
+async def update_ticket(ticket_id: str, data: TicketUpdate, user: dict = _User):
+    t = _own_ticket(ticket_id, user)
     updates = data.model_dump(exclude_unset=True)
     for k, v in updates.items():
         t[k] = v
@@ -217,16 +227,15 @@ async def update_ticket(ticket_id: str, data: TicketUpdate):
 async def add_message(
     ticket_id: str,
     data: MessageCreate,
-    authorization: Optional[str] = Header(None),
-    x_user_id: Optional[str] = Header(None, alias="X-User-ID"),
+    user: dict = _User,
 ):
-    if ticket_id not in _tickets:
-        raise HTTPException(status_code=404, detail="Ticket not found")
+    _own_ticket(ticket_id, user)
+    is_staff = _is_operator(user)  # decided by the role, never by the request body
     msg = {
         "id": f"msg_{uuid.uuid4().hex[:12]}",
         "ticket_id": ticket_id,
-        "author": "support_staff" if data.is_staff else _user_key(authorization, x_user_id),
-        "is_staff": data.is_staff,
+        "author": "support_staff" if is_staff else user["id"],
+        "is_staff": is_staff,
         "body": data.body,
         "attachments": data.attachments or [],
         "created_at": _now().isoformat(),
@@ -234,16 +243,14 @@ async def add_message(
     _messages.setdefault(ticket_id, []).append(msg)
     t = _tickets[ticket_id]
     t["updated_at"] = msg["created_at"]
-    if data.is_staff and t["status"] == "open":
+    if is_staff and t["status"] == "open":
         t["status"] = "in_progress"
     return TicketMessage(**msg)
 
 
 @router.post("/tickets/{ticket_id}/close", response_model=Ticket, tags=["Support"])
-async def close_ticket(ticket_id: str, resolution: Optional[str] = Query(None)):
-    if ticket_id not in _tickets:
-        raise HTTPException(status_code=404, detail="Ticket not found")
-    t = _tickets[ticket_id]
+async def close_ticket(ticket_id: str, resolution: Optional[str] = Query(None), user: dict = _User):
+    t = _own_ticket(ticket_id, user)
     t["status"] = "closed"
     now = _now().isoformat()
     t["closed_at"] = now
@@ -252,8 +259,8 @@ async def close_ticket(ticket_id: str, resolution: Optional[str] = Query(None)):
         _messages.setdefault(ticket_id, []).append({
             "id": f"msg_{uuid.uuid4().hex[:12]}",
             "ticket_id": ticket_id,
-            "author": "support_staff",
-            "is_staff": True,
+            "author": "support_staff" if _is_operator(user) else user["id"],
+            "is_staff": _is_operator(user),
             "body": f"[Resolution] {resolution}",
             "attachments": [],
             "created_at": now,
@@ -262,10 +269,8 @@ async def close_ticket(ticket_id: str, resolution: Optional[str] = Query(None)):
 
 
 @router.post("/tickets/{ticket_id}/reopen", response_model=Ticket, tags=["Support"])
-async def reopen_ticket(ticket_id: str):
-    if ticket_id not in _tickets:
-        raise HTTPException(status_code=404, detail="Ticket not found")
-    t = _tickets[ticket_id]
+async def reopen_ticket(ticket_id: str, user: dict = _User):
+    t = _own_ticket(ticket_id, user)
     t["status"] = "open"
     t["closed_at"] = None
     t["updated_at"] = _now().isoformat()
@@ -273,9 +278,8 @@ async def reopen_ticket(ticket_id: str):
 
 
 @router.delete("/tickets/{ticket_id}", tags=["Support"])
-async def delete_ticket(ticket_id: str):
-    if ticket_id not in _tickets:
-        raise HTTPException(status_code=404, detail="Ticket not found")
+async def delete_ticket(ticket_id: str, user: dict = _User):
+    _own_ticket(ticket_id, user)
     _tickets.pop(ticket_id)
     _messages.pop(ticket_id, None)
     return {"id": ticket_id, "deleted": True}
@@ -283,10 +287,9 @@ async def delete_ticket(ticket_id: str):
 
 @router.get("/stats", tags=["Support"])
 async def get_stats(
-    authorization: Optional[str] = Header(None),
-    x_user_id: Optional[str] = Header(None, alias="X-User-ID"),
+    user: dict = _User,
 ):
-    user_key = _user_key(authorization, x_user_id)
+    user_key = user["id"]
     mine = [t for t in _tickets.values() if t["created_by"] == user_key]
     by_status = {}
     for t in mine:

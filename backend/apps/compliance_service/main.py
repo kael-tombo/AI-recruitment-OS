@@ -40,6 +40,12 @@ from shared.gdpr import (
     export_user_data,
     get_consent_log,
 )
+from shared.core.withheld import withheld
+
+_WITHHELD_CAPABILITY = "compliance_status"
+_WITHHELD_REASON = (
+    "AIROS holds no certification and has no automated compliance assessment."
+)
 
 
 logger = logging.getLogger("compliance_service")
@@ -111,14 +117,7 @@ async def health():
 
 @router.get("/status", tags=["Compliance"], summary="Get compliance status")
 async def get_status():
-    return {
-        "overall_status": "compliant",
-        "frameworks": {
-            "gdpr": {"status": "compliant", "score": 95},
-            "soc2": {"status": "compliant", "score": 92},
-            "iso27001": {"status": "in_progress", "score": 78},
-        },
-    }
+    withheld(_WITHHELD_CAPABILITY, _WITHHELD_REASON)
 
 
 # ── Policies ───────────────────────────────────────────────────────────────────
