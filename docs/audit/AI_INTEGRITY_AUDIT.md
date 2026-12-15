@@ -12,21 +12,22 @@ Question: when AIROS showed a result, where did it come from?
 | Analytics | Random and fixed metrics | `analytics_service` history | 501 `capability_withheld` |
 | Resume parsing | Fixed JSON | `resume_analysis_service` history | 501 |
 | AI evaluation | Invented scores and feedback | `ai_evaluation_service` history | 501 |
-| Interview coaching | Template advice presented as analysis | review pending | 501 where withheld |
+| Interview coaching | Template advice presented as analysis | `shared/interview_coach/engine.py` | **Open**: fixed questions are still returned when the model fails |
+| Tenant usage | Fixed numbers for every tenant | `tenant_service` history | 501; the admin screens use real row counts |
 
 ## The one real AI path
 
 `shared/resume_intelligence/` registers a versioned agent and workflow with
 CENTRAL-BRAIN, submits a run and validates the reply against a JSON schema.
-Each claim must quote the resume. A claim without a quote is dropped.
+Each claim must quote the resume. A claim without a matching quote is marked
+`unsupported`.
 
-Status: tested against an in-process stand-in only. No real model has run
-(RESUME-004). Therefore G3 is **not** met for the resume path yet: the code is
-honest, but "real inference works" is unproven.
+Status: one real run on a synthetic resume (`run_aa0e6647006d482e814053346cb54f45`, 2026-12-15). Accuracy over
+many resumes has not been measured, so G3 stays partial.
 
 ## Remaining risk
 
-- The contract in `shared/brain/contracts.py` was written from the mission text.
-  It was not checked against the platform source, which is not on this machine.
-- Client-side AI features in the dashboard may still call old endpoints. They
-  now receive 501. This is correct but unvisited in a browser.
+- Chat and interview coaching still use the old router and can return fixed text.
+  One chat action says an interview is confirmed and schedules nothing. See
+  `AI_MIGRATION_MATRIX.md`. No screen calls them, but the routes are reachable.
+- Only the screens named in `worklog.md` were opened in a browser.

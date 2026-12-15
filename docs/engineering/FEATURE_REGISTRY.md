@@ -11,13 +11,14 @@ Only `verified` and `pilot` may be advertised as available.
 
 | ID | Capability | Status | Evidence / blocker |
 | --- | --- | --- | --- |
-| IDENTITY-001 | Email/password auth, JWT, MFA, API keys | implemented | Routes under `/api/v1/auth`; not exercised E2E in this audit |
+| IDENTITY-001 | Email/password auth, JWT, MFA, API keys | implemented | Sign-up creates a candidate in a private tenant (`test_registration_boundary.py`); MFA and API keys not exercised E2E |
 | IDENTITY-002 | OAuth SSO service | implemented | `apps/sso_service`, mock mode in tests; live providers unconfigured |
 | IDENTITY-003 | Legacy `/auth/sso/{provider}` token endpoint | deprecated | Returned unvalidated placeholder tokens; now 501 |
 | HIRE-001 | Employer requisitions, candidates, applications | implemented | Dashboard routes; not verified |
 | HIRE-002 | Structured interviews and notes | implemented | Not verified |
 | HIRE-003 | Human decision record and appeal | planned | Not found in code |
-| JOBS-001 | Public job board with apply flow | implemented | `/jobs`, `/jobs/[id]/apply` |
+| JOBS-001 | Public job board | implemented | `/jobs`; anonymous visitors get 401 from the job API, so the list is not public yet |
+| HIRE-004 | Online application from the public job page | planned | No public endpoint. The form is not routed; the page says applications are not open |
 | JOBS-002 | Source provenance, freshness, salary/sponsorship transparency | planned | Source fields not confirmed in schema |
 | ASSESS-001 | Tenant- and owner-scoped session access | verified | `backend/tests/test_fail_closed_guards.py` (cross-tenant 404) |
 | ASSESS-002 | Durable assessment sessions | verified | `assessment_sessions` table, migration 0004, `test_ppe_session_survives_a_restart` |
@@ -29,24 +30,25 @@ Only `verified` and `pilot` may be advertised as available.
 | AI-002 | Model gateway with retries, budget, versioning | implemented | `LLMRouter`; retries/budgets incomplete |
 | AI-003 | Evidence extraction with page/span citations | implemented | Parsers exist; accuracy not evaluated |
 | AI-004 | Skill normalization to ESCO/O*NET/ISCO | planned | Alias tables not confirmed |
-| CAREER-001 | Private candidate workspace | planned | Dashboard is employer-oriented |
+| CAREER-001 | Private candidate workspace | planned | Only the resume page exists (RESUME-003) |
 | CAREER-002 | Candidate-approved sharing to employers | planned | No `ShareGrant` model found |
 | PASSPORT-001 | Portable credentials (W3C VC) | planned | — |
 | LEARN-001 | Learning pathways | planned | — |
 | WORKFORCE-001 | Task-level workforce planning | planned | — |
 | MARKET-001 | Aggregate labour-market signals | planned | — |
 | BILLING-001 | Subscriptions and invoices | implemented | Mock Stripe mode; no live provider configured |
-| OPS-001 | Health and Prometheus metrics | implemented | `/health`, `/metrics` mounted |
+| OPS-001 | Health and Prometheus metrics | implemented | `/health`, `/metrics` mounted; `/health` takes about 5 s without Redis |
+| OPS-003 | Live dashboard updates over WebSocket | implemented | Uses the API address; disconnect loop fixed (SEC-18); token still in the URL (SEC-23) |
 | OPS-002 | Backup/restore evidence | implemented | Docs and scripts; no restore test run |
 | WEB-001 | Truthful public landing page | verified (copy) | Rewritten; visual review pending |
-| WEB-002 | Dev-only routes excluded from production | blocked | `dashboard/dev/*`, `/graphql/playground` still routable |
+| WEB-002 | Dev-only routes excluded from production | verified | `lib/dev-only.tsx`; `/dev`, `/dashboard/dev/*`, `/graphql/playground` answer 404 in a production build |
 | WEB-003 | A withheld capability is shown as unavailable, never as zero | implemented | `Unavailable` component, `isWithheld`, analytics page; other screens pending |
 | SEC-007 | Default-deny API boundary; identity headers come from the token | verified | `tests/test_default_deny.py` (public list reviewed, other routes 401) |
 | SEC-008 | Withhold invented results instead of returning them | implemented | `shared/core/withheld.py`, 48 routes, ADR 0006 |
-| AI-005 | CENTRAL-BRAIN gateway client (register, submit, poll, cancel, health) | implemented | `shared/brain/`, `tests/test_brain_client.py`; no live project configured |
-| AI-006 | Signed, deduplicated platform webhooks | implemented | `apps/brain_service`, `tests/test_resume_slice.py` |
+| AI-005 | CENTRAL-BRAIN gateway client (register, submit, poll, cancel, health) | verified | Contract checked against platform `3b2cdce`; `scripts/live_resume_check.py` |
+| AI-006 | Signed, deduplicated platform webhooks | implemented | `apps/brain_service`, `tests/test_resume_slice.py`; no real delivery yet |
 | AI-007 | No personal data to the platform until cross-system deletion exists | implemented | `CB_PERSONAL_DATA_APPROVED`, ADR 0013 |
 | RESUME-001 | Resume upload, deterministic text extraction, duplicate detection | implemented | `apps/resume_service`; PDF and DOCX; scans refused with a reason |
-| RESUME-002 | Professional claim extraction with quote evidence | implemented | `shared/resume_intelligence/`; tested against an in-process stand-in only |
-| RESUME-003 | Candidate review of claims, cancel, delete | implemented | Routes under `/api/v1/resumes`; UI not verified |
-| RESUME-004 | One real model run through CENTRAL-BRAIN | blocked | No project, key or signing secret configured; no live check script yet |
+| RESUME-002 | Professional claim extraction with quote evidence | implemented | Real run `run_aa0e6647006d482e814053346cb54f45` on one synthetic resume; accuracy not measured; production refuses personal data |
+| RESUME-003 | Candidate review of claims, cancel, delete | implemented | `/dashboard/my-resume`, browser run with a real model; English only; not tested with people |
+| RESUME-004 | One real model run through CENTRAL-BRAIN | verified | `run_aa0e6647006d482e814053346cb54f45`, 2026-12-15 |

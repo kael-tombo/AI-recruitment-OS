@@ -303,3 +303,45 @@ No backend change in this batch, so the backend suite was not re-run.
 
 1. Convert the remaining screens that call withheld routes (backlog 8).
 2. Backlog 1 and 2: the platform project and the contract check.
+
+## Batch 7 — 2026-12-15 — First real model run, resume review screen, and the holes it exposed
+
+- Deliverables: F (CENTRAL-BRAIN integration), H (first vertical slice)
+- Stories: AIROS-S001, AIROS-S005; backlog 1, 2, 3, 5, 11
+- Pain points: PP-003, PP-016
+
+### What changed
+
+- Contract checked against the platform source at `3b2cdce`. The run budget was
+  removed: the platform accepts it and ignores it.
+- `backend/scripts/live_resume_check.py` starts a throwaway platform and drives
+  the real app with a synthetic resume that contains an injected instruction.
+- `/dashboard/my-resume`: upload, consent, progress, stop, confirm, correct,
+  reject, delete. English only.
+- Sign-up creates candidates only, each in a private tenant. Before this, the
+  request could ask for `super_admin` and receive it.
+- A closed dashboard socket no longer stops the API.
+- Private API answers are no longer kept by browser or service-worker caches.
+- Developer pages answer 404 in production. The application form is closed,
+  because no endpoint receives it.
+- Tenant usage shows counted rows or nothing. It used to be fixed numbers.
+- Tablets had no navigation between 768 and 1023 px. Fixed, with the hydration
+  errors that came from the same hook.
+
+### Evidence
+
+| Check | Result |
+| --- | --- |
+| Live run `run_aa0e6647006d482e814053346cb54f45` | 15.5 s, 9 of 9 expected facts, 10 of 10 claims quoted, injection not followed |
+| New boundary tests before the fix | failed: a stranger received `super_admin` with status 200 |
+| Registration, socket, default-deny, cache, resume and brain tests after the fix | pass |
+| Migrations and `test_resume_slice.py` on Postgres 17 | pass, 26 tests |
+| Browser run on a production build, real API, database and model | exit 0, no server traceback, no hydration error, no overflow at 360 px |
+
+### Limits
+
+- One synthetic resume. No accuracy figure, no real person.
+- Accounts created earlier keep their old role and the shared tenant `default`.
+- No real webhook delivery and no platform outage were exercised.
+- The full backend suite has many failures. The comparison with the previous
+  commit is recorded in batch 8.

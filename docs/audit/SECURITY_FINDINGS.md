@@ -1,6 +1,6 @@
 # Security findings
 
-Date: 2026-12-14. Branch `airos/phase0-baseline-failclosed`.
+Date: 2026-12-15. Branch `airos/phase0-baseline-failclosed`.
 
 Severity is about effect on a real deployment, not on a demo.
 
@@ -19,8 +19,17 @@ Severity is about effect on a real deployment, not on a demo.
 | SEC-11 | Billing runs in mock mode with no live provider | Medium | Open: labelled in the registry |
 | SEC-12 | Many services keep data in process memory | Medium | Open: see `DATA_PERSISTENCE_AUDIT.md` |
 | SEC-13 | Duplicate service trees (`coding-assessment` / `coding_assessment`) | Low | Open |
-| SEC-14 | `dashboard/dev/*` and `/graphql/playground` are still routable | Low | Open (WEB-002) |
+| SEC-14 | `dashboard/dev/*`, `/dev/*` and `/graphql/playground` were routable | Low | Fixed: 404 in a production build, checked in a browser run |
 | SEC-15 | Candidate data may reach a platform that cannot delete a run | High | Contained: production refuses until ADR 0013 is closed |
+| SEC-16 | Anyone could register as `super_admin` by putting the role in the sign-up request | Critical | Fixed: sign-up creates candidates only, `test_registration_boundary.py` |
+| SEC-17 | Every self-registered or SSO account joined the shared tenant `default`, and that tenant id could read and change all tenants | Critical | Fixed: a private tenant per person; only `super_admin` crosses tenants. **Existing accounts are not migrated** |
+| SEC-18 | One closed dashboard WebSocket put the API in an endless loop and stopped every request | Critical | Fixed: `test_websocket_boundary.py` |
+| SEC-19 | The socket relay `/api/v1/ws/ws/{id}` passed messages between users of different tenants | High | Fixed: operator only. The HTTP broadcast routes were already closed at the boundary; the router now checks too |
+| SEC-20 | The service worker and `Cache-Control` let browsers keep private API answers | High | Fixed: `private, no-cache`, `no-store` for resumes, caching worker removed |
+| SEC-21 | A caller could switch off the password rules with a request field | Medium | Fixed: field removed |
+| SEC-22 | The candidate page showed the signed-in user's own resumes as the candidate's | Medium | Fixed: says that no resume was shared |
+| SEC-23 | The dashboard WebSocket sends the access token in the URL, where proxies and logs can keep it | Medium | Open: use a short-lived single-use ticket |
+| SEC-24 | A new account is active before its email is verified | Medium | Open |
 
 ## What was not tested
 

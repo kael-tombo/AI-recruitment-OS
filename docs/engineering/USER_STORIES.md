@@ -37,7 +37,7 @@ privacy_requirements:
   - no production personal-data run until cross-system deletion exists
 
 acceptance_criteria:
-  - a claim without a supporting quote is dropped
+  - a claim without a supporting quote is marked unsupported
   - a scan is refused with a reason
   - duplicate upload returns the same document
   - cancel and reconciliation leave a truthful state
@@ -58,9 +58,11 @@ metrics:
 
 implementation_evidence:
   - backend/tests/test_resume_slice.py (128 passing set, batch 4)
-  - no real run yet
+  - backend/scripts/live_resume_check.py, run run_aa0e6647006d482e814053346cb54f45
+  - browser run of /dashboard/my-resume against a real model (worklog, batch 7)
+  - open: review by real people, reviewer agreement on 50 claims
 
-status: in progress
+status: implemented
 ```
 
 ---
@@ -132,4 +134,30 @@ acceptance_criteria:
   - a human can see the artefact and disagree
 
 status: blocked
+```
+
+---
+
+```yaml
+id: AIROS-S005
+title: A stranger who signs up can reach only their own data
+pain_points: [PP-016]
+stakeholder: Candidate, every tenant
+business_objective: Opening sign-up does not open other people's data
+problem_statement: The sign-up request chose the role, and all new accounts shared one tenant
+
+scope:
+  included: [role fixed to candidate, private tenant per person, same rule for SSO, operator-only tenant and broadcast routes]
+  excluded: [migration of existing accounts, employer invitations, email verification before activation]
+
+acceptance_criteria:
+  - asking for any other role answers 403 and creates no account
+  - two new accounts never share a tenant
+  - a tenant admin of `default` cannot list other tenants
+
+implementation_evidence:
+  - backend/tests/test_registration_boundary.py
+  - backend/tests/test_websocket_boundary.py
+
+status: verified
 ```

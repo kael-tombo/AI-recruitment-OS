@@ -1,36 +1,37 @@
 # CENTRAL-BRAIN capability matrix
 
-**Important:** the CENTRAL-BRAIN repository is not on this machine. This table
-records what the mission says the platform offers and what AIROS uses. No row
-was verified against platform source. Treat every "claimed" row as unverified
-until someone reads the code.
+Checked 2026-12-15 against the platform source at commit `3b2cdce`
+(`packages/contracts/src/index.ts`, `apps/platform/src/api/app.ts`).
 
-| Capability | Claimed by mission | AIROS client support | Verified |
-| --- | --- | --- | --- |
-| Project auth with an API key | yes | `BrainConfig`, header auth | no |
-| Agent registration `PUT /v1/agents/:id/versions/:v` | yes | `BrainClient.register_agent` | no |
-| Workflow registration | yes | `register_workflow` | no |
-| Tool registration | yes | not implemented | no |
-| Durable run submission | yes | `submit_run` with idempotency key | no |
-| Run read and events | yes | `get_run`, `iter_events` | no |
-| Cancellation | yes | `cancel_run` | no |
-| Human approval and redrive | yes | not implemented | no |
-| Usage and cost | yes | `UsageView`, unknown cost stays `None` | no |
-| Signed callbacks | yes | `sign_payload` / `verify_signature`, timestamp window | no (tested locally) |
-| Webhooks | yes | `/api/v1/brain/webhook`, deduplicated | no |
-| SSE events | yes | not used by AIROS yet | no |
-| Per-run deletion | not stated | not implemented | n/a |
-| Inference gateway (`/v1/inference/*`) | proposed only | not used | no |
+"Live" means AIROS used it against a running throwaway platform, with
+`backend/scripts/live_resume_check.py`. "Source" means the code was read only.
+
+| Capability | AIROS client support | Evidence |
+| --- | --- | --- |
+| Project auth with an API key | `BrainConfig`, header auth | live: run accepted, wrong key gets 401 |
+| Agent and workflow registration, immutable versions | `register_agent`, `register_workflow` | live |
+| Tool registration | not implemented | source |
+| Durable run submission with `Idempotency-Key` | `submit_run` | live |
+| Run read | `get_run` | live |
+| Run events | `iter_events` | source; local tests |
+| Cancellation | `cancel_run` | live: the platform recorded it |
+| Human approval and redrive | not implemented | source |
+| Usage and cost | `UsageView` | live: tokens reported, cost unknown and kept as unknown |
+| Webhook signature | `sign_payload`, `verify_signature` | the platform's own signer gives the same value as our test constant |
+| Webhook delivery | `/api/v1/brain/webhook` | not exercised: the throwaway platform sets no webhook URL |
+| Run budget | not sent | source: accepted and **ignored** (platform story US-934) |
+| Per-run deletion | none possible | source: only `agent.text` events and finished webhook deliveries are pruned |
 
 ## What this means
 
-- AIROS can be developed against the documented contract, but a real run may
-  fail on any field. That is why the resume slice has not been declared verified.
-- Deletion is the blocking gap (ADR 0010, 0013).
-- Do not build a second execution engine inside AIROS while these rows are
-  unverified.
+- The contract AIROS uses is right for the resume slice.
+- Do not rely on a platform budget to cap spending. It has no effect today.
+- Run inputs and outputs stay on the platform. This still blocks personal data
+  in production (ADR 0010, 0013).
 
-## Next step
+## Re-check
 
-Read the platform source, tick or correct each row, then run one real resume
-extraction and record the run id in `worklog.md`.
+```bash
+cd backend
+.venv/Scripts/python -W ignore -m scripts.live_resume_check --platform-repo ../../central-brain-agent-platform
+```

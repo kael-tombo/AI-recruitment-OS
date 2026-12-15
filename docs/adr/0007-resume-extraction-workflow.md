@@ -17,7 +17,8 @@ invent a claim or copy a prompt injection.
 - The document row is locked while an extraction starts, so two clicks cannot
   create two runs.
 - Evidence: every returned claim must echo a quote that appears in the resume
-  text. Claims without a matching quote are dropped, not repaired. Contacts,
+  text. Claims without a matching quote are kept but marked `unsupported`, never
+  repaired (corrected 2026-12-15: this record said they were dropped). Contacts,
   dates of birth and similar identifiers are redacted before the platform call.
 - The resume text is labelled as untrusted data in the agent instructions, and
   outputs are validated against a JSON schema with a bounded claim count.

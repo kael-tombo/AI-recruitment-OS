@@ -1,7 +1,11 @@
 # Resume intelligence slice
 
-Status: implemented and tested against an in-process stand-in only. No real
-CENTRAL-BRAIN run has been made yet (RESUME-004).
+Status: works end to end in development, with one synthetic resume. Real run:
+`run_aa0e6647006d482e814053346cb54f45`, 2026-12-15. It took 15.5 s on the free model
+`opencode-go/muse-ember-1.1-free`, because the first model on the route had no
+quota left. 1954 tokens in, 1546 out, cost not reported. All 9 expected facts
+were found, all 10 claims had a quote, and the instruction hidden in the resume
+was not followed. One sample says the path works. It does not measure accuracy.
 
 ## Flow
 
@@ -15,8 +19,10 @@ CENTRAL-BRAIN run has been made yet (RESUME-004).
 3. The platform replies with a run. The service stores `running` and then polls
    or waits for the signed webhook at `/api/v1/brain/webhook`.
 4. The reply is validated against the workflow schema. Each claim must quote the
-   resume. A claim without a matching quote is dropped.
-5. The candidate reads the claims on `GET /api/v1/resumes/{id}` and can delete
+   resume. A claim whose quote is not in the text is kept and marked
+   `unsupported`, so the owner sees what the model got wrong.
+5. The candidate reviews the claims on `/dashboard/my-resume`: confirm, correct
+   or reject each one next to its quote. The candidate can also delete
    the document, which erases every derived row. An erasure obligation is
    recorded when the remote copy cannot be confirmed gone.
 6. A reconciler advances rows that a restart or a lost event left behind.
@@ -37,5 +43,8 @@ cd backend
 Set `TEST_POSTGRES_URL` to run the same slice tests with real row locks and
 constraints against a disposable, migrated database.
 
-Not tested here: a real model, a real platform outage, a real delayed webhook.
-The stand-in covers AIROS' own state machine only.
+For a real model run, use `scripts/live_resume_check.py` (see
+`docs/audit/CENTRAL_BRAIN_CAPABILITY_MATRIX.md`).
+
+Not tested: a real platform outage, a real webhook delivery, a real person's
+resume, and any language other than the one synthetic sample.

@@ -8,8 +8,10 @@
 
 Candidate data can exist in many places. A deletion that clears the database
 but leaves a model provider log is not a deletion. The CENTRAL-BRAIN platform
-keeps run inputs, step outputs and events, and (as inspected through its
-documentation only) offers no per-run deletion endpoint.
+keeps run inputs, step outputs and events and offers no per-run deletion
+endpoint. Confirmed in its source on 2026-12-15 (commit `3b2cdce`): only
+`agent.text` events and finished webhook deliveries are pruned, after 30 days by
+default.
 
 ## Decision
 
