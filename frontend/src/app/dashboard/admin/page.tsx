@@ -14,7 +14,6 @@ import {
   Plus,
   RefreshCw,
   Cpu,
-  HardDrive,
   Zap,
   ArrowRight,
   CreditCard,
@@ -62,7 +61,6 @@ import {
   ErrorState,
   Modal,
   ConfirmDialog,
-  Progress,
   useToast,
 } from '@/components';
 import { useAuthStore } from '@/stores';
@@ -224,7 +222,7 @@ export default function AdminDashboardPage() {
           api.compliance.getAuditLog({ page_size: '20' }),
           tenantId ? api.tenants.get(tenantId) : Promise.resolve(null),
           tenantId ? api.tenants.getBranding(tenantId) : Promise.resolve(null),
-          tenantId ? api.tenants.getUsage(tenantId) : Promise.resolve(null),
+          tenantId ? api.tenants.getUsage() : Promise.resolve(null),
           tenantId ? api.tenants.getUsageHistory(tenantId) : Promise.resolve(null),
           api.billing.getMySubscription().catch(() => null),
           api.billing.listMyInvoices().catch(() => ({ data: [] })),
@@ -345,10 +343,8 @@ export default function AdminDashboardPage() {
   }, [services]);
 
   const memberCount = members.length;
-  const candidateCount = usage?.candidates ?? 0;
-  const jobCount = usage?.jobs ?? 0;
-  const storageMb = usage?.storage_mb ?? 0;
-  const storageLimit = 5120;
+  const candidateCount = usage?.candidates ?? null;
+  const jobCount = usage?.jobs ?? null;
 
   const handleInvite = useCallback(
     async (email: string, role: string) => {
@@ -584,8 +580,6 @@ export default function AdminDashboardPage() {
         memberCount={memberCount}
         candidateCount={candidateCount}
         jobCount={jobCount}
-        storageMb={storageMb}
-        storageLimit={storageLimit}
         services={services}
         statusMeta={STATUS_META}
         t={t}
@@ -720,8 +714,6 @@ function OverviewSection({
   memberCount,
   candidateCount,
   jobCount,
-  storageMb,
-  storageLimit,
   services,
   statusMeta,
   t,
@@ -729,16 +721,13 @@ function OverviewSection({
 }: {
   tenant: TenantTypes.Tenant | null;
   memberCount: number;
-  candidateCount: number;
-  jobCount: number;
-  storageMb: number;
-  storageLimit: number;
+  candidateCount: number | null;
+  jobCount: number | null;
   services: SystemService[];
   statusMeta: typeof STATUS_META;
   t: (key: string, fb?: string) => string;
   locale: Locale;
 }) {
-  const storagePct = storageLimit > 0 ? Math.min(100, (storageMb / storageLimit) * 100) : 0;
   const planKey = (tenant?.plan || 'free').toLowerCase();
   const planVariant: 'purple' | 'info' | 'success' | 'warning' | 'default' =
     planKey === 'enterprise' ? 'purple' : planKey === 'pro' || planKey === 'growth' ? 'info' : planKey === 'starter' ? 'success' : 'default';
@@ -766,43 +755,19 @@ function OverviewSection({
         />
         <MetricCard
           label={t('admin.overview.candidates', 'Candidates')}
-          value={formatNumber(candidateCount, locale)}
+          value={candidateCount === null ? '—' : formatNumber(candidateCount, locale)}
           icon={Activity}
           hint={t('admin.overview.candidatesHint', 'This billing period')}
           tone="purple"
         />
         <MetricCard
           label={t('admin.overview.jobs', 'Open jobs')}
-          value={formatNumber(jobCount, locale)}
+          value={jobCount === null ? '—' : formatNumber(jobCount, locale)}
           icon={Building2}
           hint={t('admin.overview.jobsHint', 'Currently active')}
           tone="success"
         />
-        <MetricCard
-          label={t('admin.overview.storage', 'Storage')}
-          value={formatBytes(storageMb, locale)}
-          icon={HardDrive}
-          hint={`${storagePct.toFixed(0)}% of ${formatBytes(storageLimit, locale)}`}
-          tone={storagePct > 80 ? 'warning' : 'default'}
-        />
       </div>
-      <Card>
-        <CardContent className="p-5">
-          <div className="flex items-center justify-between mb-2">
-            <p className="text-sm font-semibold text-gray-900 dark:text-gray-100">
-              {t('admin.overview.storageUsage', 'Storage usage')}
-            </p>
-            <p className="text-xs text-gray-500 dark:text-gray-400 tabular-nums">
-              {formatBytes(storageMb, locale)} / {formatBytes(storageLimit, locale)}
-            </p>
-          </div>
-          <Progress
-            value={storagePct}
-            size="md"
-            variant={storagePct > 90 ? 'danger' : storagePct > 75 ? 'warning' : 'default'}
-          />
-        </CardContent>
-      </Card>
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
         {services.map((s) => {
           const meta = statusMeta[s.status];
@@ -937,8 +902,8 @@ function BillingSection({
   subscription: BillingTypes.Subscription | null;
   tenant: TenantTypes.Tenant | null;
   invoices: BillingTypes.Invoice[];
-  candidateCount: number;
-  jobCount: number;
+  candidateCount: number | null;
+  jobCount: number | null;
   t: (key: string, fb?: string) => string;
   locale: Locale;
 }) {
@@ -987,13 +952,13 @@ function BillingSection({
               <p className="text-[11px] text-gray-500 dark:text-gray-400 uppercase tracking-wider">
                 {t('admin.billing.candidates', 'Candidates')}
               </p>
-              <p className="text-lg font-semibold text-gray-900 dark:text-gray-100">{formatNumber(candidateCount, locale)}</p>
+              <p className="text-lg font-semibold text-gray-900 dark:text-gray-100">{candidateCount === null ? '—' : formatNumber(candidateCount, locale)}</p>
             </div>
             <div>
               <p className="text-[11px] text-gray-500 dark:text-gray-400 uppercase tracking-wider">
                 {t('admin.billing.jobs', 'Jobs')}
               </p>
-              <p className="text-lg font-semibold text-gray-900 dark:text-gray-100">{formatNumber(jobCount, locale)}</p>
+              <p className="text-lg font-semibold text-gray-900 dark:text-gray-100">{jobCount === null ? '—' : formatNumber(jobCount, locale)}</p>
             </div>
           </div>
           <div className="mt-4 flex flex-wrap gap-2">

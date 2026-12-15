@@ -90,7 +90,7 @@ export function ConnectionStatus() {
           />
         )}
       </span>
-      <span aria-live="polite">{label}</span>
+      <span aria-live="polite" className="sr-only sm:not-sr-only">{label}</span>
     </button>
   );
 }

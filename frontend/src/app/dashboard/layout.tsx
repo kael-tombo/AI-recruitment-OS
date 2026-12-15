@@ -27,6 +27,8 @@ import {
   Video as VideoIcon,
   Star,
   Database,
+  FileCheck2,
+  type LucideIcon,
 } from 'lucide-react';
 import {
   UserMenu,
@@ -45,10 +47,11 @@ import { SkipLinks } from '@/components/accessibility/skip-links';
 import { useLocaleStore, translate } from '@/stores/locale-store';
 import { useRTL } from '@/hooks/use-rtl';
 
-const NAV_ITEMS = [
+const NAV_ITEMS: { href: string; key: string; icon: LucideIcon; badge?: string }[] = [
   { href: '/dashboard', key: 'nav.dashboard', icon: LayoutDashboard },
-  { href: '/dashboard/candidates', key: 'nav.candidates', icon: Users, badge: '24' },
-  { href: '/dashboard/jobs', key: 'nav.jobs', icon: Briefcase, badge: '5' },
+  { href: '/dashboard/my-resume', key: 'nav.myResume', icon: FileCheck2 },
+  { href: '/dashboard/candidates', key: 'nav.candidates', icon: Users },
+  { href: '/dashboard/jobs', key: 'nav.jobs', icon: Briefcase },
   { href: '/dashboard/assessments', key: 'nav.assessments', icon: ClipboardList },
   { href: '/dashboard/interviews', key: 'nav.interviews', icon: CalendarIcon },
   { href: '/dashboard/interviews/video', key: 'nav.videoInterviews', icon: VideoIcon },
@@ -67,7 +70,9 @@ const NAV_ITEMS = [
   { href: '/dashboard/accessibility', key: 'nav.accessibility', icon: Accessibility },
   { href: '/dashboard/performance-reviews', key: 'nav.performanceReviews', icon: Star },
   { href: '/dashboard/error-tracking', key: 'nav.errorTracking', icon: Bug },
-  { href: '/graphql/playground', key: 'nav.graphql', icon: Database, badge: 'new' },
+  ...(process.env.NODE_ENV === 'production'
+    ? []
+    : [{ href: '/graphql/playground', key: 'nav.graphql', icon: Database }]),
 ];
 
 export default function DashboardLayout({ children }: { children: React.ReactNode }) {
@@ -177,7 +182,9 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
               </div>
               <div className="flex items-center gap-1 sm:gap-2 ml-auto">
                 <ConnectionStatus />
-                <ThemeToggle />
+                <div className="hidden sm:block">
+                  <ThemeToggle />
+                </div>
                 <LanguageToggle />
                 <NotificationsBell />
                 <UserMenu />

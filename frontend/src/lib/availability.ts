@@ -56,14 +56,14 @@ export const PRODUCT_AVAILABILITY: ProductEntry[] = [
     name: 'AIROS Jobs',
     summary: 'Opportunity discovery with source, freshness and salary shown when known.',
     status: 'implemented',
-    note: 'Only manually added or permitted sources. Coverage is not a marketplace.',
+    note: 'Only manually added or permitted sources. Online applications are not open yet.',
   },
   {
     id: 'career',
     name: 'AIROS Career',
     summary: 'Private candidate workspace: profile, evidence, applications, preparation.',
     status: 'planned',
-    note: 'Design partner pilots start first. Not open for self sign-up.',
+    note: 'Resume review is in development. The rest of the workspace is not built yet.',
   },
   {
     id: 'passport',

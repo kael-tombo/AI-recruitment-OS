@@ -85,7 +85,6 @@ export namespace AuthTypes {
     full_name: string;
     password: string;
     role?: string;
-    bypass_password_complexity?: boolean;
   }
 
   export interface RegisterResponse {
@@ -340,13 +339,9 @@ export namespace TenantTypes {
   }
 
   export interface TenantUsage {
+    users: number;
     candidates: number;
     jobs: number;
-    interviews: number;
-    storage_mb: number;
-    api_calls: number;
-    period_start: ISODateString;
-    period_end: ISODateString;
   }
 
   export interface TenantUsageHistory {
@@ -574,57 +569,62 @@ export namespace TagTypes {
 // ---------------------------------------------------------------------------
 
 export namespace ResumeTypes {
-  export interface ResumeSummary {
+  export interface Document {
     id: UUID;
-    candidate_id: UUID;
     file_name: string;
-    mime_type: string;
+    content_type: string;
     size_bytes: number;
-    uploaded_at: ISODateString;
-    parsed: boolean;
+    /** "no_text" means the file opens but holds no text, usually a scan. */
+    text_status: 'extracted' | 'no_text';
+    created_at: ISODateString;
   }
 
-  export interface ResumeDetail extends ResumeSummary {
-    url: string;
-    parsed_at: ISODateString | null;
-    parse_errors: string[];
+  export interface DocumentList {
+    data: Document[];
+    total: number;
   }
 
-  export type ResumeListResponse = PaginatedResponse<ResumeSummary>;
-
-  export interface ResumeUploadRequest {
-    candidate_id: UUID;
-    file_name: string;
-    mime_type: string;
-    content_base64: string;
-  }
-
-  export interface ResumeUploadResponse {
+  export interface Extraction {
     id: UUID;
-    candidate_id: UUID;
-    file_name: string;
-    size_bytes: number;
-    parsed: boolean;
+    document_id: UUID;
+    status: 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled';
+    error: string | null;
+    input_tokens: number | null;
+    output_tokens: number | null;
+    /** null means the price is unknown, not zero. */
+    cost_usd: number | null;
+    created_at: ISODateString;
+    finished_at: ISODateString | null;
   }
 
-  export interface ParsedResumeResponse {
-    resume_id: UUID;
-    candidate_id: UUID;
-    parsed: {
-      contact: CandidateTypes.ContactInfo;
-      summary: string;
-      skills: string[];
-      experience: CandidateTypes.ExperienceEntry[];
-      education: Array<Record<string, unknown>>;
-      languages: string[];
-    };
-    parsed_at: ISODateString;
+  export interface Claim {
+    id: UUID;
+    kind: 'skill' | 'experience' | 'education' | 'credential' | 'language' | 'project';
+    label: string;
+    organization: string | null;
+    period: string | null;
+    normalized_skill: string | null;
+    quote: string;
+    /** quoted: the quote names the claim. inferred: it does not. unsupported: not in the document. */
+    evidence_status: 'quoted' | 'inferred' | 'unsupported';
+    review_status: 'pending' | 'accepted' | 'corrected' | 'rejected';
+    corrected_label: string | null;
+    reviewed_at: ISODateString | null;
   }
 
-  export interface ResumeReparseResponse {
-    resume_id: UUID;
-    status: string;
-    started_at: ISODateString;
+  export interface DocumentDetail extends Document {
+    extraction: Extraction | null;
+    claims: Claim[];
+  }
+
+  export type ClaimReview =
+    | { decision: 'accepted' | 'rejected' }
+    | { decision: 'corrected'; corrected_label: string };
+
+  export interface DeletionResult {
+    deleted: boolean;
+    remaining_copies: number;
+    message: string;
   }
 }
 

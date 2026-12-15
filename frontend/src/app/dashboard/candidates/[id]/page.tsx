@@ -17,7 +17,6 @@ import {
   User,
   Award,
   TrendingUp,
-  Download,
   GraduationCap,
   Globe,
   Send,
@@ -32,7 +31,6 @@ import {
   Sparkles,
   Activity as ActivityIcon,
   LayoutGrid,
-  RefreshCw,
   Paperclip,
   Search,
 } from 'lucide-react';
@@ -55,6 +53,7 @@ import {
   InputField,
   TextareaField,
   SelectField,
+  Unavailable,
 } from '@/components';
 import type { Tab, TimelineItem } from '@/components';
 import { useLocaleStore, translate, interpolate, formatDate, formatRelativeTime } from '@/stores/locale-store';
@@ -174,17 +173,6 @@ interface CandidateDetail {
   } | null;
 }
 
-interface ResumeSummary {
-  id: string;
-  candidate_id: string;
-  file_name: string;
-  mime_type: string;
-  size_bytes: number;
-  uploaded_at: string;
-  parsed: boolean;
-  url?: string;
-}
-
 interface InterviewItem {
   id: string;
   candidate_id?: string;
@@ -244,7 +232,6 @@ export default function CandidateDetailPage({ params }: { params: { id: string }
   const t = (key: string, fb?: string) => translate(locale, key, fb);
   const [candidate, setCandidate] = useState<CandidateDetail | null>(null);
   const [interviews, setInterviews] = useState<InterviewItem[]>([]);
-  const [resumes, setResumes] = useState<ResumeSummary[]>([]);
   const [notes, setNotes] = useState<NoteItem[]>([]);
   const [applications, setApplications] = useState<ApplicationItem[]>([]);
   const [matchResults, setMatchResults] = useState<JobMatch[]>([]);
@@ -301,13 +288,6 @@ export default function CandidateDetailPage({ params }: { params: { id: string }
         setInterviews(Array.isArray(items) ? items : []);
       } catch {
         setInterviews([]);
-      }
-      try {
-        const res: any = await api.resumes.list({ candidate_id: params.id });
-        const rList = res?.data?.items || res?.items || res?.data || res || [];
-        setResumes(Array.isArray(rList) ? rList : []);
-      } catch {
-        setResumes([]);
       }
       try {
         const jl: any = await api.listJobs({ limit: '100' });
@@ -476,16 +456,6 @@ export default function CandidateDetailPage({ params }: { params: { id: string }
         color: iv.status === 'completed' ? 'green' : iv.status === 'cancelled' ? 'red' : 'blue',
       });
     });
-    resumes.forEach((r) => {
-      items.push({
-        id: `resume-${r.id}`,
-        title: t('candidateDetail.resume.title', 'Resume'),
-        description: r.file_name,
-        timestamp: r.uploaded_at,
-        icon: <FileText className="h-3.5 w-3.5" />,
-        color: 'amber',
-      });
-    });
     notes.forEach((n) => {
       items.push({
         id: `note-${n.id}`,
@@ -517,7 +487,7 @@ export default function CandidateDetailPage({ params }: { params: { id: string }
       });
     }
     return items.sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
-  }, [interviews, resumes, notes, candidate, t]);
+  }, [interviews, notes, candidate, t]);
 
   const handleStatusChange = async (newStatus: string) => {
     if (!candidate || candidate.status === newStatus) return;
@@ -759,7 +729,6 @@ export default function CandidateDetailPage({ params }: { params: { id: string }
       id: 'resume',
       label: t('candidateDetail.tabs.resume', 'Resume'),
       icon: <FileText className="h-4 w-4" />,
-      badge: resumes.length > 0 ? <span className="text-[10px] font-bold">{resumes.length}</span> : undefined,
     },
     {
       id: 'timeline',
@@ -967,11 +936,9 @@ export default function CandidateDetailPage({ params }: { params: { id: string }
       )}
 
       {activeTab === 'resume' && (
-        <ResumeTab
-          candidateId={candidate.id}
-          resumes={resumes}
-          onRefresh={load}
-          t={t}
+        <Unavailable
+          title={t('candidateDetail.resume.notShared', 'No resume has been shared')}
+          description={t('candidateDetail.resume.notSharedDesc', 'A resume belongs to the person who uploaded it. AIROS has no way for a candidate to share one with you yet.')}
         />
       )}
 
@@ -1590,107 +1557,6 @@ function PrimaryNoteCard({
         )}
       </CardContent>
     </Card>
-  );
-}
-
-function ResumeTab({
-  candidateId,
-  resumes,
-  onRefresh,
-  t,
-}: {
-  candidateId: string;
-  resumes: ResumeSummary[];
-  onRefresh: () => void;
-  t: (k: string, fb?: string) => string;
-}) {
-  const [reparsing, setReparsing] = useState<string | null>(null);
-  const { push } = useToast();
-
-  const handleReparse = async (resumeId: string) => {
-    setReparsing(resumeId);
-    try {
-      await api.resumes.reparse(resumeId);
-      push('success', t('candidateDetail.resume.reparseStarted', 'Re-parsing started'));
-      onRefresh();
-    } catch (err) {
-      const e = err as APIError;
-      push('error', e?.message || t('candidateDetail.resume.reparseFailed', 'Re-parse failed'));
-    } finally {
-      setReparsing(null);
-    }
-  };
-
-  const formatBytes = (bytes: number) => {
-    if (!bytes) return '—';
-    if (bytes < 1024) return `${bytes} B`;
-    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-    return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
-  };
-
-  if (resumes.length === 0) {
-    return (
-      <Card>
-        <CardContent className="p-0">
-          <EmptyState
-            icon={<FileText className="h-12 w-12" />}
-            title={t('candidateDetail.resume.noResume', 'No resume on file')}
-            description={t('candidateDetail.resume.noResumeDesc', 'Upload a resume to see parsed experience, education, and skills here.')}
-          />
-        </CardContent>
-      </Card>
-    );
-  }
-
-  return (
-    <div className="space-y-4">
-      <Card>
-        <CardContent className="p-0">
-          <div className="p-4 sm:p-6 border-b border-gray-200 dark:border-surface-700">
-            <h2 className="text-sm font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400">
-              {t('candidateDetail.resume.files', 'Files')}
-            </h2>
-          </div>
-          <ul className="divide-y divide-gray-100 dark:divide-surface-700">
-            {resumes.map((r) => (
-              <li key={r.id} className="p-4 sm:p-6 flex flex-wrap gap-4 items-center">
-                <div className="h-10 w-10 rounded-lg bg-blue-100 dark:bg-brand-500/20 flex items-center justify-center shrink-0">
-                  <FileText className="h-5 w-5 text-blue-600 dark:text-brand-300" aria-hidden="true" />
-                </div>
-                <div className="flex-1 min-w-0">
-                  <p className="text-sm font-semibold text-gray-900 dark:text-white truncate">{r.file_name}</p>
-                  <p className="text-xs text-gray-500 dark:text-gray-400">
-                    {t('candidateDetail.resume.size', 'Size')}: {formatBytes(r.size_bytes)} ·{' '}
-                    {t('candidateDetail.resume.uploadedAt', 'Uploaded')}: {formatRelativeTime(r.uploaded_at, useLocaleStore.getState().locale)}
-                  </p>
-                </div>
-                <Badge variant={r.parsed ? 'success' : 'warning'} size="sm">
-                  {r.parsed ? t('candidateDetail.resume.parsed', 'Parsed') : t('candidateDetail.resume.notParsed', 'Not parsed yet')}
-                </Badge>
-                <div className="flex gap-2 ml-auto">
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    leftIcon={<RefreshCw className="h-3.5 w-3.5" />}
-                    onClick={() => handleReparse(r.id)}
-                    loading={reparsing === r.id}
-                  >
-                    {t('candidateDetail.resume.reparse', 'Re-parse')}
-                  </Button>
-                  {r.url && (
-                    <a href={r.url} target="_blank" rel="noopener noreferrer">
-                      <Button size="sm" variant="outline" leftIcon={<Download className="h-3.5 w-3.5" />}>
-                        {t('candidateDetail.resume.download', 'Download')}
-                      </Button>
-                    </a>
-                  )}
-                </div>
-              </li>
-            ))}
-          </ul>
-        </CardContent>
-      </Card>
-    </div>
   );
 }
 

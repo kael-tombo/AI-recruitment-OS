@@ -23,8 +23,9 @@ import {
   Target,
   Video as VideoIcon,
   type LucideIcon,
+  FileCheck2,
 } from 'lucide-react';
-import { useIsMobile } from '@/hooks/use-media-query';
+import { useIsDesktop } from '@/hooks/use-media-query';
 import { useLocaleStore, translate } from '@/stores/locale-store';
 
 export interface MobileNavItem {
@@ -36,8 +37,9 @@ export interface MobileNavItem {
 
 export const MOBILE_NAV_ITEMS: MobileNavItem[] = [
   { href: '/dashboard', key: 'nav.dashboard', icon: LayoutDashboard },
-  { href: '/dashboard/candidates', key: 'nav.candidates', icon: Users, badge: '24' },
-  { href: '/dashboard/jobs', key: 'nav.jobs', icon: Briefcase, badge: '5' },
+  { href: '/dashboard/my-resume', key: 'nav.myResume', icon: FileCheck2 },
+  { href: '/dashboard/candidates', key: 'nav.candidates', icon: Users },
+  { href: '/dashboard/jobs', key: 'nav.jobs', icon: Briefcase },
   { href: '/dashboard/assessments', key: 'nav.assessments', icon: ClipboardList },
   { href: '/dashboard/interviews', key: 'nav.interviews', icon: CalendarIcon },
   { href: '/dashboard/interviews/video', key: 'nav.videoInterviews', icon: VideoIcon },
@@ -57,16 +59,17 @@ interface MobileNavProps {
 }
 
 export function MobileNav({ className }: MobileNavProps) {
-  const isMobile = useIsMobile();
+  // The sidebar appears at the same width, so every screen has one menu.
+  const isDesktop = useIsDesktop();
   const [open, setOpen] = useState(false);
   const pathname = usePathname();
   const locale = useLocaleStore((s) => s.locale);
 
   useEffect(() => {
-    if (!isMobile) {
+    if (isDesktop) {
       setOpen(false);
     }
-  }, [isMobile]);
+  }, [isDesktop]);
 
   useEffect(() => {
     if (open) {
@@ -88,7 +91,7 @@ export function MobileNav({ className }: MobileNavProps) {
     return () => document.removeEventListener('keydown', onKey);
   }, [open]);
 
-  if (!isMobile) {
+  if (isDesktop) {
     return null;
   }
 

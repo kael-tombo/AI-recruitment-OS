@@ -89,8 +89,10 @@ class APIClient {
     const { params, ...fetchOptions } = options;
     let url = `${API_BASE}/api/v1${endpoint}`;
     if (params) url += `?${new URLSearchParams(params).toString()}`;
+    // The browser sets the multipart boundary itself.
+    const isForm = typeof FormData !== 'undefined' && fetchOptions.body instanceof FormData;
     const headers: Record<string, string> = {
-      'Content-Type': 'application/json',
+      ...(isForm ? {} : { 'Content-Type': 'application/json' }),
       ...(fetchOptions.headers as Record<string, string>),
     };
     const token = this.getToken();
@@ -338,8 +340,8 @@ class APIClient {
         method: 'PUT',
         body: JSON.stringify(data),
       }),
-    getUsage: (tenantId: string) =>
-      this.request<TenantTypes.TenantUsage>(`/tenants/${tenantId}/usage`),
+    /** Rows counted now in the caller's own tenant. */
+    getUsage: () => this.request<TenantTypes.TenantUsage>('/tenants/current/usage'),
     getUsageHistory: (tenantId: string) =>
       this.request<TenantTypes.TenantUsageHistory>(`/tenants/${tenantId}/usage/history`),
   };
@@ -414,28 +416,38 @@ class APIClient {
   // RESUMES SERVICE
   // ========================================================================
 
+  /** The signed-in person's own documents. Nobody else can read them. */
   resumes = {
-    health: () => this.request<HealthResponse>('/resumes/health'),
-    list: (params?: Record<string, string>) =>
-      this.request<ResumeTypes.ResumeListResponse>('/resumes/', { params }),
-    upload: (data: ResumeTypes.ResumeUploadRequest) =>
-      this.request<ResumeTypes.ResumeUploadResponse>('/resumes/', {
+    list: () => this.request<ResumeTypes.DocumentList>('/resumes/'),
+    upload: (file: File) => {
+      const body = new FormData();
+      body.append('file', file);
+      return this.request<ResumeTypes.Document>('/resumes/upload', { method: 'POST', body });
+    },
+    get: (id: string) => this.request<ResumeTypes.DocumentDetail>(`/resumes/${id}`),
+    remove: (id: string) =>
+      this.request<ResumeTypes.DeletionResult>(`/resumes/${id}`, { method: 'DELETE' }),
+    /** Call only after the person agreed to AI processing of this document. */
+    startExtraction: (id: string) =>
+      this.request<ResumeTypes.Extraction>(`/resumes/${id}/extractions`, {
         method: 'POST',
-        body: JSON.stringify(data),
+        body: JSON.stringify({ consent_to_ai_processing: true }),
       }),
-    uploadFile: (formData: FormData) =>
-      this.request<ResumeTypes.ResumeUploadResponse>('/resumes/upload', {
-        method: 'POST',
-        body: formData as any,
-        headers: {} as any,
-      }),
-    get: (resumeId: string) => this.request<ResumeTypes.ResumeDetail>(`/resumes/${resumeId}`),
-    getParsed: (resumeId: string) =>
-      this.request<ResumeTypes.ParsedResumeResponse>(`/resumes/${resumeId}/parsed`),
-    reparse: (resumeId: string) =>
-      this.request<ResumeTypes.ResumeReparseResponse>(`/resumes/${resumeId}/reparse`, {
+    getExtraction: (id: string, extractionId: string) =>
+      this.request<ResumeTypes.Extraction>(`/resumes/${id}/extractions/${extractionId}`),
+    cancelExtraction: (id: string, extractionId: string) =>
+      this.request<ResumeTypes.Extraction>(`/resumes/${id}/extractions/${extractionId}/cancel`, {
         method: 'POST',
       }),
+    reviewClaim: (id: string, claimId: string, review: ResumeTypes.ClaimReview) =>
+      this.request<ResumeTypes.Claim>(`/resumes/${id}/claims/${claimId}`, {
+        method: 'PATCH',
+        body: JSON.stringify(review),
+      }),
+  };
+
+  brain = {
+    status: () => this.request<{ available: boolean; reason: string | null }>('/brain/status'),
   };
 
   // ========================================================================

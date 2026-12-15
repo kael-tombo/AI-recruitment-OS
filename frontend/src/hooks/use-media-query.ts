@@ -1,35 +1,21 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useCallback, useSyncExternalStore } from 'react';
 
+/**
+ * False on the server and during hydration, then the real value. Reading the
+ * screen in the first render makes the browser disagree with the server HTML.
+ */
 export function useMediaQuery(query: string): boolean {
-  const getMatches = (q: string): boolean => {
-    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
-      return false;
-    }
-    return window.matchMedia(q).matches;
-  };
-
-  const [matches, setMatches] = useState<boolean>(() => getMatches(query));
-
-  useEffect(() => {
-    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
-      return;
-    }
-    const mql = window.matchMedia(query);
-    const handler = (event: MediaQueryListEvent) => {
-      setMatches(event.matches);
-    };
-    setMatches(mql.matches);
-    if (typeof mql.addEventListener === 'function') {
-      mql.addEventListener('change', handler);
-      return () => mql.removeEventListener('change', handler);
-    }
-    mql.addListener(handler);
-    return () => mql.removeListener(handler);
-  }, [query]);
-
-  return matches;
+  const subscribe = useCallback(
+    (onChange: () => void) => {
+      const list = window.matchMedia(query);
+      list.addEventListener('change', onChange);
+      return () => list.removeEventListener('change', onChange);
+    },
+    [query],
+  );
+  return useSyncExternalStore(subscribe, () => window.matchMedia(query).matches, () => false);
 }
 
 export const breakpoints = {
