@@ -1,5 +1,9 @@
 # AIROS Feature Registry
 
+> Product names, statuses and menu entries live in `/feature-registry.yaml`.
+> The website reads that file. This document holds the evidence behind each
+> status. Change both together, then run `npm run registry` in `frontend`.
+
 Canonical status for product and platform capabilities. The frontend copy lives
 in `frontend/src/lib/availability.ts`; keep both in sync in the same change.
 

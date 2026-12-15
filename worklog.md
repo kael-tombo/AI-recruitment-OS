@@ -345,3 +345,48 @@ No backend change in this batch, so the backend suite was not re-run.
 - No real webhook delivery and no platform outage were exercised.
 - The full backend suite has many failures. The comparison with the previous
   commit is recorded in batch 8.
+
+## Batch 8 — 2026-12-16 — Public website, product registry, sign-in pages
+
+- Source: directive V4.0, phases 1 and 2, and the start of phase 3
+
+### What changed
+
+- `feature-registry.yaml` is the single source for products and statuses. The
+  build fails if a status, route or translation is wrong, or the copy is stale.
+- New public site in English and French: home, 12 product pages, 4 solution
+  pages, trust, pricing, about, contact. No product is shown as available.
+- The contact form saves to the database through `POST /api/v1/contact`. The
+  old form could not work: CSRF refused it and its fields did not match.
+- Sign-in and register rewritten. Removed: invented customers, testimonial,
+  accuracy and SOC 2 claims, a trial that does not exist, "remember me" and
+  links that did nothing, and social sign-in buttons whose return page is
+  missing.
+- Accounts with two-factor could not sign in: the app took the "code needed"
+  answer for a success. There is now a code step, with backup codes.
+- `/jobs` redirects to the Jobs product page, because visitors got a 401.
+- Removed `i18n` from `next.config.js`. With it, every `[slug]` page answered
+  404 in production while working in development.
+- Public pages no longer load the five app dictionaries: 332 kB to 111 kB of
+  first-load JavaScript on the home page, as reported by `next build`.
+
+### Evidence
+
+| Check | Result |
+| --- | --- |
+| `npm run build` | exit 0, registry check included |
+| All 23 sitemap URLs on the production build | 200; unknown product 404 |
+| Browser, real API and Postgres: sign-up, wrong password, wrong code, backup code, crafted return link, contact | pass |
+| Ten pages at 360 px | no sideways scrolling |
+| `pytest tests/test_contact.py tests/test_default_deny.py` | 17 passed |
+| Migration 0005 on Postgres 17 | upgrade, downgrade, upgrade pass |
+
+### Limits
+
+- No Industries or Resources pages: there is nothing true to put there yet.
+- No terms of service or privacy policy exist. Both are needed before launch.
+- No password reset by email, and no reset or verification page.
+- No accessibility audit. No JavaScript unit-test runner.
+- Signed-in pages still have the old design, and the help and compliance pages
+  still make claims that are not true. They are next.
+
