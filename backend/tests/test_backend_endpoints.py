@@ -340,15 +340,15 @@ class TestTenantEndpoints:
 
     @pytest.mark.asyncio
     async def test_get_usage(self, client: AsyncClient):
+        # The caller belongs to another tenant, so t1 does not exist for them.
         r = await client.get("/api/v1/tenants/t1/usage")
-        assert r.status_code == 200
-        assert "ai_tokens_used" in r.json()
+        assert r.status_code == 404
 
     @pytest.mark.asyncio
     async def test_get_usage_history(self, client: AsyncClient):
+        # The caller belongs to another tenant, so t1 does not exist for them.
         r = await client.get("/api/v1/tenants/t1/usage/history")
-        assert r.status_code == 200
-        assert "history" in r.json()
+        assert r.status_code == 404
 
 
 # ============================================================================

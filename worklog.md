@@ -390,3 +390,23 @@ No backend change in this batch, so the backend suite was not re-run.
 - Signed-in pages still have the old design, and the help and compliance pages
   still make claims that are not true. They are next.
 
+### Backend suite compared with the commit before batch 7 (`f94dec8`)
+
+No regression found. The suite was already failing on the older commit.
+
+- Full run on this branch, before the last test updates: 418 failed, 2290
+  passed, 44 errors. Later fixes are not included in that count.
+- The same run on the old commit stopped at 71 % after 40 minutes. The 27 files
+  with failures were then run one by one there: 440 failures and errors in 26
+  files; `test_realtime.py` hung until its 400 s limit. That is the endless
+  socket loop fixed in batch 7, or is consistent with it.
+- 11 of those files were rerun on this branch, then the machine ran out of
+  memory. Two tests failed only here: they asked for another tenant's usage and
+  expected invented numbers. They now expect 404.
+- `test_hardening.py` run alone fails the same 20 tests on both commits.
+- For the files not rerun, every test that failed in the full run also failed
+  on the old commit, except `test_realtime.py`, which cannot be compared: 8
+  fail here from an unsupported keyword in the test itself.
+- 12 failures in `test_two_factor.py` came from a missing Pillow in the local
+  environment. With it installed, the file passes.
+
