@@ -28,6 +28,8 @@ class CSRFMiddleware(BaseHTTPMiddleware):
             # Servers, not browsers: they carry no cookie and sign the body.
             "/api/v1/billing/webhook",
             "/api/v1/brain/webhook",
+            # No session is involved, so there is nothing to forge. Rate limited.
+            "/api/v1/contact",
         ]
 
     async def dispatch(self, request: Request, call_next):

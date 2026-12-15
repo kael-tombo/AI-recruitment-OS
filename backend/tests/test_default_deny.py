@@ -25,7 +25,7 @@ EXPECTED_PUBLIC = {
     "GET /api/v1/billing/plans",
     "GET /api/v1/billing/plans/{plan_id}",
     "POST /api/v1/billing/webhook",
-    "POST /api/v1/support/tickets",
+    "POST /api/v1/contact",
     "POST /api/v1/brain/webhook",
 }
 
@@ -100,7 +100,7 @@ def echo():
     app = FastAPI()
 
     @app.get("/private")
-    @app.post("/api/v1/support/tickets")
+    @app.post("/api/v1/contact")
     async def identity(request: Request):
         return {"tenant": request.headers.getlist("x-tenant-id"), "user": request.headers.getlist("x-user-id")}
 
@@ -118,7 +118,7 @@ def test_identity_headers_come_from_the_token(echo):
     spoofed = {"X-Tenant-ID": "victim", "X-User-ID": "victim"}
     assert echo.get("/private", headers={**_auth(), **spoofed}).json() == {"tenant": ["tenant-a"], "user": ["user-a"]}
     # On a public route there is no identity at all, spoofed or not.
-    assert echo.post("/api/v1/support/tickets", headers=spoofed).json() == {"tenant": [], "user": []}
+    assert echo.post("/api/v1/contact", headers=spoofed).json() == {"tenant": [], "user": []}
 
 
 def test_only_access_tokens_open_the_api(echo):

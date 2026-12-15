@@ -322,6 +322,7 @@ include_router_safe(app, "apps.health_service.main", "router", "/api/v1/health",
 include_router_safe(app, "apps.activity_service.main", "router", "/api/v1/activity", ["Activity"])
 include_router_safe(app, "apps.onboarding_service.main", "router", "/api/v1/onboarding", ["Onboarding"])
 include_router_safe(app, "apps.support_service.main", "router", "/api/v1/support", ["Support"])
+include_router_safe(app, "apps.contact_service.main", "router", "/api/v1/contact", ["Contact"])
 include_router_safe(app, "apps.batch_service.main", "router", "/api/v1", ["Batch"])
 include_router_safe(app, "apps.bulk_service.main", "router", "/api/v1/bulk", ["Bulk Operations"])
 include_router_safe(app, "apps.jobs_status_service.main", "router", "/api/v1/background-jobs", ["Background Jobs"])

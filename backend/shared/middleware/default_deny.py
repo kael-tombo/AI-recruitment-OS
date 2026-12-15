@@ -37,7 +37,7 @@ PUBLIC_ROUTES: tuple[tuple[frozenset[str], re.Pattern[str], str], ...] = (
     (_POST, re.compile(r"/api/v1/sso/providers/[a-z]+/callback"), "SSO return from the provider"),
     (_READ, re.compile(r"/api/v1/billing/plans(/[\w-]+)?"), "public pricing page"),
     (_POST, re.compile(r"/api/v1/billing/webhook"), "verified by the Stripe signature"),
-    (_POST, re.compile(r"/api/v1/support/tickets"), "public contact form"),
+    (_POST, re.compile(r"/api/v1/contact"), "public contact form; rate limited, operators read it"),
     (_POST, re.compile(r"/api/v1/brain/webhook"), "verified by the CENTRAL-BRAIN signature"),
 )
 _DOCS = re.compile(r"/(docs|redoc|openapi\.json)(/.*)?")
