@@ -67,7 +67,7 @@ async def _register_and_login(c: AsyncClient, email: str | None = None, role: st
     pwd = "TestPass123!@#"
     # Register
     r = await c.post(f"{_AUTH}/register", json={
-        "email": email, "password": pwd, "full_name": "Test User", "role": role,
+        "email": email, "password": pwd, "full_name": "Test User",
     })
     assert r.status_code in (200, 201, 409), f"Register failed: {r.status_code} {r.text}"
     # Login
@@ -76,6 +76,11 @@ async def _register_and_login(c: AsyncClient, email: str | None = None, role: st
     body = r.json()
     token = body.get("access_token") or body.get("token") or ""
     user_id = body.get("user", {}).get("id") or body.get("user_id") or ""
+    if role != "candidate":
+        # Sign-up only creates candidates; staff get their role from an operator.
+        from shared.core.security import create_access_token, decode_token
+        claims = decode_token(token)
+        token = create_access_token({k: claims[k] for k in ("sub", "email", "tenant_id")} | {"role": role})
     return {"token": token, "user_id": user_id, "email": email}
 
 

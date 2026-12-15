@@ -34,6 +34,7 @@ from jose import JWTError, jwt
 
 from shared.core.config import get_settings
 from shared.core.database import get_db_dependency
+from shared.auth.personal_tenant import new_personal_tenant_id
 from shared.core.models.identity import User, UserRole, UserStatus, Session, APIKey
 from shared.core.security import (
     hash_password,
@@ -108,11 +109,7 @@ class RegisterRequest(BaseModel):
     email: EmailStr = Field(..., description="User email address", examples=["user@acme.com"])
     full_name: str = Field(..., min_length=1, max_length=255, description="Full name", examples=["Jane Recruiter"])
     password: str = Field(..., min_length=8, max_length=128, description="Password (min 8 chars, must include uppercase, lowercase, digit, special char)", examples=["SecureP@ss123"])
-    role: str = Field(default="candidate", description="User role", examples=["candidate"])
-    bypass_password_complexity: bool = Field(
-        default=False,
-        description="Internal: skip complexity rules (for the demo account only).",
-    )
+    role: str = Field(default="candidate", description="Only candidate. Staff accounts are created by an operator.", examples=["candidate"])
 
     @field_validator("email")
     @classmethod
@@ -126,9 +123,8 @@ class RegisterRequest(BaseModel):
 
     @field_validator("password")
     @classmethod
-    def validate_password(cls, v: str, info) -> str:
-        bypass = bool(info.data.get("bypass_password_complexity", False))
-        return _validate_password_complexity(v, bypass=bypass)
+    def validate_password(cls, v: str) -> str:
+        return _validate_password_complexity(v)
 
     model_config = {"json_schema_extra": {"examples": [
         {"email": "user@acme.com", "full_name": "Jane Recruiter", "password": "SecureP@ss123", "role": "candidate"}
@@ -366,11 +362,13 @@ async def register(
             detail="Too many registration attempts. Please try again later.",
         )
 
-    # Map role string to enum
-    try:
-        role = UserRole(data.role)
-    except ValueError:
-        role = UserRole.CANDIDATE
+    # Anyone on the internet can call this route, so the caller never picks a
+    # role that reads other people's data.
+    if data.role != UserRole.CANDIDATE.value:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Sign-up creates candidate accounts only. Contact us for an employer account.",
+        )
 
     # Pre-check: if a user with this email already exists, fail fast. The
     # insert below also relies on a unique index on the email column to
@@ -388,9 +386,9 @@ async def register(
         email=data.email,
         full_name=data.full_name,
         hashed_password=hash_password(data.password),
-        role=role,
+        role=UserRole.CANDIDATE,
         status=UserStatus.ACTIVE,
-        tenant_id="default",
+        tenant_id=new_personal_tenant_id(),
         email_verified=False,
         is_demo=False,
     )

@@ -92,7 +92,7 @@ async def test_etag_set_on_cacheable_get(client: AsyncClient):
     assert "ETag" in resp.headers
     assert resp.headers["ETag"].startswith('W/"')
     assert "Cache-Control" in resp.headers
-    assert "max-age" in resp.headers["Cache-Control"]
+    assert resp.headers["Cache-Control"] == "private, no-cache"  # reused only after the API agrees
 
 
 @pytest.mark.asyncio

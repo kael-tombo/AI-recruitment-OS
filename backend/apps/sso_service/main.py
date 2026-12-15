@@ -43,6 +43,7 @@ from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from shared.auth.personal_tenant import new_personal_tenant_id
 from shared.audit import audit
 from shared.auth.dependencies import (
     require_authenticated_user,
@@ -360,7 +361,7 @@ async def _find_or_create_user(
     email: str | None,
     full_name: str,
     avatar_url: str | None,
-    tenant_id: str = "default",
+    tenant_id: str | None = None,
 ) -> tuple[User, bool]:
     """Find an existing user (by email or by provider credential) or create
     a new one. Returns ``(user, is_new)``.
@@ -398,7 +399,7 @@ async def _find_or_create_user(
     safe_name = full_name or f"SSO User ({provider})"
     user = User(
         id=str(uuid.uuid4()),
-        tenant_id=tenant_id,
+        tenant_id=tenant_id or new_personal_tenant_id(),
         email=safe_email,
         full_name=safe_name,
         hashed_password=hash_password(secrets.token_urlsafe(24)),
@@ -586,7 +587,7 @@ async def provider_callback(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="State/provider mismatch",
         )
-    tenant_id = state_data.get("tenant_id") or "default"
+    tenant_id = state_data.get("tenant_id")  # absent for a first sign-in
 
     # 1) Pull the user profile (real or mock).
     if _is_mock_mode():

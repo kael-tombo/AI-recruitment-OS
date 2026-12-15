@@ -8,6 +8,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, Header, Query, WebSocket, WebSocketDisconnect, status
 from pydantic import BaseModel, Field
 
+from shared.auth.dependencies import require_role
 from shared.core.security import decode_token, require_tenant, require_user
 from shared.realtime.broadcaster import broadcaster
 from shared.collaboration.manager import collaboration_manager, CollaborationRoom
@@ -181,18 +182,42 @@ class JoinRoomResponse(BaseModel):
 router = APIRouter()
 
 
+# These reach every tenant, or name one in the body. Only the platform operator
+# may use them.
+OPERATOR_ONLY = [Depends(require_role("super_admin"))]
+
+
+async def _next_message(websocket: WebSocket) -> dict[str, Any]:
+    """The next JSON object from the client; malformed frames are skipped.
+
+    Only parse errors are caught. Catching a disconnect here would retry on a
+    closed socket without ever yielding, which stops the whole event loop.
+    """
+    while True:
+        try:
+            message = await websocket.receive_json()
+        except (ValueError, KeyError):  # not JSON, or a binary frame
+            continue
+        if isinstance(message, dict):
+            return message
+
+
 @router.get("/health", response_model=HealthResponse, tags=["WebSocket"])
 async def health():
     return HealthResponse(active_connections=len(manager.active_connections))
 
 
 @router.websocket("/ws/{client_id}")
-async def websocket_endpoint(websocket: WebSocket, client_id: str):
-    """Generic WebSocket endpoint for real-time communication."""
+async def websocket_endpoint(websocket: WebSocket, client_id: str, token: str | None = Query(None)):
+    """Relay between all connected clients, across tenants. Operator only."""
+    payload = decode_token(token) if token else None
+    if not payload or payload.get("type") != "access" or payload.get("role") != "super_admin":
+        await websocket.close(code=status.WS_1008_POLICY_VIOLATION, reason="Operator only")
+        return
     await manager.connect(websocket, client_id)
     try:
         while True:
-            data = await websocket.receive_json()
+            data = await _next_message(websocket)
             msg_type = data.get("type", "message")
             if msg_type == "heartbeat":
                 await manager.send_personal(client_id, {"type": "heartbeat", "timestamp": datetime.now(timezone.utc).isoformat()})
@@ -253,12 +278,7 @@ async def dashboard_endpoint(
             }
         )
         while True:
-            try:
-                raw = await websocket.receive_json()
-            except Exception:
-                # Treat malformed payloads as a no-op so the connection survives
-                # buggy clients.
-                continue
+            raw = await _next_message(websocket)
             action = raw.get("action")
             channel = raw.get("channel")
             if action == "ping":
@@ -288,7 +308,7 @@ async def dashboard_endpoint(
         await broadcaster.disconnect(user_id, websocket)
 
 
-@router.post("/broadcast", tags=["WebSocket"], summary="Broadcast message to all connections")
+@router.post("/broadcast", dependencies=OPERATOR_ONLY, tags=["WebSocket"], summary="Broadcast message to all connections")
 async def broadcast_message(data: BroadcastRequest):
     now = datetime.now(timezone.utc).isoformat()
     msg = {"type": data.msg_type, "sender": data.sender, "content": data.message, "timestamp": now}
@@ -299,6 +319,7 @@ async def broadcast_message(data: BroadcastRequest):
 
 @router.post(
     "/dashboard/broadcast",
+    dependencies=OPERATOR_ONLY,
     tags=["WebSocket"],
     summary="Broadcast a dashboard event to the real-time subscribers",
 )
@@ -321,6 +342,7 @@ async def dashboard_broadcast(data: DashboardBroadcastRequest) -> dict[str, Any]
 
 @router.post(
     "/dashboard/send/{user_id}",
+    dependencies=OPERATOR_ONLY,
     tags=["WebSocket"],
     summary="Send a dashboard event to a specific user",
 )
@@ -338,13 +360,13 @@ async def dashboard_send(user_id: str, data: DashboardBroadcastRequest) -> dict[
     }
 
 
-@router.get("/connections", tags=["WebSocket"], summary="List active connections")
+@router.get("/connections", dependencies=OPERATOR_ONLY, tags=["WebSocket"], summary="List active connections")
 async def list_connections():
     items = list(_connections.values())
     return {"data": items, "total": len(items), "active": len(manager.active_connections)}
 
 
-@router.get("/broadcast-log", tags=["WebSocket"], summary="Get broadcast log")
+@router.get("/broadcast-log", dependencies=OPERATOR_ONLY, tags=["WebSocket"], summary="Get broadcast log")
 async def get_broadcast_log():
     return {"data": _broadcast_log[-50:], "total": len(_broadcast_log)}
 
@@ -505,10 +527,7 @@ async def collaboration_websocket(
         })
 
         while True:
-            try:
-                raw = await websocket.receive_json()
-            except Exception:
-                continue
+            raw = await _next_message(websocket)
 
             msg_type = raw.get("type")
             if msg_type == "cursor_move":

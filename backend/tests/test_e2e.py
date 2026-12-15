@@ -106,7 +106,7 @@ class TestFlowAuth:
             "email": "flow1@acme.com",
             "full_name": "Flow One User",
             "password": "SecureP@ss123",
-            "role": "recruiter",
+            "role": "candidate",
         })
         assert r.status_code == 200
         body = r.json()
@@ -505,7 +505,7 @@ class TestFlowFullPipeline:
             "email": "recruiter@acme.com",
             "full_name": "Full Pipeline Recruiter",
             "password": "SecureP@ss123",
-            "role": "recruiter",
+            "role": "candidate",
         })
         assert r.status_code == 200
         user_id = r.json()["id"]

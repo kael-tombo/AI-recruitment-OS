@@ -11,7 +11,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from apps.billing_service.plans import get_plan
 from shared.auth import require_admin, require_tenant_id
+from shared.auth.dependencies import require_authenticated_user, require_role
 from shared.core.database import get_db_dependency
+from shared.core.withheld import withheld
 from shared.tenants import QuotaExceededError, TenantManager
 
 
@@ -70,6 +72,14 @@ class HealthResponse(BaseModel):
 router = APIRouter()
 
 
+def tenant_scope(
+    user: dict = Depends(require_authenticated_user),
+    tenant_id: str = Depends(require_tenant_id),
+) -> str | None:
+    """The only tenant the caller may touch, or None for the platform operator."""
+    return None if user.get("role") == "super_admin" else tenant_id
+
+
 @router.get("/health", response_model=HealthResponse, tags=["Tenants"])
 async def health():
     return HealthResponse()
@@ -77,10 +87,10 @@ async def health():
 
 @router.get("/", tags=["Tenants"], summary="List tenants")
 async def list_tenants(
-    caller_tenant_id: str = Depends(require_tenant_id),
+    caller_tenant_id: str | None = Depends(tenant_scope),
 ):
     items = list(_tenants.values())
-    if caller_tenant_id != "default":
+    if caller_tenant_id is not None:
         items = [t for t in items if t["id"] == caller_tenant_id]
     return {"data": items, "total": len(items)}
 
@@ -88,7 +98,7 @@ async def list_tenants(
 @router.post("/", tags=["Tenants"], summary="Create tenant")
 async def create_tenant(
     data: TenantCreateRequest,
-    _admin: dict = Depends(require_admin),
+    _operator: dict = Depends(require_role("super_admin")),
 ):
     tenant_id = f"t_{uuid.uuid4().hex[:12]}"
     now = datetime.now(timezone.utc).isoformat()
@@ -111,11 +121,11 @@ async def create_tenant(
 @router.get("/{tenant_id}", tags=["Tenants"], summary="Get tenant details")
 async def get_tenant(
     tenant_id: str,
-    caller_tenant_id: str = Depends(require_tenant_id),
+    caller_tenant_id: str | None = Depends(tenant_scope),
 ):
     if tenant_id not in _tenants:
         raise HTTPException(status_code=404, detail="Tenant not found")
-    if caller_tenant_id != "default" and tenant_id != caller_tenant_id:
+    if caller_tenant_id is not None and tenant_id != caller_tenant_id:
         raise HTTPException(status_code=404, detail="Tenant not found")
     return _tenants[tenant_id]
 
@@ -124,12 +134,12 @@ async def get_tenant(
 async def update_tenant(
     tenant_id: str,
     data: TenantUpdateRequest,
-    caller_tenant_id: str = Depends(require_tenant_id),
+    caller_tenant_id: str | None = Depends(tenant_scope),
     _admin: dict = Depends(require_admin),
 ):
     if tenant_id not in _tenants:
         raise HTTPException(status_code=404, detail="Tenant not found")
-    if caller_tenant_id != "default" and tenant_id != caller_tenant_id:
+    if caller_tenant_id is not None and tenant_id != caller_tenant_id:
         raise HTTPException(status_code=404, detail="Tenant not found")
     now = datetime.now(timezone.utc).isoformat()
     if data.name is not None:
@@ -145,12 +155,12 @@ async def update_tenant(
 @router.delete("/{tenant_id}", tags=["Tenants"], summary="Delete tenant")
 async def delete_tenant(
     tenant_id: str,
-    caller_tenant_id: str = Depends(require_tenant_id),
+    caller_tenant_id: str | None = Depends(tenant_scope),
     _admin: dict = Depends(require_admin),
 ):
     if tenant_id not in _tenants:
         raise HTTPException(status_code=404, detail="Tenant not found")
-    if caller_tenant_id != "default" and tenant_id != caller_tenant_id:
+    if caller_tenant_id is not None and tenant_id != caller_tenant_id:
         raise HTTPException(status_code=404, detail="Tenant not found")
     del _tenants[tenant_id]
     _tenant_settings.pop(tenant_id, None)
@@ -161,11 +171,11 @@ async def delete_tenant(
 @router.get("/{tenant_id}/settings", tags=["Tenants"], summary="Get tenant settings")
 async def get_tenant_settings(
     tenant_id: str,
-    caller_tenant_id: str = Depends(require_tenant_id),
+    caller_tenant_id: str | None = Depends(tenant_scope),
 ):
     if tenant_id not in _tenant_settings:
         raise HTTPException(status_code=404, detail="Tenant not found")
-    if caller_tenant_id != "default" and tenant_id != caller_tenant_id:
+    if caller_tenant_id is not None and tenant_id != caller_tenant_id:
         raise HTTPException(status_code=404, detail="Tenant not found")
     return _tenant_settings[tenant_id]
 
@@ -174,12 +184,12 @@ async def get_tenant_settings(
 async def update_tenant_settings(
     tenant_id: str,
     data: TenantSettingsUpdateRequest,
-    caller_tenant_id: str = Depends(require_tenant_id),
+    caller_tenant_id: str | None = Depends(tenant_scope),
     _admin: dict = Depends(require_admin),
 ):
     if tenant_id not in _tenant_settings:
         raise HTTPException(status_code=404, detail="Tenant not found")
-    if caller_tenant_id != "default" and tenant_id != caller_tenant_id:
+    if caller_tenant_id is not None and tenant_id != caller_tenant_id:
         raise HTTPException(status_code=404, detail="Tenant not found")
     settings = _tenant_settings[tenant_id]["settings"]
     if data.notifications is not None:
@@ -198,11 +208,11 @@ async def update_tenant_settings(
 @router.get("/{tenant_id}/branding", tags=["Tenants"], summary="Get tenant branding")
 async def get_branding(
     tenant_id: str,
-    caller_tenant_id: str = Depends(require_tenant_id),
+    caller_tenant_id: str | None = Depends(tenant_scope),
 ):
     if tenant_id not in _tenant_branding:
         raise HTTPException(status_code=404, detail="Tenant not found")
-    if caller_tenant_id != "default" and tenant_id != caller_tenant_id:
+    if caller_tenant_id is not None and tenant_id != caller_tenant_id:
         raise HTTPException(status_code=404, detail="Tenant not found")
     return _tenant_branding[tenant_id]
 
@@ -211,12 +221,12 @@ async def get_branding(
 async def update_branding(
     tenant_id: str,
     data: BrandingUpdateRequest,
-    caller_tenant_id: str = Depends(require_tenant_id),
+    caller_tenant_id: str | None = Depends(tenant_scope),
     _admin: dict = Depends(require_admin),
 ):
     if tenant_id not in _tenant_branding:
         raise HTTPException(status_code=404, detail="Tenant not found")
-    if caller_tenant_id != "default" and tenant_id != caller_tenant_id:
+    if caller_tenant_id is not None and tenant_id != caller_tenant_id:
         raise HTTPException(status_code=404, detail="Tenant not found")
     branding = _tenant_branding[tenant_id]["branding"]
     if data.primary_color is not None:
@@ -235,32 +245,21 @@ async def update_branding(
 @router.get("/{tenant_id}/usage", tags=["Tenants"], summary="Get tenant usage")
 async def get_tenant_usage(
     tenant_id: str,
-    caller_tenant_id: str = Depends(require_tenant_id),
+    caller_tenant_id: str | None = Depends(tenant_scope),
 ):
-    if caller_tenant_id != "default" and tenant_id != caller_tenant_id:
+    if caller_tenant_id is not None and tenant_id != caller_tenant_id:
         raise HTTPException(status_code=404, detail="Tenant not found")
-    return {
-        "tenant_id": tenant_id, "period": "2025-01",
-        "users_active": 23, "users_total": 50, "candidates": 156, "jobs": 12,
-        "interviews": 42, "ai_tokens_used": 1250000, "storage_gb": 12.5, "api_calls": 84320,
-    }
+    withheld("tenant_usage", "Usage by tenant id is not measured. Use /tenants/current/usage.")
 
 
 @router.get("/{tenant_id}/usage/history", tags=["Tenants"], summary="Get tenant usage history")
 async def get_tenant_usage_history(
     tenant_id: str,
-    caller_tenant_id: str = Depends(require_tenant_id),
+    caller_tenant_id: str | None = Depends(tenant_scope),
 ):
-    if caller_tenant_id != "default" and tenant_id != caller_tenant_id:
+    if caller_tenant_id is not None and tenant_id != caller_tenant_id:
         raise HTTPException(status_code=404, detail="Tenant not found")
-    return {
-        "tenant_id": tenant_id,
-        "history": [
-            {"period": "2025-01", "users_active": 23, "candidates": 156, "jobs": 12, "ai_tokens_used": 1250000, "storage_gb": 12.5},
-            {"period": "2024-12", "users_active": 21, "candidates": 142, "jobs": 10, "ai_tokens_used": 1100000, "storage_gb": 11.8},
-            {"period": "2024-11", "users_active": 19, "candidates": 128, "jobs": 8, "ai_tokens_used": 980000, "storage_gb": 10.2},
-        ],
-    }
+    withheld("tenant_usage_history", "AIROS does not record usage over time yet.")
 
 
 # ── /api/v1/tenants/current — convenience router scoped to the caller ────────
