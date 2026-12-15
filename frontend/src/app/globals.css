@@ -571,3 +571,23 @@ html {
 .dark .markdown-body pre code.hljs {
   background: transparent;
 }
+
+/* AIROS surfaces. Contrast of each text/surface pair: scripts/contrast_check.py */
+:root {
+  --site-page: 255 255 255;
+  --site-panel: 247 249 252;
+  --site-line: 217 224 232;
+  --site-text: 16 29 49;
+  --site-muted: 82 97 117;
+  --site-accent: 8 126 128;
+  --site-onaccent: 255 255 255;
+}
+.dark {
+  --site-page: 11 23 40;
+  --site-panel: 18 35 58;
+  --site-line: 42 62 88;
+  --site-text: 241 245 249;
+  --site-muted: 169 184 201;
+  --site-accent: 108 203 197;
+  --site-onaccent: 11 23 40;
+}

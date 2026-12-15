@@ -188,9 +188,18 @@ class APIClient {
         body: JSON.stringify(data),
       }),
     login: async (email: string, password: string) => {
-      const data = await this.request<AuthTypes.LoginResponse>('/auth/login', {
+      const data = await this.request<AuthTypes.LoginResponse | AuthTypes.PendingLogin>('/auth/login', {
         method: 'POST',
         body: JSON.stringify({ email, password }),
+      });
+      if ('access_token' in data) this.setToken(data.access_token);
+      return data;
+    },
+    /** Six digits are an authenticator code; anything else is a backup code. */
+    loginWithCode: async (pendingToken: string, code: string) => {
+      const data = await this.request<AuthTypes.LoginResponse>('/auth/login/2fa', {
+        method: 'POST',
+        body: JSON.stringify({ pending_token: pendingToken, code, use_backup_code: !/^\d{6}$/.test(code) }),
       });
       this.setToken(data.access_token);
       return data;
@@ -1118,6 +1127,12 @@ class APIClient {
       this.request<any>(`/support/tickets/${id}/messages`),
   };
 
+  // Public: works without an account.
+  contact = {
+    send: (data: { name: string; email: string; organization?: string; intent: ContactIntent; message: string }) =>
+      this.request<{ id: string }>('/contact', { method: 'POST', body: JSON.stringify(data) }),
+  };
+
   // Deprecated aliases
   listSupportTickets = this.support.listTickets;
   createSupportTicket = this.support.createTicket;
@@ -1854,3 +1869,5 @@ export function isWithheld(error: unknown): boolean {
 export const api = new APIClient();
 export { APIError };
 export type { APIClient };
+
+export type ContactIntent = 'pilot' | 'product' | 'privacy' | 'security' | 'other';

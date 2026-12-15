@@ -2,13 +2,19 @@
 // build step overwrote that file with one that stored every API response,
 // resumes included, for 24 hours under the URL alone, across sign-outs.
 
+// Do not add `i18n` either: it is for the Pages Router, and with it every
+// prerendered [slug] page here answers 404 in production.
+
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   reactStrictMode: true,
-  i18n: {
-    locales: ['en', 'fr', 'es'],
-    defaultLocale: 'en',
-  },
+  // The public job board is switched off (feature-registry.yaml, jobs.board):
+  // its API needs an account, and nothing receives an application. The pages
+  // stay in the code for HIRE-004. Temporary, so browsers do not remember it.
+  redirects: async () => [
+    { source: '/jobs', destination: '/products/jobs', permanent: false },
+    { source: '/jobs/:path*', destination: '/products/jobs', permanent: false },
+  ],
 };
 
 module.exports = nextConfig;

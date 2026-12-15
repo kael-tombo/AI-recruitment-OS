@@ -14,6 +14,16 @@ const config: Config = {
           paper: '#F7F9FC',
           slate: '#526175',
         },
+        // Swap in dark mode; values in globals.css.
+        site: {
+          page: 'rgb(var(--site-page) / <alpha-value>)',
+          panel: 'rgb(var(--site-panel) / <alpha-value>)',
+          line: 'rgb(var(--site-line) / <alpha-value>)',
+          text: 'rgb(var(--site-text) / <alpha-value>)',
+          muted: 'rgb(var(--site-muted) / <alpha-value>)',
+          accent: 'rgb(var(--site-accent) / <alpha-value>)',
+          onaccent: 'rgb(var(--site-onaccent) / <alpha-value>)',
+        },
         brand: {
           50: '#eff6ff',
           100: '#dbeafe',
@@ -85,6 +95,9 @@ const config: Config = {
           600: '#2563eb',
           700: '#1d4ed8',
         },
+      },
+      fontFamily: {
+        display: ['var(--font-display)', 'ui-sans-serif', 'system-ui', 'sans-serif'],
       },
       fontSize: {
         'display-2xl': ['3.75rem', { lineHeight: '1', fontWeight: '800', letterSpacing: '-0.02em' }],

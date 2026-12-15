@@ -44,7 +44,9 @@ interface AuthState {
   isAuthenticated: boolean;
   isLoading: boolean;
   error: string | null;
-  login: (email: string, password: string) => Promise<void>;
+  /** Resolves to a pending token when the account also needs a code. */
+  login: (email: string, password: string) => Promise<string | null>;
+  loginWithCode: (pendingToken: string, code: string) => Promise<void>;
   register: (email: string, fullName: string, password: string) => Promise<void>;
   logout: () => Promise<void>;
   ssoLogin: (provider: string, code: string, redirectUri: string) => Promise<void>;
@@ -60,7 +62,22 @@ export const useAuthStore = create<AuthState>((set) => ({
   login: async (email, password) => {
     set({ isLoading: true, error: null });
     try {
-      await api.auth.login(email, password);
+      const result = await api.auth.login(email, password);
+      if ('pending_token' in result) {
+        set({ isLoading: false });
+        return result.pending_token;
+      }
+      set({ isAuthenticated: true, isLoading: false });
+      return null;
+    } catch (err: any) {
+      set({ error: err.message, isLoading: false });
+      throw err;
+    }
+  },
+  loginWithCode: async (pendingToken, code) => {
+    set({ isLoading: true, error: null });
+    try {
+      await api.auth.loginWithCode(pendingToken, code);
       set({ isAuthenticated: true, isLoading: false });
     } catch (err: any) {
       set({ error: err.message, isLoading: false });

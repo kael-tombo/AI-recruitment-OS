@@ -25,6 +25,13 @@ PAIRS = [
     ("white on teal", "#FFFFFF", "#087E80"),
     ("white on navy", "#FFFFFF", "#101D31"),
     ("teal on paper", "#087E80", "#F7F9FC"),
+    # Dark mode (globals.css, .dark)
+    ("text on dark page", "#F1F5F9", "#0B1728"),
+    ("muted on dark page", "#A9B8C9", "#0B1728"),
+    ("muted on dark panel", "#A9B8C9", "#12233A"),
+    ("soft teal on dark page", "#6CCBC5", "#0B1728"),
+    ("soft teal on dark panel", "#6CCBC5", "#12233A"),
+    ("dark text on soft teal", "#0B1728", "#6CCBC5"),
 ]
 
 if __name__ == "__main__":

@@ -42,9 +42,9 @@ export function ThemeToggle({ className }: { className?: string }) {
             title={opt.label}
             onClick={() => setTheme(opt.value)}
             className={cn(
-              'inline-flex h-7 w-7 items-center justify-center rounded-md transition focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500',
+              'inline-flex h-7 w-7 items-center justify-center rounded-md transition focus:outline-none focus-visible:ring-2 focus-visible:ring-airos-teal',
               active
-                ? 'bg-blue-600 text-white shadow-sm dark:bg-brand-500'
+                ? 'bg-airos-teal text-white shadow-sm dark:bg-brand-500'
                 : 'text-gray-500 hover:bg-gray-100 hover:text-gray-700 dark:text-gray-400 dark:hover:bg-surface-700 dark:hover:text-gray-200'
             )}
           >

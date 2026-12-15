@@ -25,7 +25,7 @@ export const metadata: Metadata = {
   appleWebApp: {
     capable: true,
     statusBarStyle: 'default',
-    title: 'AI-ROS',
+    title: 'AIROS',
   },
   formatDetection: { telephone: false, email: false, address: false },
   openGraph: {
@@ -35,13 +35,11 @@ export const metadata: Metadata = {
     title: 'AIROS — Talent & Work Intelligence',
     description: 'Evidence-first hiring and career tools. Opportunity meets capability.',
     siteName: 'AIROS',
-    images: [{ url: '/og.png', width: 1200, height: 630, alt: 'AIROS' }],
   },
   twitter: {
-    card: 'summary_large_image',
+    card: 'summary',
     title: 'AIROS — Talent & Work Intelligence',
     description: 'Evidence-first hiring and career tools.',
-    images: ['/og.png'],
   },
   robots: {
     index: true,

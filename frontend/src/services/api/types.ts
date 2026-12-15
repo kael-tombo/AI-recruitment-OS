@@ -72,6 +72,12 @@ export namespace AuthTypes {
     password: string;
   }
 
+  /** The password was right, but the account also needs a code. */
+  export interface PendingLogin {
+    mfa_required: true;
+    pending_token: string;
+  }
+
   export interface LoginResponse {
     access_token: string;
     refresh_token: string;
