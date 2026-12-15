@@ -1,7 +1,7 @@
 """AIROS Brain Gateway: the only path from AIROS to CENTRAL-BRAIN.
 
-CENTRAL-BRAIN owns agent execution, model routing, retries and budgets. AIROS
-owns the business records, authorization and every decision made with a result.
+CENTRAL-BRAIN owns agent execution, model routing and retries. It has no
+budgets, so AIROS limits how much work it sends. AIROS owns the business records, authorization and every decision made with a result.
 Nothing in this package names a model or a provider.
 """
 from shared.brain.client import BrainClient

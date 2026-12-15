@@ -1,12 +1,18 @@
 """The parts of the CENTRAL-BRAIN contract AIROS uses.
 
-Status: NOT yet checked against the platform source. The schema was written
-from the endpoint list in the mission and the documented contract shape; the
-CENTRAL-BRAIN repository is not on this machine. Check every field against
-``packages/contracts/src/index.ts`` before the first real run (RESUME-004).
+Checked on 2026-12-15 against ``packages/contracts/src/index.ts`` and
+``apps/platform/src/api/app.ts`` at platform commit 3b2cdce. The live check is
+``scripts/live_resume_check.py``.
 
 Definitions we send are strict; views we receive ignore unknown fields, so the
 platform can add some.
+
+Left out on purpose:
+
+- Tier ``executive``: it runs on the platform owner's personal subscriptions.
+- Run ``budget``: the platform accepts one and ignores it. Sending it would look
+  like a cost limit that nothing enforces.
+- Agent ``capabilities``: omitted means ``restricted``, which is what we want.
 """
 from __future__ import annotations
 
@@ -33,7 +39,7 @@ class _Received(BaseModel):
 class AgentPolicies(_Sent):
     maxExecutionSeconds: int = Field(default=300, ge=5, le=3600)  # noqa: N815 - wire name
     maxRetries: int = Field(default=3, ge=0, le=10)  # noqa: N815
-    maxSteps: int = Field(default=10, ge=1, le=50)  # noqa: N815
+    maxSteps: int = Field(default=10, ge=1, le=120)  # noqa: N815
 
 
 class AgentOutput(_Sent):
@@ -69,11 +75,6 @@ class WorkflowDefinition(_Sent):
     version: int = Field(ge=1)
     description: str = Field(default="", max_length=500)
     steps: tuple[AgentStep, ...] = Field(min_length=1, max_length=100)
-
-
-class RunBudget(_Sent):
-    maxTokens: int | None = Field(default=None, ge=1)  # noqa: N815
-    maxCostUsd: float | None = Field(default=None, gt=0)  # noqa: N815
 
 
 class ProjectView(_Received):

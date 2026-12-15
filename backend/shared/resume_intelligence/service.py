@@ -28,7 +28,7 @@ from shared.core.models.resume_intelligence import (
     TextStatus,
 )
 from shared.resume_intelligence.evidence import ExtractorOutput, check_claims, redact_contacts
-from shared.resume_intelligence.workflow import EXTRACTOR_AGENT, RESUME_WORKFLOW, RUN_BUDGET, STEP_ID
+from shared.resume_intelligence.workflow import EXTRACTOR_AGENT, RESUME_WORKFLOW, STEP_ID
 
 logger = logging.getLogger("airos.resume_intelligence")
 
@@ -103,7 +103,6 @@ async def _submit(session: AsyncSession, client: BrainClient, extraction: Resume
         # No name, user id or file name. Contact details are removed first.
         input={"resume_text": redact_contacts(document.text), "correlationId": extraction.id},
         idempotency_key=_idempotency_key(extraction),
-        budget=RUN_BUDGET,
     )
     extraction.brain_run_id = run.id
     extraction.status = ExtractionStatus.RUNNING.value

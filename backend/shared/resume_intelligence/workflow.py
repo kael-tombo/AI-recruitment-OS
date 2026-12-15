@@ -11,7 +11,6 @@ from shared.brain.contracts import (
     AgentPolicies,
     AgentRef,
     AgentStep,
-    RunBudget,
     WorkflowDefinition,
 )
 
@@ -87,5 +86,3 @@ RESUME_WORKFLOW = WorkflowDefinition(
     description="Resume text in, quoted claims out. AIROS verifies every quote.",
     steps=(AgentStep(id=STEP_ID, agent=AgentRef(id=EXTRACTOR_AGENT.id, version=EXTRACTOR_AGENT.version)),),
 )
-
-RUN_BUDGET = RunBudget(maxTokens=120_000)

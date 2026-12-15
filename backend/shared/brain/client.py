@@ -18,7 +18,6 @@ from shared.brain.config import BrainConfig
 from shared.brain.contracts import (
     AgentDefinition,
     ProjectView,
-    RunBudget,
     RunEvent,
     RunView,
     WorkflowDefinition,
@@ -132,7 +131,6 @@ class BrainClient:
         tenant: str,
         input: dict[str, Any],  # noqa: A002 - the contract's name
         idempotency_key: str,
-        budget: RunBudget | None = None,
         attended: bool = True,
     ) -> RunView:
         body: dict[str, Any] = {
@@ -141,8 +139,6 @@ class BrainClient:
             "input": input,
             "attended": attended,
         }
-        if budget is not None:
-            body["budget"] = budget.model_dump(exclude_none=True)
         data = await self._call("POST", "/v1/runs", body=body, headers={"idempotency-key": idempotency_key})
         return _parse(RunView, data)
 
