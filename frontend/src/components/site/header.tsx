@@ -106,8 +106,8 @@ export function SiteHeader() {
   const sheet = 'absolute inset-x-0 top-full max-h-[calc(100dvh-4rem)] overflow-y-auto border-b border-site-line bg-site-page shadow-xl';
 
   return (
-    <header ref={header} className="sticky top-0 z-40 border-b border-site-line bg-site-page">
-      <Container className="flex h-16 items-center justify-between gap-4">
+    <header ref={header} className={`sticky top-0 z-40 border-b border-site-line bg-site-page text-site-text ${pathname === '/' ? 'dark' : ''}`}>
+      <Container className={`flex h-16 items-center justify-between gap-4 ${pathname === '/' ? '!max-w-[84rem]' : ''}`}>
         <Link href="/" className={`flex items-center gap-2.5 rounded ${FOCUS}`}>
           <BrandMark />
           <span className="font-display text-xl font-bold tracking-tight">AIROS</span>
@@ -134,7 +134,7 @@ export function SiteHeader() {
             href="/register"
             className={`inline-flex min-h-11 items-center whitespace-nowrap rounded-md bg-airos-navy px-4 text-[0.95rem] font-semibold text-white hover:bg-airos-teal dark:bg-site-accent dark:text-site-onaccent dark:hover:bg-white ${FOCUS}`}
           >
-            {text({ en: 'Get started', fr: 'Commencer' })}
+            {text({ en: 'Create account', fr: 'Créer un compte' })}
           </Link>
           <button
             type="button"

@@ -1,0 +1,71 @@
+/* Base rules are the still version: no script, or the visitor asked for less motion. */
+.stage {
+  --gutter: max(1.25rem, calc((100vw - 84rem) / 2 + 2rem));
+  padding: 4rem var(--gutter) 5rem;
+}
+.beat + .beat { margin-top: 3.5rem; }
+.sheetWrap { margin-top: 3.5rem; max-width: 34rem; }
+.threads { display: none; }
+.hit {
+  background: linear-gradient(rgb(108 203 197 / 0.5), rgb(108 203 197 / 0.5)) no-repeat 0 60% / calc(var(--hit, 1) * 100%) 1.15em;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+.sheet { color: #101d31; background: #f7f9fc; box-shadow: 0 2rem 5rem rgb(0 0 0 / 0.45); }
+.need { position: relative; padding-inline-start: 1.75rem; }
+.dot {
+  position: absolute;
+  inset-inline-start: 0;
+  top: 0.42em;
+  width: 0.85rem;
+  height: 0.85rem;
+  font-size: inherit;
+  border: 2px solid rgb(var(--site-accent));
+  background: rgb(var(--site-accent));
+  border-radius: 50%;
+}
+/* Centred on the first line of a list row. */
+.row .dot { top: 0.85rem; }
+.open { border-color: rgb(var(--site-muted)); background: rgb(var(--site-page)); }
+
+@media (min-width: 1024px) {
+  .stage { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 34rem); column-gap: 5rem; align-items: start; }
+  .sheetWrap { margin-top: 0; position: sticky; top: 6rem; }
+}
+
+@media (scripting: enabled) and (prefers-reduced-motion: no-preference) {
+  .track { height: 560svh; }
+  .stage { position: sticky; top: 0; display: block; height: 100svh; padding: 0; overflow: clip; perspective: 1400px; }
+  .beat {
+    position: absolute;
+    z-index: 2;
+    top: 5.25rem;
+    left: var(--gutter);
+    right: var(--gutter);
+    margin: 0 !important;
+    opacity: 0;
+    visibility: hidden;
+  }
+  .beat:first-child { opacity: 1; visibility: visible; }
+  .sheetWrap {
+    position: absolute;
+    top: 60svh;
+    left: var(--gutter);
+    right: var(--gutter);
+    margin: 0;
+    transform-style: preserve-3d;
+    transform: rotateX(18deg) rotateY(-16deg) rotateZ(4deg);
+    will-change: transform;
+  }
+  .hit { --hit: 0; }
+  .threads { display: block; position: absolute; inset: 0; z-index: 1; width: 100%; height: 100%; pointer-events: none; }
+
+  @media (min-width: 1024px) {
+    .beat { top: 50%; right: auto; width: calc(50vw - var(--gutter)); translate: 0 -50%; }
+    .sheetWrap { top: 8rem; left: auto; width: min(35rem, 40vw); }
+    .need { padding-inline-start: 0; }
+    .need .dot { position: static; display: inline-block; margin-inline-start: 0.6em; vertical-align: 0.12em; }
+    .row { display: flex; align-items: center; justify-content: space-between; }
+    .row .dot { flex: none; }
+  }
+}
