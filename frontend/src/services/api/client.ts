@@ -69,6 +69,12 @@ export function onUnauthorized(handler: UnauthorizedHandler) {
   return () => unauthorizedHandlers.delete(handler);
 }
 
+const TIME_WITHOUT_ZONE = /^\d{4}-\d\d-\d\dT\d\d:\d\d(:\d\d(\.\d+)?)?$/;
+
+/** The API sends UTC times without a zone. A browser would read them as local time. */
+const markUtc = (_key: string, value: unknown) =>
+  typeof value === 'string' && TIME_WITHOUT_ZONE.test(value) ? `${value}Z` : value;
+
 class APIClient {
   private token: string | null = null;
 
@@ -160,7 +166,7 @@ class APIClient {
     }
 
     if (response.status === 204) return undefined as T;
-    return response.json();
+    return JSON.parse(await response.text(), markUtc);
   }
 
   // ========================================================================

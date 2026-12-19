@@ -544,3 +544,28 @@ exact cause of that delay was not measured.
 Limits: the shortlist is one mark per candidate for the whole workspace, not per
 job or per person. The candidate page reads API times as local time, so "Last
 updated" is wrong by the time zone.
+
+## Batch 13 — 2026-12-19 — Times are shown and stored as the right moment
+
+The API sends UTC times without a zone, and browsers read them as local time. The
+web client now marks them as UTC in one place, for every screen that uses it.
+Interview times sent with a zone are converted to UTC before they are stored;
+rescheduling used to drop the zone. An unreadable time is refused with 422.
+
+| Check | Result |
+| --- | --- |
+| `pytest tests/test_review.py` | 31 passed |
+| `pytest tests/test_graphql.py tests/test_interview_db.py` | 42 passed, 2 failed |
+| `pytest tests/test_graphql.py`, repeated | 2 to 4 failed, the same tests on the previous commit |
+| `npm run build` | exit 0 |
+| `npx playwright test`, production build, real API and Postgres | 58 passed, 1 failed |
+| The failed test and the time tests, 4 times each | 12 passed |
+
+The browser failure is an older bug, reproduced by delaying one response: in the
+AI copilot, a question sent before the conversation list has loaded disappears
+from the screen. Not fixed here.
+
+Also found, not fixed: scheduling an interview from the interviews page sends
+`type` where the API requires `interview_type`, so the API answers 422. Saving an
+edited interview calls the same create request. Interviews rescheduled earlier
+with a non-UTC offset keep their wrong time.

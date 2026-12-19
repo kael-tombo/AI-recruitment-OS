@@ -29,10 +29,7 @@ export const SOURCE: Record<ApplicationTypes.Source, Text> = {
   other: { en: 'Other', fr: 'Autre' },
 };
 
-/** The API sends UTC without a zone. */
-export const asDate = (value: string) => new Date(/Z|[+-]\d\d:\d\d$/.test(value) ? value : `${value}Z`);
-
-export const daysSince = (value: string) => Math.max(0, Math.floor((Date.now() - asDate(value).getTime()) / 86_400_000));
+export const daysSince = (value: string) => Math.max(0, Math.floor((Date.now() - new Date(value).getTime()) / 86_400_000));
 
 export const waiting = (days: number): Text =>
   days === 0

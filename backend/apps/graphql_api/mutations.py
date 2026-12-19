@@ -30,6 +30,7 @@ from shared.core.models.candidate import Candidate, CandidateStatus
 from shared.core.models.recruitment import Application, ApplicationStatus, Job
 from shared.core.models.interview import Interview, InterviewStatus
 from shared.core.models.review import DECISION_REQUIRED, DECISION_STATUSES, status_needs_decision
+from shared.core.times import to_stored_utc
 
 _DECIDED_APPLICATION = {
     ApplicationStatus.OFFER_PENDING,
@@ -313,7 +314,7 @@ class Mutation:
             job_id=input.job_id,
             interview_type=input.interview_type,
             status=InterviewStatus.SCHEDULED,
-            scheduled_at=input.scheduled_at,
+            scheduled_at=to_stored_utc(input.scheduled_at) if input.scheduled_at else None,
             duration_minutes=input.duration_minutes or 60,
             interviewer_id=input.interviewer_id,
             is_ai_interview=input.is_ai_interview or False,

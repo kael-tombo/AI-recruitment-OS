@@ -3,7 +3,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useText } from '@/hooks/use-text';
-import { asDate } from '@/lib/applications';
 import { api } from '@/services/api/client';
 import type { ResumeTypes } from '@/services/api/types';
 import { useLocaleStore } from '@/stores/locale-choice';
@@ -56,7 +55,7 @@ export function CandidateHome({ name }: { name: string }) {
             <li key={document.id} className="border-b border-site-line">
               <Link href="/dashboard/my-resume" className={`flex min-h-16 flex-wrap items-center justify-between gap-x-6 py-3 hover:bg-site-panel sm:px-2 ${FOCUS}`}>
                 <span className="min-w-0 break-all text-lg font-semibold">{document.file_name}</span>
-                <span className="text-site-muted">{asDate(document.created_at).toLocaleDateString(locale, { dateStyle: 'medium' })}</span>
+                <span className="text-site-muted">{new Date(document.created_at).toLocaleDateString(locale, { dateStyle: 'medium' })}</span>
               </Link>
             </li>
           ))}

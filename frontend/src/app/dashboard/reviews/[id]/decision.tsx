@@ -4,7 +4,7 @@ import { useState, type FormEvent } from 'react';
 import { errorText, FIELD, PRIMARY } from '@/components/app/ui';
 import { useToast } from '@/components/ui/toast';
 import { useText } from '@/hooks/use-text';
-import { ALL_STAGES, asDate, needsDecision, SOURCE, STAGE } from '@/lib/applications';
+import { ALL_STAGES, needsDecision, SOURCE, STAGE } from '@/lib/applications';
 import { api } from '@/services/api/client';
 import type { ApplicationTypes } from '@/services/api/types';
 import { useLocaleStore } from '@/stores/locale-choice';
@@ -91,7 +91,7 @@ export function DecisionRecord({ decision }: { decision: ApplicationTypes.Decisi
           {text(STAGE[decision.from_stage])} → {text(STAGE[decision.to_stage])}
         </p>
         <p className="text-[0.95rem] text-site-muted">{decision.decided_by_name}</p>
-        <p className="text-[0.95rem] text-site-muted">{asDate(decision.created_at).toLocaleString(locale, { dateStyle: 'medium', timeStyle: 'short' })}</p>
+        <p className="text-[0.95rem] text-site-muted">{new Date(decision.created_at).toLocaleString(locale, { dateStyle: 'medium', timeStyle: 'short' })}</p>
       </div>
       <div>
         <p className="max-w-2xl whitespace-pre-wrap break-words font-voice text-xl leading-snug">{decision.reason}</p>

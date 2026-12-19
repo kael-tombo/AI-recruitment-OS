@@ -344,3 +344,15 @@ async def test_the_shortlist_is_kept_beside_other_tags_and_survives_a_merge(http
     await _duplicate(sessions)
     await http.put("/api/v1/candidates/c2", json={"shortlisted": True})
     assert (await _merge(http)).json()["primary"]["shortlisted"] is True
+
+
+async def test_an_interview_time_with_a_zone_is_kept_as_the_same_moment(http):
+    body = {"candidate_id": "c1", "job_id": "j1", "interview_type": "video", "scheduled_at": "2027-03-01T10:00:00+03:00"}
+    created = await http.post("/api/v1/interviews/", json=body)
+    assert created.status_code == 200, created.text
+    url = f"/api/v1/interviews/{created.json()['id']}"
+    assert (await http.get(url)).json()["scheduled_at"] == "2027-03-01T07:00:00Z"
+    moved = await http.post(f"{url}/reschedule", json={"scheduled_at": "2027-03-01T10:00:00-05:00"})
+    assert moved.status_code == 200, moved.text
+    assert (await http.get(url)).json()["scheduled_at"] == "2027-03-01T15:00:00Z"
+    assert (await http.post("/api/v1/interviews/", json={**body, "scheduled_at": "tomorrow"})).status_code == 422

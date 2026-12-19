@@ -11,6 +11,7 @@ from shared.auth.dependencies import require_authenticated_user, require_tenant_
 from shared.core.database import get_db_dependency
 from shared.core.models.interview import Interview, InterviewStatus
 from shared.core.names import candidate_and_job_names
+from shared.core.times import to_stored_utc
 from shared.core.rate_limit_deps import interview_write_rate
 from shared.core.security import require_tenant
 from shared.webhooks import safe_dispatch_event
@@ -162,7 +163,10 @@ async def create_interview(
 
     scheduled_at = None
     if data.scheduled_at:
-        scheduled_at = datetime.fromisoformat(data.scheduled_at.replace("Z", "+00:00"))
+        try:
+            scheduled_at = to_stored_utc(data.scheduled_at)
+        except ValueError as exc:
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, f"Invalid scheduled_at: {exc}") from exc
 
     interview = Interview(
         tenant_id=tenant_id,
@@ -336,7 +340,7 @@ async def reschedule_interview(
 ) -> RescheduleResponse:
     """Reschedule an interview, returning the previous and new time."""
     try:
-        datetime.fromisoformat(data.scheduled_at.replace("Z", "+00:00"))
+        new_scheduled = to_stored_utc(data.scheduled_at)
     except ValueError as exc:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
@@ -354,7 +358,6 @@ async def reschedule_interview(
         raise HTTPException(404, "Interview not found")
 
     previous = interview.scheduled_at.isoformat() + "Z" if interview.scheduled_at else None
-    new_scheduled = datetime.fromisoformat(data.scheduled_at.replace("Z", "+00:00")).replace(tzinfo=None)
     interview.scheduled_at = new_scheduled
     if data.duration_minutes:
         interview.duration_minutes = data.duration_minutes
