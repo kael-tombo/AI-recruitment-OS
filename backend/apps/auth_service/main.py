@@ -793,20 +793,22 @@ async def refresh_rotation(
     description="Invalidate the current session and refresh token. Optionally revoke all sessions.",
 )
 async def logout(
-    data: RefreshRequest,
+    data: RefreshRequest | None = None,
     revoke_all: bool = False,
     authorization: str | None = Header(None),
     db: AsyncSession = Depends(get_db_dependency),
 ):
     # Revoke the specific session matching the supplied refresh token
-    refresh_hash = hashlib.sha256(data.refresh_token.encode()).hexdigest()
-    result = await db.execute(
-        select(Session).where(Session.refresh_token_hash == refresh_hash)
-    )
-    session = result.scalar_one_or_none()
-    if session:
-        session.revoked_at = datetime.now(timezone.utc).replace(tzinfo=None)
-        db.add(session)
+    # (a browser that keeps no refresh token sends none).
+    if data is not None:
+        refresh_hash = hashlib.sha256(data.refresh_token.encode()).hexdigest()
+        result = await db.execute(
+            select(Session).where(Session.refresh_token_hash == refresh_hash)
+        )
+        session = result.scalar_one_or_none()
+        if session:
+            session.revoked_at = datetime.now(timezone.utc).replace(tzinfo=None)
+            db.add(session)
 
     # Optionally revoke all sessions for the user (extracted from bearer token)
     if revoke_all and authorization and authorization.startswith("Bearer "):

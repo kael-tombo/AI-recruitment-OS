@@ -10,6 +10,7 @@ from sqlmodel import select, func
 from shared.auth.dependencies import require_authenticated_user, require_tenant_id
 from shared.core.database import get_db_dependency
 from shared.core.models.interview import Interview, InterviewStatus
+from shared.core.names import candidate_and_job_names
 from shared.core.rate_limit_deps import interview_write_rate
 from shared.core.security import require_tenant
 from shared.webhooks import safe_dispatch_event
@@ -91,11 +92,14 @@ async def list_interviews(
     result = await db.execute(query)
     items = result.scalars().all()
 
+    people, jobs = await candidate_and_job_names(db, tenant_id, items)
     serialized = [
         {
             "id": i.id,
             "candidate_id": i.candidate_id,
+            "candidate_name": people.get(i.candidate_id),
             "job_id": i.job_id,
+            "job_title": jobs.get(i.job_id),
             "type": i.interview_type,
             "status": i.status.value if isinstance(i.status, InterviewStatus) else i.status,
             "scheduled_at": i.scheduled_at.isoformat() + "Z" if i.scheduled_at else None,
@@ -126,10 +130,13 @@ async def get_interview(
     interview = result.scalar_one_or_none()
     if not interview:
         raise HTTPException(404, "Interview not found")
+    people, jobs = await candidate_and_job_names(db, tenant_id, [interview])
     return {
         "id": interview.id,
         "candidate_id": interview.candidate_id,
+        "candidate_name": people.get(interview.candidate_id),
         "job_id": interview.job_id,
+        "job_title": jobs.get(interview.job_id),
         "type": interview.interview_type,
         "status": interview.status.value if isinstance(interview.status, InterviewStatus) else interview.status,
         "scheduled_at": interview.scheduled_at.isoformat() + "Z" if interview.scheduled_at else None,

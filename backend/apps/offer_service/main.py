@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import logging
 from datetime import datetime, timezone
+from collections.abc import Sequence
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
@@ -13,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from shared.core.database import get_db_dependency
 from shared.core.models.offer import Offer, OfferStatus, OfferTemplate
+from shared.core.names import candidate_and_job_names
 from shared.auth.dependencies import require_tenant_id, require_member
 
 logger = logging.getLogger(__name__)
@@ -42,7 +44,9 @@ class OfferResponse(BaseModel):
     id: str
     tenant_id: str
     candidate_id: str
+    candidate_name: str = ""
     job_id: str
+    job_title: str = ""
     status: str
     salary: float | None = None
     equity: float | None = None
@@ -105,12 +109,25 @@ def _parse_variables(vars_str: str) -> dict[str, Any]:
         return {}
 
 
-def _offer_to_response(offer: Offer) -> OfferResponse:
+async def _offer_responses(db: AsyncSession, offers: Sequence[Offer]) -> list[OfferResponse]:
+    if not offers:
+        return []
+    people, jobs = await candidate_and_job_names(db, offers[0].tenant_id, offers)
+    return [_offer_to_response(o, people.get(o.candidate_id, ""), jobs.get(o.job_id, "")) for o in offers]
+
+
+async def _one(db: AsyncSession, offer: Offer) -> OfferResponse:
+    return (await _offer_responses(db, [offer]))[0]
+
+
+def _offer_to_response(offer: Offer, candidate_name: str, job_title: str) -> OfferResponse:
     return OfferResponse(
         id=offer.id,
         tenant_id=offer.tenant_id,
         candidate_id=offer.candidate_id,
+        candidate_name=candidate_name,
         job_id=offer.job_id,
+        job_title=job_title,
         status=offer.status,
         salary=offer.salary,
         equity=offer.equity,
@@ -160,7 +177,7 @@ async def list_offers(
     offers = result.scalars().all()
 
     return OfferListResponse(
-        data=[_offer_to_response(o) for o in offers],
+        data=await _offer_responses(db, offers),
         total=total,
         page=page,
         page_size=page_size,
@@ -187,7 +204,7 @@ async def create_offer(
     db.add(offer)
     await db.flush()
     await db.refresh(offer)
-    return _offer_to_response(offer)
+    return await _one(db, offer)
 
 
 @router.get("/templates", response_model=TemplateListResponse, tags=["Offers"])
@@ -240,7 +257,7 @@ async def get_offer(
     offer = result.scalar_one_or_none()
     if not offer:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Offer not found")
-    return _offer_to_response(offer)
+    return await _one(db, offer)
 
 
 @router.put("/{offer_id}", response_model=OfferResponse, tags=["Offers"])
@@ -272,7 +289,7 @@ async def update_offer(
     db.add(offer)
     await db.flush()
     await db.refresh(offer)
-    return _offer_to_response(offer)
+    return await _one(db, offer)
 
 
 @router.post("/{offer_id}/send", response_model=OfferResponse, tags=["Offers"])
@@ -296,7 +313,7 @@ async def send_offer(
     db.add(offer)
     await db.flush()
     await db.refresh(offer)
-    return _offer_to_response(offer)
+    return await _one(db, offer)
 
 
 @router.post("/{offer_id}/accept", response_model=OfferResponse, tags=["Offers"])
@@ -319,7 +336,7 @@ async def accept_offer(
     db.add(offer)
     await db.flush()
     await db.refresh(offer)
-    return _offer_to_response(offer)
+    return await _one(db, offer)
 
 
 @router.post("/{offer_id}/decline", response_model=OfferResponse, tags=["Offers"])
@@ -341,7 +358,7 @@ async def decline_offer(
     db.add(offer)
     await db.flush()
     await db.refresh(offer)
-    return _offer_to_response(offer)
+    return await _one(db, offer)
 
 
 @router.post("/{offer_id}/sign", response_model=OfferResponse, tags=["Offers"])
@@ -365,4 +382,4 @@ async def sign_offer(
     db.add(offer)
     await db.flush()
     await db.refresh(offer)
-    return _offer_to_response(offer)
+    return await _one(db, offer)

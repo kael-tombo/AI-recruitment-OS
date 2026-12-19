@@ -146,3 +146,110 @@ async def test_evidence_survives_a_change_of_criteria(http):
 async def test_job_list_counts_criteria(http):
     jobs = (await http.get("/api/v1/jobs/")).json()["data"]
     assert {job["id"]: job["criteria_count"] for job in jobs}["j1"] == 2
+
+
+# ── The status next to a candidate's name ───────────────────────────────────
+
+
+def _set_status(http, status):
+    return http.put("/api/v1/candidates/c1", json={"status": status})
+
+
+async def _status(http):
+    return (await http.get("/api/v1/candidates/c1")).json()["status"]
+
+
+async def _graphql(http, sessions, query):
+    from fastapi import FastAPI
+    from strawberry.fastapi import GraphQLRouter
+
+    from apps.graphql_api.main import make_context_getter, schema
+
+    app = FastAPI()
+    app.include_router(GraphQLRouter(schema, context_getter=make_context_getter(sessions)), prefix="/g")
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test", headers=_auth()) as client:
+        return (await client.post("/g", json={"query": query})).json()
+
+
+@pytest.mark.parametrize("status", ["offer", "hired", "rejected"])
+async def test_nobody_sets_a_decided_status_by_hand(http, sessions, status):
+    single = await _set_status(http, status)
+    bulk = await http.post("/api/v1/bulk/candidates/update-status", json={"ids": ["c1"], "status": status})
+    assert (single.status_code, bulk.status_code) == (409, 409), (single.text, bulk.text)
+    for query in (
+        f'mutation {{ updateCandidate(input: {{id: "c1", status: "{status}"}}) {{ id }} }}',
+        f'mutation {{ createCandidate(input: {{email: "z@example.com", fullName: "Z", status: "{status}"}}) {{ id }} }}',
+    ):
+        assert (await _graphql(http, sessions, query))["errors"][0]["extensions"]["code"] == "decision_required"
+    assert await _status(http) == "new"
+
+
+async def test_open_statuses_can_still_be_set_by_hand(http):
+    assert (await _set_status(http, "contacted")).status_code == 200
+    assert await _status(http) == "contacted"
+    assert (await _set_status(http, "active")).status_code == 422
+
+
+async def test_the_status_follows_the_decision_and_cannot_be_undone_by_hand(http):
+    assert (await _decide(http, "offer")).status_code == 201
+    assert await _status(http) == "offer"
+    assert (await _set_status(http, "offer")).status_code == 200  # an edit form sends it back unchanged
+    assert (await _set_status(http, "withdrawn")).status_code == 409
+    bulk = await http.post("/api/v1/bulk/candidates/update-status", json={"ids": ["c1"], "status": "new"})
+    assert bulk.json()["status"] != "completed"
+    assert await _status(http) == "offer"
+    assert (await _decide(http, "interview", since="offer")).status_code == 201
+    assert await _status(http) == "interviewing"
+
+
+async def test_one_rejection_does_not_reject_someone_with_another_open_application(http, sessions):
+    async with sessions() as session:
+        session.add(Job(id="j2", tenant_id="t1", title="Analyst", description="x"))
+        await session.commit()
+    await _decide(http, "rejected")
+    assert await _status(http) == "rejected"
+    applied = await http.post("/api/v1/candidates/c1/apply", json={"job_id": "j2"})
+    assert applied.status_code == 201, applied.text
+    assert await _status(http) == "new"
+    await http.delete(f"/api/v1/candidates/c1/applications/{applied.json()['id']}")
+    assert await _status(http) == "rejected"
+
+
+async def test_an_old_status_that_no_application_supports_can_be_corrected(http, sessions):
+    async with sessions() as session:
+        (await session.get(Candidate, "c1")).status = "hired"
+        await session.commit()
+    assert (await _set_status(http, "new")).status_code == 200
+    assert await _status(http) == "new"
+
+
+async def test_bulk_delete_also_erases_the_evidence_and_the_decisions(http, sessions):
+    await http.post(f"{URL}/a1/evidence", json=EVIDENCE)
+    await _decide(http)
+    deleted = await http.post("/api/v1/bulk/candidates/delete", json={"ids": ["c1"]})
+    assert deleted.json()["status"] == "completed", deleted.text
+    async with sessions() as session:
+        for table in (Application, ApplicationEvidence, HiringDecision):
+            assert (await session.execute(select(table))).first() is None
+
+
+async def test_offers_and_interviews_carry_names_from_the_same_tenant_only(http, sessions):
+    from shared.core.models.interview import Interview
+    from shared.core.models.offer import Offer
+
+    async with sessions() as session:
+        session.add(Candidate(id="c9", tenant_id="t2", email="b@example.com", full_name="Other Tenant"))
+        for person in ("c1", "c9"):
+            session.add(Offer(id=f"o-{person}", tenant_id="t1", candidate_id=person, job_id="j1"))
+            session.add(Interview(id=f"i-{person}", tenant_id="t1", application_id="a1", candidate_id=person, job_id="j1", interview_type="video"))
+        await session.commit()
+    for url in ("/api/v1/offers", "/api/v1/interviews/"):
+        rows = {row["candidate_id"]: row for row in (await http.get(url)).json()["data"]}
+        assert (rows["c1"]["candidate_name"], rows["c1"]["job_title"]) == ("Alex Doe", "Engineer")
+        assert not rows["c9"]["candidate_name"]
+    assert (await http.get("/api/v1/offers/o-c1")).json()["candidate_name"] == "Alex Doe"
+    assert (await http.get("/api/v1/interviews/i-c1")).json()["candidate_name"] == "Alex Doe"
+
+
+async def test_signing_out_works_for_a_browser_that_keeps_no_refresh_token(http):
+    assert (await http.post("/api/v1/auth/logout")).status_code == 200

@@ -329,7 +329,7 @@ async def test_mutation_update_candidate(gql_client, seeded_db):
                     updateCandidate(input: {{
                         id: "{cid}",
                         fullName: "Updated Name",
-                        status: "hired"
+                        status: "screening"
                     }}) {{
                         id fullName status
                     }}
@@ -340,7 +340,7 @@ async def test_mutation_update_candidate(gql_client, seeded_db):
     )
     data = resp.json()
     assert data["data"]["updateCandidate"]["fullName"] == "Updated Name"
-    assert data["data"]["updateCandidate"]["status"] == "hired"
+    assert data["data"]["updateCandidate"]["status"] == "screening"
 
 
 @pytest.mark.asyncio
@@ -619,6 +619,13 @@ async def test_mutation_update_application_status(gql_client, seeded_db):
     data = resp.json()
     assert data["data"]["updateApplicationStatus"]["status"] == "screening"
     assert data["data"]["updateApplicationStatus"]["currentStage"] == "screening"
+
+    refused = await gql_client.post(
+        "/graphql/graphql",
+        json={"query": f'mutation {{ updateApplicationStatus(input: {{id: "{app_id}", status: "hired"}}) {{ id }} }}'},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert refused.json()["errors"][0]["extensions"]["code"] == "decision_required"
 
 
 @pytest.mark.asyncio

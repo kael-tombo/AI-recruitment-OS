@@ -38,7 +38,13 @@ from shared.core.models.application import (
     serialise_meta,
     validate_stage,
 )
-from shared.core.models.review import DECISION_REQUIRED, erase_applications, needs_decision
+from shared.core.models.review import (
+    DECISION_REQUIRED,
+    erase_applications,
+    needs_decision,
+    status_needs_decision,
+    sync_candidate_status,
+)
 from shared.core.models.tag import (
     AddEntityTagRequest,
     AddEntityTagResponse,
@@ -96,7 +102,7 @@ class CandidateUpdateRequest(BaseModel):
     phone: str | None = None
     location: str | None = None
     linkedin_url: str | None = None
-    status: str | None = Field(None, description="new | contacted | screening | interviewing | offer | hired | rejected")
+    status: CandidateStatus | None = Field(None, description="An offer, a hire or a rejection is refused: record a decision")
     seniority_level: str | None = None
     years_experience: int | None = None
     notes: str | None = None
@@ -680,7 +686,9 @@ async def update_candidate(
         setattr(candidate, field, value)
 
     if status_val:
-        candidate.status = CandidateStatus(status_val)
+        if await status_needs_decision(db, candidate, status_val):
+            raise HTTPException(status.HTTP_409_CONFLICT, DECISION_REQUIRED)
+        candidate.status = status_val
 
     candidate.updated_at = datetime.now(timezone.utc).replace(tzinfo=None)
     db.add(candidate)
@@ -2822,7 +2830,7 @@ async def apply_candidate_to_job(
     _rl: None = Depends(candidate_write_rate),
 ) -> PipelineApplicationRead:
     """Apply ``candidate_id`` to ``payload.job_id``."""
-    await _load_candidate_or_404(db, candidate_id, tenant_id)
+    candidate = await _load_candidate_or_404(db, candidate_id, tenant_id)
     await _load_job_or_404(db, payload.job_id, tenant_id)
 
     # Reject duplicate applications on the same (candidate, job) pair so the
@@ -2856,6 +2864,7 @@ async def apply_candidate_to_job(
     db.add(application)
     await db.flush()
     await db.refresh(application)
+    await sync_candidate_status(db, candidate)
 
     # Bump the denormalised applicant count on the job so the listing stays
     # cheap.

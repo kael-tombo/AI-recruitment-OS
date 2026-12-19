@@ -20,7 +20,7 @@ from shared.core.models.application import PIPELINE_STAGES, Application, Applica
 from shared.core.models.candidate import Candidate
 from shared.core.models.identity import User
 from shared.core.models.recruitment import Job
-from shared.core.models.review import ApplicationEvidence, HiringDecision, needs_decision
+from shared.core.models.review import ApplicationEvidence, HiringDecision, needs_decision, sync_candidate_status
 
 router = APIRouter()
 
@@ -309,6 +309,7 @@ async def record_decision(
     application.last_stage_change = datetime.now(timezone.utc).replace(tzinfo=None)
     db.add_all([decision, application])
     await db.flush()
+    await sync_candidate_status(db, candidate)
     await audit(
         db,
         tenant_id=tenant_id,
