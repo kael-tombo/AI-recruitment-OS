@@ -1,76 +1,76 @@
-import { test, expect } from '@playwright/test';
-import { loginAsDemo } from './pages/auth.helper';
+import { createJob, expect, test } from '../utils/workspace';
 
-test.describe('Candidates page', () => {
-  test.beforeEach(async ({ page }) => {
-    await loginAsDemo(page);
-  });
+test.beforeEach(({ signedIn }) => void signedIn);
 
-  test('candidates list page loads with title and main region', async ({ page }) => {
-    await page.goto('/dashboard/candidates');
-    await expect(page.getByRole('heading', { name: /candidates/i, level: 1 })).toBeVisible({ timeout: 15_000 });
-    await expect(page.getByText(/total · .* shown/i)).toBeVisible({ timeout: 15_000 });
-    await expect(page.getByPlaceholder(/search candidates by name or email/i)).toBeVisible();
-  });
+test('the list can be searched and filtered', async ({ page }) => {
+  await page.goto('/dashboard/candidates');
+  const list = page.locator('[data-tour="candidates-table"]');
+  const search = page.getByRole('searchbox', { name: 'Search candidates' });
+  for (const name of ['Aina Test', 'Bao Sample', 'Chidi Example']) await expect(list).toContainText(name);
 
-  test('candidates table or empty state renders after data loads', async ({ page }) => {
-    await page.goto('/dashboard/candidates');
-    const table = page.locator('[data-tour="candidates-table"]');
-    const emptyState = page.getByText(/no candidates/i).first();
-    await expect(table.or(emptyState)).toBeVisible({ timeout: 20_000 });
-  });
+  await search.fill('bao');
+  await expect(list).not.toContainText('Aina Test');
+  await expect(list).toContainText('Bao Sample');
+  for (const query of ['zzz-nobody', '<script>alert(1)</script>', "'; DROP TABLE candidates; --"]) {
+    await search.fill(query);
+    await expect(page.getByText('No candidates found')).toBeVisible();
+  }
 
-  test('search input filters candidates by name', async ({ page }) => {
-    await page.goto('/dashboard/candidates');
-    const search = page.getByPlaceholder(/search candidates by name or email/i);
-    await expect(search).toBeVisible({ timeout: 15_000 });
-    await search.waitFor({ state: 'visible' });
-
-    await search.fill('zzzzzz_nonexistent_zzzzz');
-    await expect(page.getByText(/no candidates (found|yet)/i)).toBeVisible({ timeout: 10_000 });
-
-    await search.fill('');
-    const table = page.locator('[data-tour="candidates-table"]');
-    const empty = page.getByText(/no candidates (found|yet)/i).first();
-    await expect(table.or(empty)).toBeVisible({ timeout: 15_000 });
-  });
-
-  test('status filter dropdown is present and selectable', async ({ page }) => {
-    await page.goto('/dashboard/candidates');
-    const filter = page.getByLabel(/filter by status/i);
-    await expect(filter).toBeVisible({ timeout: 15_000 });
-    await filter.selectOption('active');
-    await expect(filter).toHaveValue('active');
-  });
-
-  test('navigates to candidate detail page', async ({ page, request }) => {
-    const list = await request.get('/api/v1/candidates/?page_size=1');
-    expect(list.ok()).toBeTruthy();
-    const body = await list.json();
-    const first = body?.data?.[0];
-    test.skip(!first?.id, 'No candidates available to navigate to');
-
-    await page.goto('/dashboard/candidates');
-    const link = page.locator(`a[href="/dashboard/candidates/${first.id}"]`).first();
-    if (await link.isVisible().catch(() => false)) {
-      await Promise.all([
-        page.waitForURL(`**/dashboard/candidates/${first.id}`, { timeout: 20_000 }),
-        link.click(),
-      ]);
-    } else {
-      await page.goto(`/dashboard/candidates/${first.id}`);
-    }
-    await expect(page).toHaveURL(new RegExp(`/dashboard/candidates/${first.id}`));
-  });
-
-  test('candidate detail page renders when navigating directly', async ({ page, request }) => {
-    const list = await request.get('/api/v1/candidates/?page_size=1');
-    expect(list.ok()).toBeTruthy();
-    const body = await list.json();
-    const first = body?.data?.[0];
-    test.skip(!first?.id, 'No candidates available');
-
-    await page.goto(`/dashboard/candidates/${first.id}`);
-    await expect(page.locator('main#main-content')).toBeVisible({ timeout: 15_000 });
-  });
+  await search.fill('');
+  await page.getByRole('group', { name: 'Status' }).getByRole('button', { name: 'Interviewing' }).click();
+  await expect(list).toContainText('Aina Test');
+  await expect(list).not.toContainText('Bao Sample');
 });
+
+test('a status set by hand is kept, and a decision is not offered there', async ({ page, signedIn }) => {
+  await page.goto(`/dashboard/candidates/${signedIn.candidateId}`);
+  await expect(page.getByRole('heading', { name: 'Aina Test', level: 1 })).toBeVisible();
+  await page.getByRole('button', { name: 'Interviewing' }).click();
+  const menu = page.getByRole('listbox');
+  await expect(menu.getByRole('option')).toHaveText(['New', 'Contacted', 'Screening', 'Interviewing', 'Withdrawn']);
+  await expect(menu).toContainText('recorded in the review');
+  await menu.getByRole('option', { name: 'Screening' }).click();
+  await expect(page.getByRole('button', { name: 'Screening' })).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'Screening' })).toBeVisible();
+
+  await page.getByRole('link', { name: 'Back to candidates' }).click();
+  await expect(page).toHaveURL(/\/dashboard\/candidates$/);
+});
+
+test('the status follows a decision signed in the review', async ({ page, signedIn }) => {
+  await page.goto(`/dashboard/candidates/${signedIn.candidateId}`);
+  await page.getByRole('tab', { name: /Applications/ }).click();
+  await page.getByRole('link', { name: 'Support Engineer' }).click();
+  await page.getByLabel('Offer', { exact: true }).check();
+  await page.getByLabel(/Your reason/).fill('Read three tickets together, all of them clear.');
+  await page.getByRole('button', { name: /Record decision/ }).click();
+  await expect(page.getByRole('heading', { name: 'Decisions on record' })).toBeVisible();
+
+  await page.goto(`/dashboard/candidates/${signedIn.candidateId}`);
+  await page.getByRole('button', { name: 'Offer', exact: true }).click();
+  await page.getByRole('option', { name: 'New' }).click();
+  await expect(page.getByText('A person must record this decision')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Offer', exact: true })).toBeVisible();
+});
+
+test('adding someone to a job creates one application', async ({ page, signedIn }) => {
+  await createJob(page, 'Second job', ['Reads a log']);
+  await page.goto(`/dashboard/candidates/${signedIn.candidateId}`);
+  const add = async () => {
+    await page.getByRole('button', { name: 'Add to job' }).first().click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Second job' }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Add to job' }).click();
+  };
+  await add();
+  await page.getByRole('tab', { name: /Applications/ }).click();
+  await expect(page.getByRole('link', { name: 'Second job' })).toBeVisible();
+  await add();
+  await expect(page.getByText('already applied to this job')).toBeVisible();
+});
+
+test('an unknown candidate is reported as missing', async ({ page }) => {
+  await page.goto('/dashboard/candidates/does-not-exist');
+  await expect(page.getByText(/not found/i).first()).toBeVisible();
+});
+

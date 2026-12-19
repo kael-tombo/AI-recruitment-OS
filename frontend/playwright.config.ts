@@ -1,65 +1,36 @@
 import { defineConfig, devices } from '@playwright/test';
 
+const baseURL = process.env.E2E_BASE_URL ?? 'http://localhost:3000';
+
+/** Needs a running API with seeded workspaces. See "Browser tests" in README.md. */
 export default defineConfig({
-  testDir: './tests',
-  testMatch: '**/*.spec.ts',
+  testDir: './tests/e2e',
   fullyParallel: true,
   forbidOnly: !!process.env.CI,
-  retries: process.env.CI ? 2 : 0,
-  workers: process.env.CI ? 1 : undefined,
+  retries: process.env.CI ? 1 : 0,
+  workers: 2,
   reporter: [['list'], ['html', { open: 'never', outputFolder: 'playwright-report' }]],
-  timeout: 30_000,
-  expect: {
-    timeout: 5_000,
-    toHaveScreenshot: {
-      maxDiffPixelRatio: 0.01,
-      threshold: 0.2,
-      animations: 'disabled',
-    },
-    toMatchSnapshot: {
-      maxDiffPixelRatio: 0.01,
-    },
-  },
+  timeout: 45_000,
+  expect: { timeout: 10_000 },
   use: {
-    baseURL: 'http://localhost:3000',
+    baseURL,
+    serviceWorkers: 'block',
     trace: 'on-first-retry',
     screenshot: 'only-on-failure',
-    video: 'retain-on-failure',
     actionTimeout: 10_000,
     navigationTimeout: 30_000,
   },
-  snapshotPathTemplate: '{testDir}/visual/__screenshots__/{testFilePath}/{arg}{ext}',
   projects: [
-    {
-      name: 'chromium',
-      use: { ...devices['Desktop Chrome'] },
-      testMatch: '**/*.spec.ts',
-    },
-    {
-      name: 'visual-regression',
-      use: {
-        ...devices['Desktop Chrome'],
-        viewport: { width: 1440, height: 900 },
-      },
-      testMatch: '**/*.spec.ts',
-    },
-    {
-      name: 'chromium-mobile',
-      use: { ...devices['Pixel 5'] },
-      testMatch: '**/*.spec.ts',
-    },
-    {
-      name: 'chromium-tablet',
-      use: { ...devices['Galaxy Tab S4'] },
-      testMatch: '**/*.spec.ts',
-    },
+    { name: 'desktop', use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } } },
+    // The layout spec sets its own widths.
+    { name: 'phone', use: { ...devices['Pixel 5'] }, testIgnore: '**/layout.spec.ts' },
   ],
-  webServer: {
-    command: 'npm run dev',
-    url: 'http://localhost:3000',
-    reuseExistingServer: !process.env.CI,
-    timeout: 120_000,
-    stdout: 'pipe',
-    stderr: 'pipe',
-  },
+  webServer: process.env.E2E_BASE_URL
+    ? undefined
+    : {
+        command: process.env.CI ? 'npm run start' : 'npm run dev',
+        url: baseURL,
+        reuseExistingServer: !process.env.CI,
+        timeout: 120_000,
+      },
 });

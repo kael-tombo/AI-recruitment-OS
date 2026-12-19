@@ -1,54 +1,29 @@
-import { test, expect } from '@playwright/test';
-import { loginAsDemo } from './pages/auth.helper';
+import { expect, test } from '../utils/workspace';
 
-test.describe('Interviews page', () => {
-  test.beforeEach(async ({ page }) => {
-    await loginAsDemo(page);
-  });
+test.beforeEach(async ({ page, signedIn }) => {
+  void signedIn;
+  await page.goto('/dashboard/interviews');
+  await expect(page.getByRole('heading', { name: 'Interviews', level: 1 })).toBeVisible();
+});
 
-  test('interviews list page loads with title and summary', async ({ page }) => {
-    await page.goto('/dashboard/interviews');
-    await expect(page.getByRole('heading', { name: /interviews/i, level: 1 })).toBeVisible({ timeout: 15_000 });
-    await expect(page.getByText(/total · .* upcoming/i)).toBeVisible({ timeout: 15_000 });
-  });
+test('the list can be searched and filtered', async ({ page }) => {
+  const list = page.locator('[data-tour="interviews-table"]');
+  await expect(list).toContainText('Aina Test');
 
-  test('interviews table or empty state renders after data loads', async ({ page }) => {
-    await page.goto('/dashboard/interviews');
-    const table = page.locator('[data-tour="interviews-table"]');
-    const empty = page.getByText(/no interviews (found|yet)/i).first();
-    await expect(table.or(empty)).toBeVisible({ timeout: 20_000 });
-  });
+  await page.getByLabel('Search interviews').fill('zzz-nobody');
+  await expect(page.getByText('No interviews found')).toBeVisible();
+  await page.getByLabel('Search interviews').fill('aina');
+  await expect(list).toContainText('Aina Test');
 
-  test('search and filter controls are present', async ({ page }) => {
-    await page.goto('/dashboard/interviews');
-    const search = page.getByPlaceholder(/search interviews/i);
-    await expect(search).toBeVisible({ timeout: 15_000 });
+  await page.getByRole('combobox', { name: 'Filter by type' }).selectOption('phone');
+  await expect(page.getByText('No interviews found')).toBeVisible();
+  await page.getByRole('combobox', { name: 'Filter by type' }).selectOption('video');
+  await expect(list).toContainText('Aina Test');
+  await page.getByRole('combobox', { name: 'Filter by status' }).selectOption('completed');
+  await expect(page.getByText('No interviews found')).toBeVisible();
+});
 
-    const statusFilter = page.getByLabel(/filter by status/i);
-    await expect(statusFilter).toBeVisible();
-
-    const typeFilter = page.getByLabel(/filter by type/i);
-    await expect(typeFilter).toBeVisible();
-  });
-
-  test('search input filters interviews by name or job title', async ({ page }) => {
-    await page.goto('/dashboard/interviews');
-    const search = page.getByPlaceholder(/search interviews/i);
-    await expect(search).toBeVisible({ timeout: 15_000 });
-    await search.waitFor({ state: 'visible' });
-
-    await search.fill('zzzzzz_nonexistent_zzzzz');
-    await expect(page.getByText(/no interviews (found|yet)/i)).toBeVisible({ timeout: 10_000 });
-
-    await search.fill('');
-    const table = page.locator('[data-tour="interviews-table"]');
-    const empty = page.getByText(/no interviews (found|yet)/i).first();
-    await expect(table.or(empty)).toBeVisible({ timeout: 15_000 });
-  });
-
-  test('schedule interview button is visible', async ({ page }) => {
-    await page.goto('/dashboard/interviews');
-    const scheduleBtn = page.locator('[data-tour="interviews-schedule"]');
-    await expect(scheduleBtn).toBeVisible({ timeout: 15_000 });
-  });
+test('the schedule button opens a form', async ({ page }) => {
+  await page.locator('[data-tour="interviews-schedule"]').click();
+  await expect(page.getByRole('dialog')).toBeVisible();
 });

@@ -1,7 +1,6 @@
-import { expect, test } from '@playwright/test';
-import { addFirstCandidate, createJob, deleteJob, signInAsRecruiter } from '../utils/recruiter';
+import { addFirstCandidate, createJob, deleteJob, expect, test } from '../utils/workspace';
 
-test.beforeEach(({ page }) => signInAsRecruiter(page));
+test.beforeEach(({ signedIn }) => void signedIn);
 
 test('a rejection needs a person, a reason, and keeps the evidence as it stood', async ({ page }) => {
   test.setTimeout(90_000);

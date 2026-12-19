@@ -74,6 +74,25 @@ docker compose down
 
 ---
 
+### Browser tests
+
+They need the API and a **test** database. Each test signs in to a synthetic
+workspace of its own; run the seed script again when they are used up.
+
+```bash
+cd backend
+python -m alembic upgrade head
+python scripts/seed_browser_tests.py ../frontend/tests/.workspaces.json
+AUTH_LOGIN_RATE_LIMIT_PER_MIN=1000 python -m uvicorn main:app --port 8000
+
+cd ../frontend
+npx playwright install chromium
+npx playwright test
+```
+
+For an app that already runs elsewhere, set `E2E_BASE_URL`, and put the same
+address in the API's `CORS_ORIGINS`.
+
 ## Access Points
 
 | Service | URL | Credentials |
