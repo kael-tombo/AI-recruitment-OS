@@ -461,3 +461,44 @@ server was not available, so its manual checklist was used.
   their old layout. Screens outside the registry left the menu; their URLs work.
 - Removed as unused: the old applicant board, onboarding checklist, quick-action
   button, dashboard customizer and widgets, and the old landing example.
+
+## Batch 10 — 2026-12-19 — Candidate status follows decisions; browser tests that run
+
+### What changed
+
+- **Status gap closed.** "Offer", "hired" and "rejected" next to a candidate's
+  name now come only from a recorded decision. The edit, bulk and GraphQL
+  endpoints refuse them with `decision_required`. The status follows the
+  applications after a decision, a new application or an erasure. An old status
+  that no application supports can still be corrected by hand.
+- Bulk delete now also erases a candidate's applications, evidence and decisions.
+- **Candidate page**: the Applications tab listed every job as if the person had
+  applied. It now lists real applications. "Add to job" creates one; before, it
+  reported success without doing so.
+- **Sign-out** never ended the session: the server refused the request and the
+  browser kept its token. Fixed on both sides.
+- Interviews and Offers show names, which the API did not send.
+- AI Copilot: an empty conversation reloaded without end and lost messages.
+- Tabs scroll sideways on a phone instead of widening the page.
+- **Browser tests** rewritten. Each signs in to its own synthetic workspace
+  (`backend/scripts/seed_browser_tests.py`). The 13 old spec and helper files
+  that needed the removed demo button are gone. Pixel comparisons had no stored
+  images; `layout.spec.ts` checks widths, dark mode and page errors instead. CI
+  now starts a database and the API for them.
+
+### Evidence
+
+| Check | Result |
+| --- | --- |
+| `npx playwright test`, production build, real API and Postgres | 53 passed |
+| `pytest` review, applications, default deny, fail-closed, contact | 76 passed |
+| 14 related API test files against commit `1efdbd0` | 8 failed, 125 errors on both, same tests |
+| `npm run build`, `npx tsc --noEmit` | exit 0 |
+
+### Limits
+
+- The CI job was not run. `ci.yml` now also runs for `master`.
+- Merging two candidates does not move the applications of the one removed.
+- "Shortlist" on the candidate page reports success, but the API ignores it.
+- After sign-out an access token stays valid on the server for up to 30 minutes.
+- `components/pipeline/` (three files, the old board) is unused. Not deleted.
