@@ -501,4 +501,4 @@ server was not available, so its manual checklist was used.
 - Merging two candidates does not move the applications of the one removed.
 - "Shortlist" on the candidate page reports success, but the API ignores it.
 - After sign-out an access token stays valid on the server for up to 30 minutes.
-- `components/pipeline/` (three files, the old board) is unused. Not deleted.
+- Removed as unused: `components/pipeline/` (three files, the old board).
