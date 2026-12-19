@@ -249,10 +249,26 @@
           "status": "disabled"
         },
         {
+          "id": "evidence-review",
+          "name": {
+            "en": "Evidence for each criterion",
+            "fr": "Preuves pour chaque critère"
+          },
+          "status": "in_development"
+        },
+        {
           "id": "decision-record",
           "name": {
-            "en": "Decision record and appeal",
-            "fr": "Trace des décisions et recours"
+            "en": "Decision record",
+            "fr": "Trace des décisions"
+          },
+          "status": "in_development"
+        },
+        {
+          "id": "appeal",
+          "name": {
+            "en": "Appeal a decision",
+            "fr": "Recours contre une décision"
           },
           "status": "planned"
         }

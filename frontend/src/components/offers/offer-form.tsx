@@ -3,7 +3,7 @@
 import { useState, useId, useEffect } from 'react';
 import { Button, InputField, SelectField, TextareaField } from '@/components';
 import type { Locale } from '@/stores/locale-store';
-import { translate } from '@/stores/locale-store';
+import { translator } from '@/stores/locale-store';
 import type { OfferTypes } from '@/services/api/types';
 
 export interface OfferFormValues {
@@ -60,7 +60,7 @@ export function OfferForm({
   onCancel,
   locale,
 }: OfferFormProps) {
-  const t = (key: string, fb?: string) => translate(locale, key, fb);
+  const t = translator(locale);
 
   const candidateId = useId();
   const jobId = useId();

@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { Share2, Linkedin, Twitter, Mail, Link2, Check, X } from 'lucide-react';
-import { useLocaleStore, translate } from '@/stores/locale-store';
+import { useLocaleStore, translator } from '@/stores/locale-store';
 import { cn } from '@/lib/utils';
 
 interface ShareMenuProps {
@@ -27,7 +27,7 @@ export function ShareMenu({
   size = 'md',
 }: ShareMenuProps) {
   const locale = useLocaleStore((s) => s.locale);
-  const t = (key: string, fb?: string) => translate(locale, key, fb);
+  const t = translator(locale);
   const [open, setOpen] = useState(false);
   const [copied, setCopied] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);

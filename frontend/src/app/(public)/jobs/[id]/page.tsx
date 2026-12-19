@@ -21,7 +21,7 @@ import {
 import { api, APIError } from '@/services/api/client';
 import {
   useLocaleStore,
-  translate,
+  translator,
   interpolate,
   formatRelativeTime,
 } from '@/stores/locale-store';
@@ -96,7 +96,7 @@ export default function PublicJobDetailPage() {
   const router = useRouter();
   const id = params?.id;
   const locale = useLocaleStore((s) => s.locale);
-  const t = (key: string, fb?: string) => translate(locale, key, fb);
+  const t = translator(locale);
   const { push } = useToast();
 
   const [job, setJob] = useState<JobDetail | null>(null);

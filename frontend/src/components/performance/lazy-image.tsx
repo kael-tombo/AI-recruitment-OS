@@ -2,7 +2,7 @@
 
 import { useState, useRef, useEffect, useCallback } from 'react';
 import { cn } from '@/lib/utils';
-import { useLocaleStore, translate } from '@/stores/locale-store';
+import { useLocaleStore, translator } from '@/stores/locale-store';
 
 interface LazyImageProps {
   src: string;
@@ -38,7 +38,7 @@ export function LazyImage({
   onError,
 }: LazyImageProps) {
   const locale = useLocaleStore((s) => s.locale);
-  const t = (key: string, fb?: string) => translate(locale, key, fb);
+  const t = translator(locale);
 
   const [loaded, setLoaded] = useState(false);
   const [inView, setInView] = useState(false);

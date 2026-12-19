@@ -27,7 +27,7 @@ import {
   Check,
 } from 'lucide-react';
 import { api, APIError } from '@/services/api/client';
-import { useLocaleStore, translate, interpolate } from '@/stores/locale-store';
+import { useLocaleStore, translate, translator, interpolate } from '@/stores/locale-store';
 import { useToast } from '@/components/ui/toast';
 import { FileUpload } from '@/components/ui/file-upload';
 import {
@@ -73,7 +73,7 @@ export default function ApplyPage() {
   const router = useRouter();
   const id = params?.id;
   const locale = useLocaleStore((s) => s.locale);
-  const t = (key: string, fb?: string) => translate(locale, key, fb);
+  const t = translator(locale);
   const { push } = useToast();
 
   const [job, setJob] = useState<JobDetail | null>(null);
@@ -422,7 +422,7 @@ export default function ApplyPage() {
 
 function ProgressBar({ current }: { current: number }) {
   const locale = useLocaleStore((s) => s.locale);
-  const t = (key: string, fb?: string) => translate(locale, key, fb);
+  const t = translator(locale);
   return (
     <ol
       role="list"
@@ -1012,7 +1012,7 @@ function ReviewItem({ label, value }: { label: string; value?: string }) {
 
 function SuccessScreen({ job, refCode }: { job: JobDetail; refCode: string }) {
   const locale = useLocaleStore((s) => s.locale);
-  const t = (key: string, fb?: string) => translate(locale, key, fb);
+  const t = translator(locale);
   return (
     <div className="mx-auto max-w-2xl px-4 sm:px-6 py-16">
       <div className="rounded-2xl border border-emerald-200 bg-emerald-50/50 p-8 text-center dark:border-emerald-500/30 dark:bg-emerald-500/5">

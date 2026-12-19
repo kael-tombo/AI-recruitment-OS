@@ -4,7 +4,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { Calendar as CalendarIcon, Plus, X, Users as UsersIcon } from 'lucide-react';
 import { Button, InputField, TextareaField, SelectField } from '@/components';
 import type { Locale } from '@/stores/locale-store';
-import { translate } from '@/stores/locale-store';
+import { translator } from '@/stores/locale-store';
 
 export const INTERVIEW_TYPES = ['phone', 'video', 'onsite', 'technical', 'panel'] as const;
 export type InterviewType = (typeof INTERVIEW_TYPES)[number];
@@ -250,7 +250,7 @@ export function InterviewForm({
   interviewers = [],
   loadingOptions = false,
 }: InterviewFormProps) {
-  const t = (key: string, fb?: string) => translate(locale, key, fb);
+  const t = translator(locale);
 
   const candidateIdFieldId = useId();
   const jobIdFieldId = useId();

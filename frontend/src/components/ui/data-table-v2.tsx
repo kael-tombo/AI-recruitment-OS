@@ -1,6 +1,6 @@
 'use client';
 
-import {
+import React, {
   useState,
   useMemo,
   useRef,
@@ -601,7 +601,7 @@ export function DataTableV2<T extends Record<string, any>>({
 
   const useVirtualization = searchedData.length >= virtualizeThreshold;
 
-  const renderRow = (item: T, index: number, style?: React.CSSProperties) => {
+  const renderRow = (item: T, index: number) => {
     const id = resolveRowId(item);
     const isSelected = selectedKeys.has(id);
     const isExpanded = dt.expandedRows.has(id);
@@ -609,7 +609,7 @@ export function DataTableV2<T extends Record<string, any>>({
     const hasExpand = enableExpansion && allVisibleColumns.some((c) => c.expandRender);
 
     return (
-      <div key={id} style={style}>
+      <React.Fragment key={id}>
         <tr
           data-row-id={id}
           aria-selected={selectable ? isSelected : undefined}
@@ -733,7 +733,7 @@ export function DataTableV2<T extends Record<string, any>>({
             </td>
           </tr>
         )}
-      </div>
+      </React.Fragment>
     );
   };
 
@@ -741,7 +741,13 @@ export function DataTableV2<T extends Record<string, any>>({
     (props: { ariaAttributes: { 'aria-posinset': number; 'aria-setsize': number; role: 'listitem' }; index: number; style: React.CSSProperties }) => {
       const item = searchedData[props.index];
       if (!item) return null;
-      return renderRow(item, props.index, props.style);
+      return (
+        <div style={props.style}>
+          <table className="w-full">
+            <tbody>{renderRow(item, props.index)}</tbody>
+          </table>
+        </div>
+      );
     },
     [searchedData, allVisibleColumns, colConfigs, selectedKeys, dt.editingCell, dt.focusCell, dt.expandedRows, editingValue]
   );

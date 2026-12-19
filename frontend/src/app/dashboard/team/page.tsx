@@ -29,7 +29,7 @@ import {
   Modal,
   ConfirmDialog,
 } from '@/components';
-import { useLocaleStore, translate, formatRelativeTime } from '@/stores/locale-store';
+import { useLocaleStore, translate, translator, formatRelativeTime } from '@/stores/locale-store';
 
 type Role = 'admin' | 'member' | 'viewer';
 type Status = 'active' | 'invited' | 'deactivated';
@@ -110,7 +110,7 @@ function pickGradient(id: string): string {
 
 export default function TeamPage() {
   const locale = useLocaleStore((s) => s.locale);
-  const t = (key: string, fb?: string) => translate(locale, key, fb);
+  const t = translator(locale);
 
   const [members, setMembers] = useState<TeamMember[]>([]);
   const [loading, setLoading] = useState(true);

@@ -1,44 +1,38 @@
-import { test, expect } from '@playwright/test';
-import { loginAsDemo } from './pages/auth.helper';
+import { expect, test } from '@playwright/test';
+import { addFirstCandidate, createJob, deleteJob, signInAsRecruiter } from '../utils/recruiter';
 
-test.describe('Pipeline page', () => {
-  test.beforeEach(async ({ page }) => {
-    await loginAsDemo(page);
-  });
+test.beforeEach(({ page }) => signInAsRecruiter(page));
 
-  test('pipeline kanban view loads with title and subtitle', async ({ page }) => {
-    await page.goto('/dashboard/pipeline');
-    await expect(page.getByRole('heading', { name: /pipeline/i, level: 1 })).toBeVisible({ timeout: 15_000 });
-    await expect(page.getByText(/candidates across .* stages/i)).toBeVisible({ timeout: 15_000 });
-  });
+test('a rejection needs a person, a reason, and keeps the evidence as it stood', async ({ page }) => {
+  test.setTimeout(90_000);
+  await createJob(page, `Browser test ${Date.now()}`, ['Writes clear tickets', 'Has trained someone']);
+  const jobUrl = page.url();
+  const name = await addFirstCandidate(page);
 
-  test('pipeline shows stage columns or empty state', async ({ page }) => {
-    await page.goto('/dashboard/pipeline');
-    const screening = page.locator('[data-tour="pipeline-stages"]');
-    const empty = page.getByText(/no candidates in pipeline/i).first();
-    await expect(screening.or(empty)).toBeVisible({ timeout: 20_000 });
-  });
+  const stage = page.getByLabel(`Stage for ${name}`);
+  await stage.selectOption('interview');
+  await expect(stage).toHaveValue('interview');
 
-  test('all seven pipeline stages render as drop regions', async ({ page }) => {
-    await page.goto('/dashboard/pipeline');
-    const screening = page.locator('[data-tour="pipeline-stages"]');
-    const empty = page.getByText(/no candidates in pipeline/i).first();
-    await expect(screening.or(empty)).toBeVisible({ timeout: 20_000 });
+  await stage.selectOption('rejected');
+  await page.waitForURL('**/dashboard/reviews/**');
+  await expect(page.getByLabel('Rejected')).toBeChecked();
 
-    const stages = ['active', 'screening', 'ppe', 'interview', 'offer', 'hired', 'rejected'];
-    for (const stage of stages) {
-      const region = page.getByRole('region', { name: new RegExp(`drop candidate to move to ${stage}`, 'i') });
-      if (await region.isVisible().catch(() => false)) {
-        await expect(region).toBeVisible();
-      }
-    }
-  });
+  await page.getByRole('button', { name: /Add evidence.*Writes clear tickets/ }).click();
+  await page.getByLabel(/What was shown/).fill('Three tickets read together, each with steps and a result.');
+  await page.getByRole('button', { name: 'Save evidence' }).click();
+  await expect(page.getByRole('blockquote')).toContainText('Three tickets');
 
-  test('refresh button is visible and clickable', async ({ page }) => {
-    await page.goto('/dashboard/pipeline');
-    const refresh = page.getByRole('button', { name: /refresh/i });
-    await expect(refresh).toBeVisible({ timeout: 15_000 });
-    await refresh.click();
-    await expect(page.getByRole('heading', { name: /pipeline/i, level: 1 })).toBeVisible();
-  });
+  const record = page.getByRole('heading', { name: 'Decisions on record' });
+  await page.getByLabel(/Your reason/).fill('too short');
+  await page.getByRole('button', { name: /Record decision/ }).click();
+  await expect(record).toBeHidden();
+
+  await page.getByLabel(/Your reason/).fill('Clear writing, but nothing showed the training part of this role.');
+  await page.getByRole('button', { name: /Record decision/ }).click();
+  await expect(record).toBeVisible();
+  await page.getByText('Evidence at the time').click();
+  await expect(page.locator('details')).toContainText('No evidence');
+
+  await page.goto(jobUrl);
+  await deleteJob(page);
 });

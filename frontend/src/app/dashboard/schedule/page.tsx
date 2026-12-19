@@ -4,7 +4,7 @@ import { useState, useEffect } from 'react';
 import { Calendar, Plus, Phone, Code2, Users, Building2, AlertCircle, Loader2 } from 'lucide-react';
 import { api } from '@/services/api/client';
 import { EmptyState, Button, Skeleton } from '@/components';
-import { useLocaleStore, translate } from '@/stores/locale-store';
+import { useLocaleStore, translator } from '@/stores/locale-store';
 
 const TYPE_COLOR: Record<string, string> = {
   phone: 'border-blue-500 bg-blue-50 dark:bg-blue-500/10',
@@ -62,7 +62,7 @@ function endOfMonth(d: Date) {
 
 export default function SchedulePage() {
   const locale = useLocaleStore((s) => s.locale);
-  const t = (key: string, fb?: string) => translate(locale, key, fb);
+  const t = translator(locale);
   const [range, setRange] = useState<Range>('today');
   const [events, setEvents] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);

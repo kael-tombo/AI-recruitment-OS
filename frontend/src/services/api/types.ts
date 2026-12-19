@@ -638,12 +638,74 @@ export namespace ResumeTypes {
 // Jobs
 // ---------------------------------------------------------------------------
 
+/** Applications as a person reviews them: evidence per criterion, then a recorded decision. */
+export namespace ApplicationTypes {
+  export type Stage = 'applied' | 'screening' | 'interview' | 'offer' | 'hired' | 'rejected';
+  export type Source = 'resume' | 'work_sample' | 'interview' | 'reference' | 'other';
+
+  export interface Summary {
+    id: UUID;
+    candidate_id: UUID;
+    candidate_name: string;
+    job_id: UUID;
+    job_title: string;
+    stage: Stage;
+    applied_at: ISODateString;
+    last_stage_change: ISODateString;
+    criteria_total: number;
+    criteria_with_evidence: number;
+  }
+
+  export interface List {
+    data: Summary[];
+    total: number;
+    by_stage: Record<Stage, number>;
+  }
+
+  export interface Evidence {
+    id: UUID;
+    criterion: string;
+    source: Source;
+    supports: boolean;
+    excerpt: string;
+    author_id: UUID;
+    author_name: string;
+    created_at: ISODateString;
+  }
+
+  export interface Decision {
+    id: UUID;
+    from_stage: Stage;
+    to_stage: Stage;
+    reason: string;
+    decided_by_name: string;
+    evidence_snapshot: { criterion: string; evidence: { source: Source; supports: boolean; excerpt: string; author: string }[] }[];
+    created_at: ISODateString;
+  }
+
+  export interface Detail extends Summary {
+    candidate_email: string;
+    candidate_location: string | null;
+    can_decide: boolean;
+    criteria: string[];
+    evidence: Evidence[];
+    decisions: Decision[];
+  }
+
+  export type EvidenceCreate = Pick<Evidence, 'criterion' | 'source' | 'supports' | 'excerpt'>;
+  export type DecisionCreate = Pick<Decision, 'from_stage' | 'to_stage' | 'reason'>;
+}
+
 export namespace JobTypes {
   export interface JobSummary {
     id: UUID;
     title: string;
+    department?: string | null;
+    job_type: string;
+    remote_policy: string | null;
+    criteria_count: number;
     company: string;
-    location: string;
+    location: string | null;
     employment_type: string;
     status: string;
     applicants_count: number;
@@ -665,15 +727,21 @@ export namespace JobTypes {
     remote: boolean;
     tenant_id: UUID;
     posted_by: UUID;
+    /** What an applicant must show. Evidence is collected against each one. */
+    required_skills: string[];
   }
 
   export type JobListResponse = PaginatedResponse<JobSummary>;
 
   export interface JobCreateRequest {
     title: string;
-    company: string;
-    location: string;
+    company?: string;
+    department?: string | null;
+    job_type?: string;
+    remote_policy?: string;
+    location?: string | null;
     description: string;
+    required_skills?: string[];
     requirements?: string[];
     skills?: string[];
     employment_type?: string;
@@ -689,7 +757,10 @@ export namespace JobTypes {
 
   export interface JobUpdateRequest {
     title?: string;
-    location?: string;
+    department?: string | null;
+    remote_policy?: string;
+    required_skills?: string[];
+    location?: string | null;
     description?: string;
     requirements?: string[];
     skills?: string[];

@@ -24,7 +24,7 @@ import {
   useToast,
   ConfirmDialog,
 } from '@/components';
-import { useLocaleStore, translate, formatDate } from '@/stores/locale-store';
+import { useLocaleStore, translator, formatDate } from '@/stores/locale-store';
 import { WorkflowStepCard } from '@/components/onboarding/workflow-step-card';
 import type { WorkflowStep } from '@/components/onboarding/workflow-step-card';
 import type { WorkflowTypes } from '@/services/api/types';
@@ -34,7 +34,7 @@ export default function OnboardingWorkflowDetailPage() {
   const router = useRouter();
   const workflowId = params.id as string;
   const locale = useLocaleStore((s) => s.locale);
-  const t = (key: string, fb?: string) => translate(locale, key, fb);
+  const t = translator(locale);
   const { push: showToast } = useToast();
 
   const [workflow, setWorkflow] = useState<WorkflowTypes.Workflow | null>(null);

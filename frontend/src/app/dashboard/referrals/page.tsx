@@ -16,13 +16,13 @@ import {
   InputField,
   SelectField,
 } from '@/components';
-import { useLocaleStore, translate } from '@/stores/locale-store';
+import { useLocaleStore, translator } from '@/stores/locale-store';
 import { ReferralCard } from '@/components/referrals/referral-card';
 import type { ReferralTypes } from '@/services/api/types';
 
 export default function ReferralsPage() {
   const locale = useLocaleStore((s) => s.locale);
-  const t = (key: string, fb?: string) => translate(locale, key, fb);
+  const t = translator(locale);
 
   const [referrals, setReferrals] = useState<ReferralTypes.Referral[]>([]);
   const [stats, setStats] = useState<ReferralTypes.ReferralStats | null>(null);

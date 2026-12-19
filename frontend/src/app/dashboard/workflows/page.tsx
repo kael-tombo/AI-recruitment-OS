@@ -41,7 +41,7 @@ import {
   HelpButton,
   workflowsTour,
 } from '@/components';
-import { useLocaleStore, translate, interpolate } from '@/stores/locale-store';
+import { useLocaleStore, translator, interpolate } from '@/stores/locale-store';
 
 interface WorkflowStep {
   id: string;
@@ -154,7 +154,7 @@ const STEP_COLORS = [
 
 export default function WorkflowsPage() {
   const locale = useLocaleStore((s) => s.locale);
-  const t = (key: string, fb?: string) => translate(locale, key, fb);
+  const t = translator(locale);
   const { success, info } = useNotification();
   const { push } = useToast();
   const [workflows, setWorkflows] = useState<Workflow[]>([]);
@@ -482,7 +482,7 @@ function WorkflowCard({
   onMenuToggle: () => void;
 }) {
   const locale = useLocaleStore((s) => s.locale);
-  const t = (key: string, fb?: string) => translate(locale, key, fb);
+  const t = translator(locale);
 
   return (
     <Card>

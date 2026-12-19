@@ -83,7 +83,9 @@ products:
       - { id: pipeline, name: { en: "Pipeline", fr: "Processus" }, status: in_development, route: /dashboard/pipeline, roles: [staff] }
       - { id: offers, name: { en: "Offers", fr: "Offres d'embauche" }, status: in_development, route: /dashboard/offers, roles: [staff] }
       - { id: analytics, name: { en: "Hiring reports", fr: "Rapports de recrutement" }, status: disabled }
-      - { id: decision-record, name: { en: "Decision record and appeal", fr: "Trace des décisions et recours" }, status: planned }
+      - { id: evidence-review, name: { en: "Evidence for each criterion", fr: "Preuves pour chaque critère" }, status: in_development }
+      - { id: decision-record, name: { en: "Decision record", fr: "Trace des décisions" }, status: in_development }
+      - { id: appeal, name: { en: "Appeal a decision", fr: "Recours contre une décision" }, status: planned }
 
   - id: assess
     name: AIROS Assess

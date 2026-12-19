@@ -15,7 +15,7 @@ import {
   Smartphone,
   Loader2,
 } from 'lucide-react';
-import { useLocaleStore, translate } from '@/stores/locale-store';
+import { useLocaleStore, translator } from '@/stores/locale-store';
 import { cn } from '@/lib/utils';
 
 export type ResponsiveBreakpoint = 'desktop' | 'tablet' | 'mobile';
@@ -62,7 +62,7 @@ export function DesignerToolbar({
   onOpenSettings,
 }: DesignerToolbarProps) {
   const locale = useLocaleStore((s) => s.locale);
-  const t = (key: string, fb?: string) => translate(locale, key, fb);
+  const t = translator(locale);
 
   return (
     <div className="flex items-center gap-1.5 flex-wrap">

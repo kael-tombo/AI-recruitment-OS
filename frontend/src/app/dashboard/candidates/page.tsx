@@ -27,7 +27,7 @@ import {
   type SmartFilterCriteria,
   type SmartFilterId,
 } from '@/hooks/use-saved-searches';
-import { useLocaleStore, translate, interpolate } from '@/stores/locale-store';
+import { useLocaleStore, translate, translator, interpolate } from '@/stores/locale-store';
 import { candidatesTour } from '@/components/onboarding/tours';
 
 const STATUS_VARIANT: Record<string, 'info' | 'warning' | 'success' | 'purple' | 'default' | 'danger'> = {
@@ -62,7 +62,7 @@ interface Candidate {
 
 export default function CandidatesPage() {
   const locale = useLocaleStore((s) => s.locale);
-  const t = (key: string, fb?: string) => translate(locale, key, fb);
+  const t = translator(locale);
   const [candidates, setCandidates] = useState<Candidate[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -682,7 +682,7 @@ export default function CandidatesPage() {
 }
 
 function CandidateDetail({ candidate, locale }: { candidate: Candidate; locale: any }) {
-  const t = (key: string, fb?: string) => translate(locale, key, fb);
+  const t = translator(locale);
   return (
     <div className="space-y-5">
       <div className="flex items-center gap-4">

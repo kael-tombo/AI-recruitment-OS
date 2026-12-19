@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from 'next';
 import './globals.css';
+import { fontVariables } from '@/lib/fonts';
 import { ServiceWorkerRegister, InstallPrompt } from '@/components/pwa';
 
 export const metadata: Metadata = {
@@ -118,7 +119,7 @@ const STRUCTURED_DATA = JSON.stringify({
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" suppressHydrationWarning>
+    <html lang="en" className={fontVariables} suppressHydrationWarning>
       <head>
         <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
         <link rel="manifest" href="/manifest.json" />

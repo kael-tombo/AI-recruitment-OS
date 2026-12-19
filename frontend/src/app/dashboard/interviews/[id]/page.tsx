@@ -36,7 +36,7 @@ import {
   Breadcrumb,
   useToast,
 } from '@/components';
-import { useLocaleStore, translate, formatDate, type Locale } from '@/stores/locale-store';
+import { useLocaleStore, translator, formatDate, type Locale } from '@/stores/locale-store';
 
 function formatTime(iso: string, locale: Locale): string {
   if (!iso) return '';
@@ -122,7 +122,7 @@ interface JobInfo {
 
 export default function InterviewDetailPage({ params }: { params: { id: string } }) {
   const locale = useLocaleStore((s) => s.locale);
-  const t = (key: string, fb?: string) => translate(locale, key, fb);
+  const t = translator(locale);
   const [interview, setInterview] = useState<InterviewDetail | null>(null);
   const [candidate, setCandidate] = useState<CandidateInfo | null>(null);
   const [job, setJob] = useState<JobInfo | null>(null);

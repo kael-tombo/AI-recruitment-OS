@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { Calendar, DollarSign, Briefcase, Eye, Edit, Send } from 'lucide-react';
 import { Badge, Button } from '@/components';
-import { translate, formatDate } from '@/stores/locale-store';
+import { translator, formatDate } from '@/stores/locale-store';
 import type { Locale } from '@/stores/locale-store';
 import type { OfferTypes } from '@/services/api/types';
 
@@ -32,7 +32,7 @@ function formatSalary(min: number | null, max: number | null, currency: string):
 }
 
 export function OfferCard({ offer, locale, onView, onEdit, onSend }: OfferCardProps) {
-  const t = (key: string, fb?: string) => translate(locale, key, fb);
+  const t = translator(locale);
   const statusLabel = t(`offers.statuses.${offer.status}`, offer.status);
 
   return (

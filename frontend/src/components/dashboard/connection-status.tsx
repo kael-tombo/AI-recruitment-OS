@@ -1,10 +1,8 @@
 'use client';
 
-import { useEffect, useState } from 'react';
 import { Wifi, WifiOff, RefreshCw, AlertCircle } from 'lucide-react';
 import { useWebSocket } from '@/hooks/use-websocket';
-import { useNotification } from '@/components/ui/notification';
-import { useLocaleStore, translate } from '@/stores/locale-store';
+import { useLocaleStore, translator } from '@/stores/locale-store';
 
 const STATE_STYLES: Record<string, { dot: string; bg: string; text: string; icon: typeof Wifi }> = {
   open: { dot: 'bg-emerald-500', bg: 'bg-emerald-50 dark:bg-emerald-500/10', text: 'text-emerald-700 dark:text-emerald-300', icon: Wifi },
@@ -26,35 +24,8 @@ const STATE_LABELS: Record<string, { en: string; fr: string; es: string }> = {
 
 export function ConnectionStatus() {
   const locale = useLocaleStore((s) => s.locale);
-  const t = (k: string, fb: string) => translate(locale, k, fb);
+  const t = translator(locale);
   const { state, stateInfo, reconnect } = useWebSocket();
-  const { warning, info } = useNotification();
-  const [lastNotified, setLastNotified] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (state === 'closed' || state === 'error') {
-      if (lastNotified !== state) {
-        warning(
-          t('ws.lost.title', 'Real-time connection lost'),
-          t('ws.lost.desc', 'Attempting to reconnect…'),
-        );
-        setLastNotified(state);
-      }
-    } else if (state === 'reconnecting') {
-      if (lastNotified !== 'reconnecting') {
-        info(
-          t('ws.reconnecting.title', 'Reconnecting'),
-          t('ws.reconnecting.desc', 'Restoring real-time updates…'),
-        );
-        setLastNotified('reconnecting');
-      }
-    } else if (state === 'open') {
-      if (lastNotified !== null) {
-        setLastNotified(null);
-      }
-    }
-  }, [state, lastNotified, t, warning, info]);
-
   const style = STATE_STYLES[state] || STATE_STYLES.idle;
   const labels = STATE_LABELS[state] || STATE_LABELS.idle;
   const label = labels[locale as keyof typeof labels] || labels.en;

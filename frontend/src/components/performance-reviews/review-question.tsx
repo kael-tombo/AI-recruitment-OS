@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { Star } from 'lucide-react';
 import { TextareaField } from '@/components';
-import { useLocaleStore, translate } from '@/stores/locale-store';
+import { useLocaleStore, translator } from '@/stores/locale-store';
 import type { ReviewTypes } from '@/services/api/types';
 
 interface ReviewQuestionProps {
@@ -15,7 +15,7 @@ interface ReviewQuestionProps {
 
 export function ReviewQuestion({ question, answer, onChange, disabled }: ReviewQuestionProps) {
   const locale = useLocaleStore((s) => s.locale);
-  const t = (key: string, fb?: string) => translate(locale, key, fb);
+  const t = translator(locale);
   const [score, setScore] = useState(answer?.score ?? 3);
   const [comment, setComment] = useState(answer?.comment ?? '');
 

@@ -21,7 +21,7 @@ import {
 import { api, APIError } from '@/services/api/client';
 import { Card, CardContent, Skeleton, Badge, useToast, Button } from '@/components';
 import { cn } from '@/lib/utils';
-import { useLocaleStore, translate, interpolate } from '@/stores/locale-store';
+import { useLocaleStore, translator, interpolate } from '@/stores/locale-store';
 
 export type RankingRecommendation =
   | 'STRONG_MATCH'
@@ -132,7 +132,7 @@ const SortableTh = React.memo(function SortableTh({ label, sortKey, current, onS
       : 'descending'
     : 'none';
   const { locale } = useLocaleStore();
-  const t = (key: string, fb?: string) => translate(locale, key, fb);
+  const t = translator(locale);
   return (
     <th
       scope="col"
@@ -187,7 +187,7 @@ export function RankingTable({
   onCompare,
 }: RankingTableProps) {
   const locale = useLocaleStore((s) => s.locale);
-  const t = (key: string, fb?: string) => translate(locale, key, fb);
+  const t = translator(locale);
   const router = useRouter();
   const { push } = useToast();
 

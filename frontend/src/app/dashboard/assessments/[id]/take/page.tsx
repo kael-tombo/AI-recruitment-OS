@@ -36,7 +36,7 @@ import {
   validateAnswer,
   type AssessmentQuestionValue,
 } from '@/components/assessments/question-renderer';
-import { useLocaleStore, translate, interpolate } from '@/stores/locale-store';
+import { useLocaleStore, translator, interpolate } from '@/stores/locale-store';
 import type { AssessmentTypes } from '@/services/api/types';
 
 const AUTOSAVE_DELAY_MS = 1500;
@@ -61,7 +61,7 @@ function valueToAnswer(
 export default function TakeAssessmentPage({ params }: { params: { id: string } }) {
   const router = useRouter();
   const locale = useLocaleStore((s) => s.locale);
-  const t = (key: string, fb?: string) => translate(locale, key, fb);
+  const t = translator(locale);
   const [assessment, setAssessment] = useState<AssessmentTypes.AssessmentDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [notFound, setNotFound] = useState(false);

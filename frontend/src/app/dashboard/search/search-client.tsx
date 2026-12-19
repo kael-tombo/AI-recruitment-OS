@@ -29,7 +29,7 @@ import {
   useDebouncedValue,
   useLocalStorage,
 } from '@/components';
-import { useLocaleStore, translate } from '@/stores/locale-store';
+import { useLocaleStore, translate, translator } from '@/stores/locale-store';
 
 type Category = 'all' | 'candidates' | 'jobs' | 'interviews' | 'workflows';
 
@@ -117,7 +117,7 @@ export default function SearchPage() {
   const router = useRouter();
   const params = useSearchParams();
   const locale = useLocaleStore((s) => s.locale);
-  const t = (key: string, fb?: string) => translate(locale, key, fb);
+  const t = translator(locale);
 
   const initialQ = (params?.get('q') || '').trim();
   const [query, setQuery] = useState(initialQ);

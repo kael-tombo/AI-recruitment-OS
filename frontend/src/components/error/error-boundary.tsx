@@ -2,7 +2,7 @@
 
 import { Component, type ReactNode } from 'react';
 import { AlertTriangle, RefreshCw, Home, Send, ChevronDown } from 'lucide-react';
-import { useLocaleStore, translate } from '@/stores/locale-store';
+import { useLocaleStore, translator, type Locale } from '@/stores/locale-store';
 import { reportErrorFromException, addBreadcrumb, type ErrorReport } from '@/utils/error-reporter';
 import { cn } from '@/lib/utils';
 
@@ -95,7 +95,7 @@ class ErrorBoundaryInner extends Component<
 
   render() {
     const { locale } = this.props;
-    const t = (key: string, fallback: string) => translate(locale as any, key, fallback);
+    const t = translator(locale as Locale);
 
     if (this.state.hasError) {
       if (this.props.fallback) return this.props.fallback;

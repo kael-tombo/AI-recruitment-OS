@@ -35,7 +35,7 @@ import {
 import type { Tab } from '@/components/ui/tabs';
 import { InterviewForm, type InterviewFormValues, type InterviewOption } from '@/components/forms';
 import { InterviewCalendar, type InterviewCalendarItem } from '@/components/dashboard/interview-calendar';
-import { useLocaleStore, translate, interpolate, formatDate } from '@/stores/locale-store';
+import { useLocaleStore, translate, translator, interpolate, formatDate } from '@/stores/locale-store';
 
 const STATUS_VARIANT: Record<string, 'success' | 'warning' | 'info' | 'danger' | 'purple' | 'default'> = {
   scheduled: 'info',
@@ -100,7 +100,7 @@ const startOfMonday = (date: Date) => {
 
 export default function InterviewsPage() {
   const locale = useLocaleStore((s) => s.locale);
-  const t = (key: string, fb?: string) => translate(locale, key, fb);
+  const t = translator(locale);
   const [interviews, setInterviews] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -146,7 +146,7 @@ export default function InterviewsPage() {
   useEffect(() => {
     let mounted = true;
     setLoadingOptions(true);
-    Promise.allSettled([api.candidates.list({ page_size: '200' } as any), api.jobs.list({ page_size: '200' } as any), api.users.list({ page_size: '200' } as any)])
+    Promise.allSettled([api.candidates.list({ page_size: '100' } as any), api.jobs.list({ page_size: '100' } as any), api.users.list({ page_size: '100' } as any)])
       .then((results) => {
         if (!mounted) return;
         const cands: InterviewOption[] = [];

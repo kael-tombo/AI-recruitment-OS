@@ -29,7 +29,7 @@ import {
   Timeline,
 } from '@/components';
 import type { TimelineItem } from '@/components';
-import { useLocaleStore, translate, formatDate } from '@/stores/locale-store';
+import { useLocaleStore, translator, formatDate } from '@/stores/locale-store';
 import type { OfferTypes } from '@/services/api/types';
 
 const STATUS_VARIANT: Record<string, 'info' | 'warning' | 'success' | 'default' | 'danger' | 'purple'> = {
@@ -52,7 +52,7 @@ function SignaturePad({
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [drawing, setDrawing] = useState(false);
   const [hasContent, setHasContent] = useState(false);
-  const t = (key: string, fb?: string) => translate(locale, key, fb);
+  const t = translator(locale);
 
   const getCtx = useCallback(() => {
     return canvasRef.current?.getContext('2d') ?? null;
@@ -160,7 +160,7 @@ export default function OfferDetailPage() {
   const router = useRouter();
   const offerId = params.id as string;
   const locale = useLocaleStore((s) => s.locale);
-  const t = (key: string, fb?: string) => translate(locale, key, fb);
+  const t = translator(locale);
   const { push: showToast } = useToast();
 
   const [offer, setOffer] = useState<OfferTypes.Offer | null>(null);

@@ -14,7 +14,7 @@ import {
   Globe,
   AlignLeft,
 } from 'lucide-react';
-import { useLocaleStore, translate } from '@/stores/locale-store';
+import { useLocaleStore, translate, translator } from '@/stores/locale-store';
 import { cn } from '@/lib/utils';
 
 export type DesignerWidgetType =
@@ -269,7 +269,7 @@ export function WidgetConfigPanel({
   onClose,
 }: WidgetConfigPanelProps) {
   const locale = useLocaleStore((s) => s.locale);
-  const t = (key: string, fb?: string) => translate(locale, key, fb);
+  const t = translator(locale);
 
   const update = useCallback(
     <K extends keyof WidgetConfig>(key: K, value: WidgetConfig[K]) => {

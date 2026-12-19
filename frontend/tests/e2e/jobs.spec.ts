@@ -1,51 +1,31 @@
-import { test, expect } from '@playwright/test';
-import { loginAsDemo } from './pages/auth.helper';
+import { expect, test } from '@playwright/test';
+import { createJob, deleteJob, signInAsRecruiter } from '../utils/recruiter';
 
-test.describe('Jobs page', () => {
-  test.beforeEach(async ({ page }) => {
-    await loginAsDemo(page);
-  });
+test.beforeEach(({ page }) => signInAsRecruiter(page));
 
-  test('jobs list page loads with title and stats', async ({ page }) => {
-    await page.goto('/dashboard/jobs');
-    await expect(page.getByRole('heading', { name: /jobs/i, level: 1 })).toBeVisible({ timeout: 15_000 });
-    await expect(page.getByText(/open · .* total applicants/i)).toBeVisible({ timeout: 15_000 });
-    await expect(page.locator('[data-tour="jobs-stats"]')).toBeVisible();
-  });
+test('a job keeps its criteria and its status', async ({ page }) => {
+  const title = `Browser test ${Date.now()}`;
+  await createJob(page, title, ['Writes clear tickets', 'Has trained someone']);
+  await expect(page.getByRole('listitem').filter({ hasText: 'Has trained someone' })).toBeVisible();
 
-  test('jobs table or empty state renders after data loads', async ({ page }) => {
-    await page.goto('/dashboard/jobs');
-    const table = page.locator('[data-tour="jobs-row"]');
-    const empty = page.getByText(/no jobs (found|yet)/i).first();
-    await expect(table.or(empty)).toBeVisible({ timeout: 20_000 });
-  });
+  const status = page.locator('label', { hasText: 'Status' }).locator('select');
+  await expect(status).toHaveValue('draft');
+  const saved = page.waitForResponse((r) => r.request().method() === 'PUT' && r.ok());
+  await status.selectOption('open');
+  await saved;
+  await page.reload();
+  await expect(status).toHaveValue('open');
 
-  test('search input filters jobs by title', async ({ page }) => {
-    await page.goto('/dashboard/jobs');
-    const search = page.getByPlaceholder(/search jobs by title/i);
-    await expect(search).toBeVisible({ timeout: 15_000 });
-    await search.waitFor({ state: 'visible' });
+  await page.goto('/dashboard/jobs');
+  await page.getByLabel('Find a job').fill(title);
+  await expect(page.getByRole('link', { name: title })).toBeVisible();
+  await expect(page.getByRole('listitem').filter({ hasText: title })).toContainText('2 criteria');
+  await page.getByRole('link', { name: title }).click();
+  await deleteJob(page);
+});
 
-    await search.fill('zzzzzz_nonexistent_zzzzz');
-    await expect(page.getByText(/no jobs (found|yet)/i)).toBeVisible({ timeout: 10_000 });
-
-    await search.fill('');
-    const table = page.locator('[data-tour="jobs-row"]');
-    const empty = page.getByText(/no jobs (found|yet)/i).first();
-    await expect(table.or(empty)).toBeVisible({ timeout: 15_000 });
-  });
-
-  test('status filter dropdown is present and selectable', async ({ page }) => {
-    await page.goto('/dashboard/jobs');
-    const filter = page.getByLabel(/filter by status/i);
-    await expect(filter).toBeVisible({ timeout: 15_000 });
-    await filter.selectOption('open');
-    await expect(filter).toHaveValue('open');
-  });
-
-  test('create job button is visible', async ({ page }) => {
-    await page.goto('/dashboard/jobs');
-    const createBtn = page.locator('[data-tour="jobs-create"]');
-    await expect(createBtn).toBeVisible({ timeout: 15_000 });
-  });
+test('a search without a match says so', async ({ page }) => {
+  await page.goto('/dashboard/jobs');
+  await page.getByLabel('Find a job').fill('zzz-no-such-job');
+  await expect(page.getByText('No job matches.')).toBeVisible();
 });

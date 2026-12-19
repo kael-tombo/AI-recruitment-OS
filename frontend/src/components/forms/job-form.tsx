@@ -4,7 +4,7 @@ import { useState, useId, useRef, useEffect, useCallback, KeyboardEvent } from '
 import { X, Plus } from 'lucide-react';
 import { Button, InputField, TextareaField, SelectField, TagInput, type TagInputTag } from '@/components';
 import type { Locale } from '@/stores/locale-store';
-import { translate } from '@/stores/locale-store';
+import { translator } from '@/stores/locale-store';
 
 const DEPARTMENT_OPTIONS = [
   'Engineering',
@@ -235,7 +235,7 @@ function SkillInput({ id, value, onChange, placeholder, disabled, ariaLabel }: S
 }
 
 export function JobForm({ initial, submitting, onSubmit, onCancel, locale }: JobFormProps) {
-  const t = (key: string, fb?: string) => translate(locale, key, fb);
+  const t = translator(locale);
 
   const titleId = useId();
   const departmentId = useId();

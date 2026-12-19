@@ -27,6 +27,18 @@ export function translate(
   return fallback ?? key;
 }
 
+const translators = new Map<Locale, (key: string, fallback?: string) => string>();
+
+/** The same function for the same locale, so it is safe in a dependency array. */
+export function translator(locale: Locale): (key: string, fallback?: string) => string {
+  let t = translators.get(locale);
+  if (!t) {
+    t = (key, fallback) => translate(locale, key, fallback);
+    translators.set(locale, t);
+  }
+  return t;
+}
+
 export function interpolate(template: string, vars?: Record<string, string | number>): string {
   if (!vars) return template;
   return template.replace(/\{(\w+)\}/g, (_, k) => String(vars[k] ?? `{${k}}`));

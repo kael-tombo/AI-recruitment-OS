@@ -3,7 +3,7 @@
 import { useState, useMemo } from 'react';
 import { DataTableV2, Badge, Breadcrumb } from '@/components';
 import type { ColumnV2 } from '@/components/ui/data-table-v2';
-import { useLocaleStore, translate } from '@/stores/locale-store';
+import { useLocaleStore, translator } from '@/stores/locale-store';
 
 interface DemoRow {
   id: string;
@@ -43,7 +43,7 @@ const STATUS_VARIANT: Record<string, 'success' | 'warning' | 'default'> = {
 
 export default function DataTableV2DemoPage() {
   const locale = useLocaleStore((s) => s.locale);
-  const t = (key: string, fb?: string) => translate(locale, key, fb);
+  const t = translator(locale);
   const [selected, setSelected] = useState<string[]>([]);
   const [density, setDensity] = useState<'compact' | 'normal' | 'comfortable'>('normal');
 

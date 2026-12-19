@@ -38,7 +38,7 @@ import {
   Breadcrumb,
   useToast,
 } from '@/components';
-import { useLocaleStore, translate, formatDate, formatRelativeTime } from '@/stores/locale-store';
+import { useLocaleStore, translator, formatDate, formatRelativeTime } from '@/stores/locale-store';
 
 const FILE_EXT: Record<string, string> = {
   python: 'py',
@@ -80,7 +80,7 @@ function formatDuration(ms: number | null | undefined, locale: string): string {
 
 export default function PPESessionDetailPage({ params }: { params: { id: string } }) {
   const locale = useLocaleStore((s) => s.locale);
-  const t = (key: string, fb?: string) => translate(locale, key, fb);
+  const t = translator(locale);
   const [session, setSession] = useState<any | null>(null);
   const [problem, setProblem] = useState<any | null>(null);
   const [loading, setLoading] = useState(true);

@@ -38,7 +38,7 @@ export function LanguageToggle({ className }: { className?: string }) {
         )}
       >
         <Globe className="h-3.5 w-3.5" aria-hidden="true" />
-        <span className="text-[11px] font-bold tracking-wider">{current.flag}</span>
+        <span className="text-sm font-semibold">{locale.toUpperCase()}</span>
         <ChevronDown className={cn('h-3.5 w-3.5 transition', open && 'rotate-180')} aria-hidden="true" />
       </button>
 

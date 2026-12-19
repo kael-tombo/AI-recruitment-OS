@@ -3,7 +3,7 @@
 import { useEffect, useId, useState } from 'react';
 import { Bell, BellRing, X, CheckCircle2 } from 'lucide-react';
 import { useJobAlerts } from '@/lib/public-job-store';
-import { useLocaleStore, translate } from '@/stores/locale-store';
+import { useLocaleStore, translator } from '@/stores/locale-store';
 import { api, APIError } from '@/services/api/client';
 import { cn } from '@/lib/utils';
 
@@ -31,7 +31,7 @@ export function JobAlertsDialog({
   jobTitle,
 }: JobAlertsDialogProps) {
   const locale = useLocaleStore((s) => s.locale);
-  const t = (key: string, fb?: string) => translate(locale, key, fb);
+  const t = translator(locale);
   const { add } = useJobAlerts();
   const emailId = useId();
   const keywordsId = useId();

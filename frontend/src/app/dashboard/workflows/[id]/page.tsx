@@ -39,7 +39,7 @@ import {
   ConfirmDialog,
   useToast,
 } from '@/components';
-import { useLocaleStore, translate, formatDate, formatRelativeTime, formatNumber } from '@/stores/locale-store';
+import { useLocaleStore, translator, formatDate, formatRelativeTime, formatNumber } from '@/stores/locale-store';
 
 type StepType = 'trigger' | 'condition' | 'action' | 'notification';
 
@@ -126,7 +126,7 @@ function formatDuration(ms: number | null | undefined, locale: string): string {
 
 export default function WorkflowDetailPage({ params }: { params: { id: string } }) {
   const locale = useLocaleStore((s) => s.locale);
-  const t = (key: string, fb?: string) => translate(locale, key, fb);
+  const t = translator(locale);
   const [workflow, setWorkflow] = useState<Workflow | null>(null);
   const [executions, setExecutions] = useState<Execution[]>([]);
   const [loading, setLoading] = useState(true);

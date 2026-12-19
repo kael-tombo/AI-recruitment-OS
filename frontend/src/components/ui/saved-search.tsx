@@ -15,7 +15,7 @@ import {
   type SmartFilterDefinition,
   type SmartFilterId,
 } from '@/hooks/use-saved-searches';
-import { translate, type Locale } from '@/stores/locale-store';
+import { translator, type Locale } from '@/stores/locale-store';
 
 const SCOPE_LABELS: Record<SavedSearchScope, string> = {
   candidates: 'candidates',
@@ -67,7 +67,7 @@ export function SavedSearchMenu({
     };
   }, [open]);
 
-  const t = (key: string, fallback: string) => translate(locale, key, fallback);
+  const t = translator(locale);
 
   const title = buttonLabel ?? t('savedSearch.button', 'Saved searches');
   const label = emptyLabel ?? t('savedSearch.empty', 'No saved searches yet');
@@ -158,7 +158,7 @@ function SavedSearchItem({
   onApply: () => void;
   onDelete: () => void;
 }) {
-  const t = (key: string, fallback: string) => translate(locale, key, fallback);
+  const t = translator(locale);
   const filterCount = Object.keys(search.filters || {}).length + (search.query ? 1 : 0);
   const smart = getSmartFilter(search.smartFilter);
   return (
@@ -229,7 +229,7 @@ export function SaveSearchDialog({
   const [name, setName] = useState(defaultName);
   const [error, setError] = useState<string | null>(null);
   const inputId = useId();
-  const t = (key: string, fallback: string) => translate(locale, key, fallback);
+  const t = translator(locale);
 
   useEffect(() => {
     if (isOpen) {
@@ -325,7 +325,7 @@ export function SmartFilters({
   onSelect,
   className,
 }: SmartFiltersProps) {
-  const t = (key: string, fallback: string) => translate(locale, key, fallback);
+  const t = translator(locale);
   const filters = useMemo<SmartFilterDefinition[]>(
     () => SMART_FILTERS.filter((f) => f.scope === scope),
     [scope]
@@ -396,7 +396,7 @@ export function SavedSearchToolbar({
   disabled,
   align,
 }: SavedSearchToolbarProps) {
-  const t = (key: string, fallback: string) => translate(locale, key, fallback);
+  const t = translator(locale);
   return (
     <div className="flex flex-wrap items-center gap-2">
       <Button

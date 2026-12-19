@@ -18,6 +18,7 @@ import type {
   MailingTypes,
   TenantTypes,
   UserTypes,
+  ApplicationTypes,
   CandidateTypes,
   ResumeTypes,
   JobTypes,
@@ -153,7 +154,8 @@ class APIClient {
       } catch {
         /* noop */
       }
-      const message = typeof detail === 'string' && detail ? detail : `API error: ${response.status}`;
+      const fallback = response.status === 429 ? 'Too many requests. Wait a minute, then try again.' : `API error: ${response.status}`;
+      const message = typeof detail === 'string' && detail ? detail : fallback;
       throw new APIError(message, response.status, code, capability);
     }
 
@@ -492,6 +494,32 @@ class APIClient {
       }),
     getMatchedCandidates: (jobId: string) =>
       this.request<JobTypes.MatchedCandidatesResponse>(`/jobs/${jobId}/candidates`),
+  };
+
+  // ========================================================================
+  // APPLICATIONS AND REVIEWS
+  // ========================================================================
+
+  applications = {
+    list: (params?: Record<string, string>) => this.request<ApplicationTypes.List>('/reviews', { params }),
+    get: (id: string) => this.request<ApplicationTypes.Detail>(`/reviews/${id}`),
+    add: (candidateId: string, jobId: string) =>
+      this.request<{ id: string }>(`/candidates/${candidateId}/apply`, {
+        method: 'POST',
+        body: JSON.stringify({ job_id: jobId }),
+      }),
+    /** Moves between open stages only. An offer, a hire or a rejection goes through `decide`. */
+    move: (candidateId: string, id: string, stage: ApplicationTypes.Stage) =>
+      this.request<unknown>(`/candidates/${candidateId}/applications/${id}/stage`, {
+        method: 'PUT',
+        body: JSON.stringify({ stage }),
+      }),
+    addEvidence: (id: string, data: ApplicationTypes.EvidenceCreate) =>
+      this.request<ApplicationTypes.Evidence>(`/reviews/${id}/evidence`, { method: 'POST', body: JSON.stringify(data) }),
+    removeEvidence: (id: string, evidenceId: string) =>
+      this.request<void>(`/reviews/${id}/evidence/${evidenceId}`, { method: 'DELETE' }),
+    decide: (id: string, data: ApplicationTypes.DecisionCreate) =>
+      this.request<ApplicationTypes.Decision>(`/reviews/${id}/decisions`, { method: 'POST', body: JSON.stringify(data) }),
   };
 
   // ========================================================================

@@ -56,7 +56,7 @@ import {
   Unavailable,
 } from '@/components';
 import type { Tab, TimelineItem } from '@/components';
-import { useLocaleStore, translate, interpolate, formatDate, formatRelativeTime } from '@/stores/locale-store';
+import { useLocaleStore, translate, translator, interpolate, formatDate, formatRelativeTime } from '@/stores/locale-store';
 import { ScoreCard } from '@/components/candidates/score-card';
 import {
   ApplicationCard,
@@ -229,7 +229,7 @@ type TabId = 'overview' | 'resume' | 'timeline' | 'notes' | 'applications' | 'sc
 
 export default function CandidateDetailPage({ params }: { params: { id: string } }) {
   const locale = useLocaleStore((s) => s.locale);
-  const t = (key: string, fb?: string) => translate(locale, key, fb);
+  const t = translator(locale);
   const [candidate, setCandidate] = useState<CandidateDetail | null>(null);
   const [interviews, setInterviews] = useState<InterviewItem[]>([]);
   const [notes, setNotes] = useState<NoteItem[]>([]);
@@ -1084,7 +1084,7 @@ function StatusBadge({
   disabled?: boolean;
 }) {
   const locale = useLocaleStore((s) => s.locale);
-  const t = (key: string, fb?: string) => translate(locale, key, fb);
+  const t = translator(locale);
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
 

@@ -21,7 +21,7 @@ import {
 import { api, APIError } from '@/services/api/client';
 import { Card, CardContent, Badge, Skeleton, useToast } from '@/components';
 import { cn } from '@/lib/utils';
-import { useLocaleStore, translate, interpolate } from '@/stores/locale-store';
+import { useLocaleStore, translator, interpolate } from '@/stores/locale-store';
 
 export type Recommendation =
   | 'STRONG_MATCH'
@@ -270,7 +270,7 @@ export function ScoreCard({
   className,
 }: ScoreCardProps) {
   const locale = useLocaleStore((s) => s.locale);
-  const t = (key: string, fb?: string) => translate(locale, key, fb);
+  const t = translator(locale);
   const { push } = useToast();
 
   const [jobs, setJobs] = useState<ScoreCardJob[]>(jobsProp || []);

@@ -31,7 +31,7 @@ import {
   Progress,
 } from '@/components';
 import type { Tab } from '@/components/ui/tabs';
-import { useLocaleStore, translate, interpolate, formatRelativeTime } from '@/stores/locale-store';
+import { useLocaleStore, translate, translator, interpolate, formatRelativeTime } from '@/stores/locale-store';
 import type { AssessmentTypes } from '@/services/api/types';
 
 const STATUS_VARIANT: Record<string, 'info' | 'warning' | 'success' | 'default' | 'danger' | 'purple'> = {
@@ -65,7 +65,7 @@ function statusLabel(s: string, locale: string): string {
 
 export default function AssessmentsPage() {
   const locale = useLocaleStore((s) => s.locale);
-  const t = (key: string, fb?: string) => translate(locale, key, fb);
+  const t = translator(locale);
   const [assessments, setAssessments] = useState<AssessmentTypes.AssessmentSummary[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -106,7 +106,7 @@ export default function AssessmentsPage() {
 
   useEffect(() => {
     let mounted = true;
-    Promise.allSettled([api.candidates.list({ page_size: '200' } as any), api.jobs.list({ page_size: '200' } as any)])
+    Promise.allSettled([api.candidates.list({ page_size: '100' } as any), api.jobs.list({ page_size: '100' } as any)])
       .then((results) => {
         if (!mounted) return;
         const candRes = results[0];

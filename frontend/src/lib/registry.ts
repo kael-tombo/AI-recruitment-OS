@@ -60,3 +60,31 @@ export const STATUS_LABEL: Record<Status, Text> = {
 
 /** Public pages exist in English and French. Other languages fall back to English. */
 export const pick = (text: Text, locale: Locale): string => (locale === 'fr' ? text.fr : text.en);
+
+const AUDIENCES: Record<string, Audience[]> = {
+  candidate: ['candidate'],
+  recruiter: ['staff'],
+  hiring_manager: ['staff'],
+  interviewer: ['staff'],
+  tenant_admin: ['staff', 'admin'],
+  super_admin: ['operator'],
+};
+
+export type NavItem = { id: string; name: Text; route: string };
+export type NavGroup = { id: string; name: Text | null; items: NavItem[] };
+
+export const isCandidate = (role: string) => role === 'candidate';
+
+/** The app menu for a role. It decides what is shown, never what is allowed: the API does that. */
+export function navFor(role: string): NavGroup[] {
+  const audiences = AUDIENCES[role] ?? [];
+  const visible = <T extends { route?: string; roles?: Audience[] }>(items: T[]) =>
+    items.filter((item): item is T & { route: string } => Boolean(item.route && item.roles?.some((r) => audiences.includes(r))));
+
+  const products = PRODUCTS.map((product): NavGroup => {
+    const name = product.name.replace('AIROS ', '');
+    return { id: product.id, name: product.id === 'career' ? null : { en: name, fr: name }, items: visible(product.features) };
+  });
+  const workspace: NavGroup = { id: 'workspace', name: { en: 'Workspace', fr: 'Espace' }, items: visible(WORKSPACE_ITEMS) };
+  return [...products, workspace].filter((group) => group.items.length > 0);
+}

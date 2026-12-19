@@ -4,7 +4,7 @@ import { useState, useEffect } from 'react';
 import { TrendingUp, Activity, Cpu, Target, BarChart3, Sparkles, Download } from 'lucide-react';
 import { api, isWithheld } from '@/services/api/client';
 import { StatsCard, Skeleton, SkeletonCard, EmptyState, Badge, Card, CardHeader, CardTitle, CardContent, Button, HelpButton, analyticsTour, Unavailable } from '@/components';
-import { useLocaleStore, translate, interpolate } from '@/stores/locale-store';
+import { useLocaleStore, translator, interpolate } from '@/stores/locale-store';
 
 function pickNumber(v: any, fallback = 0): number {
   const n = Number(v);
@@ -13,7 +13,7 @@ function pickNumber(v: any, fallback = 0): number {
 
 export default function AnalyticsPage() {
   const locale = useLocaleStore((s) => s.locale);
-  const t = (key: string, fb?: string) => translate(locale, key, fb);
+  const t = translator(locale);
   const [data, setData] = useState<{ dashboard: any; pipeline: any; ai: any }>({ dashboard: null, pipeline: null, ai: null });
   const [loading, setLoading] = useState(true);
   const [range, setRange] = useState('7d');

@@ -4,7 +4,7 @@ import { useState, useId, useRef, useEffect, useCallback, KeyboardEvent } from '
 import { X, Plus } from 'lucide-react';
 import { Button, InputField, TextareaField, SelectField, TagInput, type TagInputTag } from '@/components';
 import type { Locale } from '@/stores/locale-store';
-import { translate } from '@/stores/locale-store';
+import { translator } from '@/stores/locale-store';
 
 const STATUS_OPTIONS_BASE = [
   { value: 'new', labelKey: 'candidates.statuses.new' },
@@ -183,7 +183,7 @@ function SkillInput({ id, value, onChange, placeholder, disabled, ariaLabel }: S
 }
 
 export function CandidateForm({ initial, submitting, onSubmit, onCancel, locale }: CandidateFormProps) {
-  const t = (key: string, fb?: string) => translate(locale, key, fb);
+  const t = translator(locale);
 
   const fullNameId = useId();
   const emailId = useId();

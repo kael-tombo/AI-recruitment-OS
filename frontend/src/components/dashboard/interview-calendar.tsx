@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { ChevronLeft, ChevronRight, Calendar as CalendarIcon, MapPin, Clock } from 'lucide-react';
 import { Button, Badge } from '@/components';
 import type { Locale } from '@/stores/locale-store';
-import { translate, formatDate, interpolate } from '@/stores/locale-store';
+import { translator, formatDate, interpolate } from '@/stores/locale-store';
 
 export interface InterviewCalendarItem {
   id: string;
@@ -141,7 +141,7 @@ export function InterviewCalendar({
   emptyMessage,
   maxItemsPerDay = 3,
 }: InterviewCalendarProps) {
-  const t = (key: string, fb?: string) => translate(locale, key, fb);
+  const t = translator(locale);
 
   const [currentMonth, setCurrentMonth] = useState<Date>(() =>
     startOfMonth(initialMonth ?? new Date())

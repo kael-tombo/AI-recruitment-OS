@@ -4,7 +4,7 @@ import { useId, useState, useEffect, useRef } from 'react';
 import { CheckCircle2, Code2, FileText, ListChecks, Type, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { InputField } from '@/components';
-import { translate, type Locale } from '@/stores/locale-store';
+import { translate, translator, type Locale } from '@/stores/locale-store';
 import type { AssessmentTypes } from '@/services/api/types';
 
 export type AssessmentQuestionValue =
@@ -136,7 +136,7 @@ export function QuestionRenderer({
   feedback = null,
   autoFocus = false,
 }: QuestionRendererProps) {
-  const t = (key: string, fb?: string) => translate(locale, key, fb);
+  const t = translator(locale);
   const TypeIcon = TYPE_ICON[question.type];
   const questionId = useId();
   const promptId = `${questionId}-prompt`;
