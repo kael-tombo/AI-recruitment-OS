@@ -27,9 +27,20 @@ Run `python scripts/contrast_check.py` before adding a pair.
 
 ## Typography
 
-- System UI stack; no display font yet.
+- Schibsted Grotesk for the interface: headings, labels and body.
+- Newsreader (`font-voice`) only for a person's own words: resumes, evidence and
+  reasons for a decision. Never for interface text.
+- Both are served from our own origin (`frontend/src/lib/fonts.ts`), under the
+  SIL Open Font License.
 - Body 16px minimum, line-height 1.5 or more.
-- Headings use tight tracking but no negative letter-spacing below -0.02em.
+- Heading tracking: -0.025em in the app, down to -0.04em for the large public
+  headlines above 40px.
+
+## The thread
+
+A solid teal line joins a need to its evidence. A dashed grey line with an open
+ring means nobody has shown it. Shape and text carry the meaning too, not
+colour alone. Use it only for evidence.
 
 ## Motif
 

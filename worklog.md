@@ -410,3 +410,54 @@ No regression found. The suite was already failing on the older commit.
 - 12 failures in `test_two_factor.py` came from a missing Pillow in the local
   environment. With it installed, the file passes.
 
+
+## Batch 9 — 2026-12-19 — Landing story, app shell, and a decision a person records
+
+Method: the `site-craft` skill from `kael-tombo/Web-Design-Skills`. Its andrui
+server was not available, so its manual checklist was used.
+
+### What changed
+
+- **Review desk** (`/dashboard/reviews/[id]`, `apps/review_service`, migration
+  0006). Each job criterion collects evidence, with its source and author. An
+  offer, a hire or a rejection needs a person, a reason and a saved copy of the
+  evidence. The older stage endpoints now refuse those moves with 409.
+- **Jobs**: criteria can be entered and edited; before, no screen allowed it.
+- **Pipeline** and **home** rebuilt on real counts. The old pipeline failed with
+  an endless request loop; the old home showed withheld figures as zeros.
+- **App shell**: the menu comes from `feature-registry.yaml` and the role.
+- **Help and compliance**: invented accuracy, SOC 2, GDPR, support-hours and
+  integration claims are gone. Help links to the stored contact form, because
+  support tickets live in memory and are lost on restart.
+- **Landing**: an invented resume, labelled as such, whose sentences are tied to
+  a role's needs while scrolling. Still version for reduced motion and no script.
+- Brand colours and two self-hosted typefaces now apply to every screen.
+- `translator()` in `locale-store.ts` is stable: 73 files created a new function
+  on each render, which caused request loops.
+
+### Evidence
+
+| Check | Result |
+| --- | --- |
+| `npm run build` | exit 0; home 117 kB, review desk 125 kB first-load JavaScript |
+| `pytest` review, applications, default deny, fail-closed, contact | 66 passed |
+| `npx playwright test` landing, jobs, pipeline, at 1440 and 390 px, production build, real API and Postgres | 10 passed |
+| 33 backend files that touch jobs or candidates, against commit `1efdbd0` | 29 files: 194 failures on both, same tests |
+| The other 4 hit a 150 s limit on both. Job and candidate tests of 3 of them | 45 failed, 6 passed on both, same tests |
+| Migration 0006 on Postgres 17 | upgrade, downgrade, upgrade pass |
+| `scripts/contrast_check.py` | all pairs AA or better |
+
+### Limits
+
+- `test_job_queue.py` was not compared: it hangs on both commits. The full
+  backend suite was not run.
+- A candidate's separate `status` field can still be changed without a decision.
+- A candidate cannot see a decision or appeal it.
+- The general API limit is 60 requests a minute per person. Fast clicking
+  through older screens can reach it.
+- Browser specs for other screens still click a "demo credentials" button that
+  batch 8 removed, so they cannot pass. CI also starts no API for them.
+- Candidates, Interviews, Offers and Settings have the new colours and shell but
+  their old layout. Screens outside the registry left the menu; their URLs work.
+- Removed as unused: the old applicant board, onboarding checklist, quick-action
+  button, dashboard customizer and widgets, and the old landing example.

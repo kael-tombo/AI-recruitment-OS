@@ -20,7 +20,8 @@ Only `verified` and `pilot` may be advertised as available.
 | IDENTITY-003 | Legacy `/auth/sso/{provider}` token endpoint | deprecated | Returned unvalidated placeholder tokens; now 501 |
 | HIRE-001 | Employer requisitions, candidates, applications | implemented | Dashboard routes; not verified |
 | HIRE-002 | Structured interviews and notes | implemented | Not verified |
-| HIRE-003 | Human decision record and appeal | planned | Not found in code |
+| HIRE-003 | Evidence for each criterion and a decision a person records | implemented | `apps/review_service`, migration 0006, `tests/test_review.py`. An offer, hire or rejection is refused (409) without a decision and a reason. The record cannot be edited; deleting the candidate, application or job erases it. Limit: the separate `status` field of a candidate can still be changed without a decision |
+| HIRE-005 | A candidate sees and appeals a decision | planned | Not found in code |
 | JOBS-001 | Public job board | implemented | `/jobs`; anonymous visitors get 401 from the job API, so the list is not public yet |
 | HIRE-004 | Online application from the public job page | planned | No public endpoint. The form is not routed; the page says applications are not open |
 | JOBS-002 | Source provenance, freshness, salary/sponsorship transparency | planned | Source fields not confirmed in schema |
