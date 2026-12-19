@@ -32,6 +32,7 @@ from shared.core.models.application import (
     application_to_read,
     validate_stage,
 )
+from shared.core.models.review import DECISION_REQUIRED, erase_applications, needs_decision
 from shared.core.models.tag import (
     AddEntityTagRequest,
     AddEntityTagResponse,
@@ -108,6 +109,7 @@ class JobSummary(BaseModel):
     status: str
     job_type: str
     applicants_count: int = 0
+    criteria_count: int = Field(0, description="How many requirements applicants are reviewed against")
     created_at: datetime
 
     model_config = {"from_attributes": True}
@@ -227,6 +229,7 @@ async def list_jobs(
                 status=j.status.value if hasattr(j.status, 'value') else j.status,
                 job_type=j.job_type.value if hasattr(j.job_type, 'value') else j.job_type,
                 applicants_count=j.applicants_count,
+                criteria_count=len(json.loads(j.required_skills)) if j.required_skills else 0,
                 created_at=j.created_at,
             )
             for j in jobs
@@ -365,6 +368,7 @@ async def delete_job(job_id: str, tenant_id: str = Depends(require_tenant_id), d
     if not job:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Job not found")
 
+    await erase_applications(db, tenant_id, PipelineApplication.job_id == job_id)
     await db.delete(job)
     await db.flush()
     return JobDeleteResponse(id=job_id, deleted=True)
@@ -1084,6 +1088,9 @@ async def bulk_move_applications_stage(
     ).scalars().all()
     found_ids = {row.id for row in rows}
     not_found = [aid for aid in requested_ids if aid not in found_ids]
+
+    if any(needs_decision(app.stage, target) for app in rows):
+        raise HTTPException(status.HTTP_409_CONFLICT, DECISION_REQUIRED)
 
     now = datetime.now(timezone.utc).replace(tzinfo=None)
     moved = 0

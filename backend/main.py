@@ -281,6 +281,7 @@ include_router_safe(app, "apps.candidate_service.main", "jobs_scoring_router", "
 include_router_safe(app, "apps.resume_service.main", "router", "/api/v1/resumes", ["Resumes"])
 include_router_safe(app, "apps.brain_service.main", "router", "/api/v1/brain", ["AI"])
 include_router_safe(app, "apps.job_service.main", "router", "/api/v1/jobs", ["Jobs"])
+include_router_safe(app, "apps.review_service.main", "router", "/api/v1/reviews", ["Reviews"])
 include_router_safe(app, "apps.tag_service.main", "router", "/api/v1/tags", ["Tags"])
 include_router_safe(app, "apps.interview_service.main", "router", "/api/v1/interviews", ["Interviews"])
 include_router_safe(app, "apps.ppe_service.main", "router", "/api/v1/ppe", ["PPE"])

@@ -38,6 +38,7 @@ from shared.core.models.application import (
     serialise_meta,
     validate_stage,
 )
+from shared.core.models.review import DECISION_REQUIRED, erase_applications, needs_decision
 from shared.core.models.tag import (
     AddEntityTagRequest,
     AddEntityTagResponse,
@@ -745,6 +746,7 @@ async def delete_candidate(
     if not candidate:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Candidate not found")
 
+    await erase_applications(db, tenant_id, PipelineApplication.candidate_id == candidate_id)
     await db.delete(candidate)
     await db.flush()
     await audit(
@@ -2998,6 +3000,8 @@ async def update_application_stage(
         if isinstance(application.stage, ApplicationStage)
         else str(application.stage)
     )
+    if needs_decision(previous_stage, target):
+        raise HTTPException(status.HTTP_409_CONFLICT, DECISION_REQUIRED)
     application.stage = target
     application.last_stage_change = datetime.now(timezone.utc).replace(tzinfo=None)
     if payload.notes is not None:
@@ -3093,7 +3097,7 @@ async def withdraw_application(
         )
 
     job_id = application.job_id
-    await db.delete(application)
+    await erase_applications(db, tenant_id, PipelineApplication.id == application_id)
 
     # Decrement the job's denormalised applicant count, clamped to 0 so a
     # counter that drifted out of sync with reality can recover.
