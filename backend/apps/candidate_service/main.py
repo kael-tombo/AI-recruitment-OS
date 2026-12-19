@@ -45,6 +45,7 @@ from shared.core.models.review import (
     status_needs_decision,
     sync_candidate_status,
 )
+from shared.core.merge import BothDecided, merge_hiring_record
 from shared.core.models.tag import (
     AddEntityTagRequest,
     AddEntityTagResponse,
@@ -1927,6 +1928,7 @@ class MergeCandidatesResponse(BaseModel):
     deleted: bool = True
     activities_moved: int
     notes_moved: int
+    applications_moved: int = 0
 
 
 def _candidate_to_dedup_dict(candidate: Candidate) -> dict[str, Any]:
@@ -2107,8 +2109,9 @@ def _pick_field(
     tags=["Candidates"],
     summary="Merge two duplicate candidates into one",
     description=(
-        "Fold ``secondary_id`` into ``primary_id``: activities, notes, and "
-        "tag applications are re-pointed at the primary, missing fields on "
+        "Fold ``secondary_id`` into ``primary_id``: applications with their "
+        "evidence and decisions, interviews, offers, consents, activities, "
+        "notes, and tag applications are re-pointed at the primary, missing fields on "
         "the primary are filled from the secondary (per "
         "``field_preferences``), and the secondary row is hard-deleted.  "
         "Both candidates must belong to the caller's tenant."
@@ -2151,6 +2154,18 @@ async def merge_candidates_endpoint(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Secondary candidate not found",
         )
+
+    # ── Move applications, decisions, interviews, offers and consents ──
+    try:
+        applications_moved = await merge_hiring_record(db, primary, secondary)
+    except BothDecided as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={
+                "code": "both_decided",
+                "message": "Both records hold a decision for the same job. Withdraw the application that does not stand, then merge.",
+            },
+        ) from exc
 
     # ── Move activities (notes, interviews, status changes, …) ─────────
     activities_result = await db.execute(
@@ -2205,9 +2220,8 @@ async def merge_candidates_endpoint(
         if new_value is not None and getattr(primary, field_name, None) != new_value:
             setattr(primary, field_name, new_value)
 
-    # Always prefer the primary's status — never let the merge revert a
-    # candidate from ``hired`` back to ``new`` because the secondary was
-    # earlier in the funnel.
+    # The status is the primary's, unless the moved applications say more:
+    # ``merge_hiring_record`` has already made it follow them.
     primary.updated_at = datetime.now(timezone.utc).replace(tzinfo=None)
     db.add(primary)
 
@@ -2230,6 +2244,7 @@ async def merge_candidates_endpoint(
             "secondary_id": secondary_id,
             "activities_moved": len(activities),
             "notes_moved": notes_moved,
+            "applications_moved": applications_moved,
             "field_preferences": payload.field_preferences or {},
         },
     )
@@ -2260,6 +2275,7 @@ async def merge_candidates_endpoint(
         deleted=True,
         activities_moved=len(activities),
         notes_moved=notes_moved,
+        applications_moved=applications_moved,
     )
 
 

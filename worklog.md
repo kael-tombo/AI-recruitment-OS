@@ -502,3 +502,24 @@ server was not available, so its manual checklist was used.
 - "Shortlist" on the candidate page reports success, but the API ignores it.
 - After sign-out an access token stays valid on the server for up to 30 minutes.
 - Removed as unused: `components/pipeline/` (three files, the old board).
+
+## Batch 11 — 2026-12-19 — Merging two records keeps the hiring record
+
+`POST /candidates/merge` deleted the duplicate and left its applications,
+evidence, decisions, interviews, offers and consents pointing at nobody.
+`shared/core/merge.py` now moves them to the person who is kept.
+
+- Both applied to the same job: one application stays (the decided one, or the
+  one that went further) and takes the evidence and interviews of the other.
+- Both hold a decision for the same job: refused with 409 `both_decided`, and
+  nothing changes. A person says which one stands.
+
+| Check | Result |
+| --- | --- |
+| `pytest tests/test_review.py` | 29 passed |
+| `pytest` duplicate detection, applications, default deny, fail-closed | 85 passed |
+| Merge with evidence and a decision on Postgres 17 | moved, status followed |
+
+Limits: no screen offers a merge yet. The duplicate's profile, skills, work
+history, talent pools, email sequences and AI screening results are not moved.
+Records orphaned by earlier merges are not repaired.

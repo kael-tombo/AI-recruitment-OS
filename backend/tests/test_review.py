@@ -253,3 +253,78 @@ async def test_offers_and_interviews_carry_names_from_the_same_tenant_only(http,
 
 async def test_signing_out_works_for_a_browser_that_keeps_no_refresh_token(http):
     assert (await http.post("/api/v1/auth/logout")).status_code == 200
+
+
+# ── Merging two records of one person ───────────────────────────────────────
+
+
+async def _duplicate(sessions, *applications, **primary):
+    """c2 duplicates c1. Each application is (id, job, stage)."""
+    async with sessions() as session:
+        if primary:
+            (await session.get(Application, "a1")).stage = primary["stage"]
+        session.add_all([
+            Candidate(id="c2", tenant_id="t1", email="a2@example.com", full_name="Alex Doe"),
+            Job(id="j2", tenant_id="t1", title="Analyst", description="x", applicants_count=1),
+            *[Application(id=i, tenant_id="t1", candidate_id="c2", job_id=job, stage=stage) for i, job, stage in applications],
+        ])
+        (await session.get(Job, "j1")).applicants_count = 2
+        await session.commit()
+
+
+def _merge(http):
+    return http.post("/api/v1/candidates/merge", json={"primary_id": "c1", "secondary_id": "c2"})
+
+
+def _decide_on(http, application, to, since="applied"):
+    return http.post(f"{URL}/{application}/decisions", json={"from_stage": since, "to_stage": to, "reason": REASON})
+
+
+async def test_merging_keeps_the_applications_the_decisions_and_the_rest(http, sessions):
+    from shared.core.models.compliance import ConsentRecord
+    from shared.core.models.interview import Interview
+    from shared.core.models.offer import Offer
+
+    await _duplicate(sessions, ("a2", "j2", "applied"))
+    async with sessions() as session:
+        session.add_all([
+            Interview(id="i2", tenant_id="t1", application_id="a2", candidate_id="c2", job_id="j2", interview_type="video"),
+            Offer(id="o2", tenant_id="t1", candidate_id="c2", job_id="j2"),
+            ConsentRecord(id="k2", tenant_id="t1", candidate_id="c2", purpose="marketing", granted=False),
+        ])
+        await session.commit()
+    assert (await _decide_on(http, "a2", "hired")).status_code == 201
+    merged = await _merge(http)
+    assert merged.status_code == 200, merged.text
+    assert merged.json()["applications_moved"] == 1
+    review = (await http.get(f"{URL}/a2")).json()
+    assert review["candidate_id"] == "c1" and review["decisions"][0]["reason"] == REASON
+    assert await _status(http) == "hired"
+    async with sessions() as session:
+        for table, key in ((Interview, "i2"), (Offer, "o2"), (ConsentRecord, "k2")):
+            assert (await session.get(table, key)).candidate_id == "c1"
+
+
+@pytest.mark.parametrize(
+    ("ours", "theirs", "kept"),
+    [("applied", "interview", "a2"), ("interview", "applied", "a1"), ("interview", "rejected", "a2"), ("rejected", "interview", "a1")],
+)
+async def test_two_applications_to_one_job_become_one_with_all_the_evidence(http, sessions, ours, theirs, kept):
+    await _duplicate(sessions, ("a2", "j1", theirs), stage=ours)
+    for application in ("a1", "a2"):
+        assert (await http.post(f"{URL}/{application}/evidence", json=EVIDENCE)).status_code == 201
+    assert (await _merge(http)).status_code == 200
+    rows = (await http.get(URL)).json()["data"]
+    assert [row["id"] for row in rows] == [kept]
+    assert len((await http.get(f"{URL}/{kept}")).json()["evidence"]) == 2
+    async with sessions() as session:
+        assert (await session.get(Job, "j1")).applicants_count == 1
+
+
+async def test_two_decisions_for_one_job_stop_the_merge(http, sessions):
+    await _duplicate(sessions, ("a2", "j1", "applied"), ("a3", "j2", "applied"))
+    await _decide_on(http, "a1", "rejected")
+    await _decide_on(http, "a2", "offer")
+    refused = await _merge(http)
+    assert refused.status_code == 409 and "both_decided" in refused.text
+    assert {row["candidate_id"] for row in (await http.get(URL)).json()["data"]} == {"c1", "c2"}
