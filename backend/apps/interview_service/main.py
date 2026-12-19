@@ -9,6 +9,7 @@ from sqlmodel import select, func
 
 from shared.auth.dependencies import require_authenticated_user, require_tenant_id
 from shared.core.database import get_db_dependency
+from shared.core.models.application import Application
 from shared.core.models.interview import Interview, InterviewStatus
 from shared.core.names import candidate_and_job_names
 from shared.core.times import to_stored_utc
@@ -19,12 +20,32 @@ from shared.webhooks import safe_dispatch_event
 router = APIRouter()
 
 
-class InterviewCreate(BaseModel):
+class InterviewDetails(BaseModel):
+    duration_minutes: int = Field(default=60, ge=15, le=480)
+    interviewer: Optional[str] = Field(default=None, max_length=500, description="Names, separated by commas")
+    location: Optional[str] = Field(default=None, max_length=500)
+    notes: Optional[str] = Field(default=None, max_length=2000)
+
+
+class InterviewCreate(InterviewDetails):
     candidate_id: str
     job_id: str
     interview_type: str
     scheduled_at: Optional[str] = None
     is_ai_interview: bool = True
+
+
+class InterviewUpdate(InterviewDetails):
+    """Only the fields that are sent change. The candidate and the job stay."""
+    interview_type: str = Field(default="", min_length=1)
+    scheduled_at: str = ""
+
+
+def _stored_time(value: str) -> datetime:
+    try:
+        return to_stored_utc(value)
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, f"Invalid scheduled_at: {exc}") from exc
 
 
 class RescheduleRequest(BaseModel):
@@ -107,6 +128,8 @@ async def list_interviews(
             "is_ai_interview": i.is_ai_interview,
             "interviewer": i.interviewer_id,
             "duration_minutes": i.duration_minutes,
+            "location": i.location,
+            "notes": i.notes,
         }
         for i in items
     ]
@@ -144,6 +167,7 @@ async def get_interview(
         "is_ai_interview": interview.is_ai_interview,
         "interviewer": interview.interviewer_id,
         "duration_minutes": interview.duration_minutes,
+        "location": interview.location,
         "score": interview.score,
         "feedback": interview.feedback,
         "notes": interview.notes,
@@ -161,20 +185,24 @@ async def create_interview(
     if _rl is not None:
         pass
 
-    scheduled_at = None
-    if data.scheduled_at:
-        try:
-            scheduled_at = to_stored_utc(data.scheduled_at)
-        except ValueError as exc:
-            raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, f"Invalid scheduled_at: {exc}") from exc
-
+    application_id = await db.scalar(
+        select(Application.id).where(
+            Application.tenant_id == tenant_id,
+            Application.candidate_id == data.candidate_id,
+            Application.job_id == data.job_id,
+        )
+    )
     interview = Interview(
         tenant_id=tenant_id,
         candidate_id=data.candidate_id,
         job_id=data.job_id,
-        application_id="",
+        application_id=application_id or "",
         interview_type=data.interview_type,
-        scheduled_at=scheduled_at,
+        scheduled_at=_stored_time(data.scheduled_at) if data.scheduled_at else None,
+        duration_minutes=data.duration_minutes,
+        interviewer_id=data.interviewer or None,
+        location=data.location or None,
+        notes=data.notes or None,
         is_ai_interview=data.is_ai_interview,
         status=InterviewStatus.SCHEDULED,
     )
@@ -190,6 +218,36 @@ async def create_interview(
         "status": "scheduled",
         "created": True,
     }
+
+
+@router.put("/{interview_id}")
+async def update_interview(
+    interview_id: str,
+    data: InterviewUpdate,
+    tenant_id: str = Depends(require_tenant_id),
+    user: dict = Depends(require_authenticated_user),
+    db: AsyncSession = Depends(get_db_dependency),
+):
+    """Change the time or the details of an interview that has not started."""
+    result = await db.execute(
+        select(Interview).where(Interview.id == interview_id, Interview.tenant_id == tenant_id).with_for_update()
+    )
+    interview = result.scalar_one_or_none()
+    if not interview:
+        raise HTTPException(404, "Interview not found")
+    if interview.status != InterviewStatus.SCHEDULED:
+        raise HTTPException(status.HTTP_409_CONFLICT, "Only an interview that has not started can be changed")
+
+    changes = data.model_dump(exclude_unset=True)
+    if "scheduled_at" in changes:
+        interview.scheduled_at = _stored_time(changes.pop("scheduled_at"))
+    if "interviewer" in changes:
+        interview.interviewer_id = changes.pop("interviewer") or None
+    for field, value in changes.items():
+        setattr(interview, field, value or None)
+    interview.updated_at = datetime.now(timezone.utc).replace(tzinfo=None)
+    await db.commit()
+    return {"id": interview.id, "updated": True}
 
 
 @router.post("/{interview_id}/start")

@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import {
   ArrowLeft,
   Video,
@@ -131,6 +132,7 @@ export default function InterviewDetailPage({ params }: { params: { id: string }
   const [error, setError] = useState<string | null>(null);
   const [actionLoading, setActionLoading] = useState<string | null>(null);
   const { push } = useToast();
+  const router = useRouter();
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -278,7 +280,7 @@ export default function InterviewDetailPage({ params }: { params: { id: string }
   };
 
   const handleReschedule = () => {
-    push('info', t('interviewDetail.rescheduleSoon', 'Rescheduling will be available soon'));
+    router.push(`/dashboard/interviews?edit=${interview!.id}`);
   };
 
   const handleCancel = async () => {

@@ -654,6 +654,7 @@ async def get_recruiter_performance(
         )
     ).all()
     name_by_id = {uid: name for uid, name in users}
+    id_by_name = {name: uid for uid, name in users if name}
 
     # Interview counts per interviewer.
     interview_rows = (
@@ -669,9 +670,12 @@ async def get_recruiter_performance(
     for interviewer_id, status in interview_rows:
         if not interviewer_id:
             continue
-        sched_by_user[interviewer_id] += 1
-        if status == InterviewStatus.COMPLETED:
-            completed_by_user[interviewer_id] += 1
+        # An id, or the names entered when the interview was scheduled.
+        for entry in filter(None, (part.strip() for part in interviewer_id.split(","))):
+            person = id_by_name.get(entry, entry)
+            sched_by_user[person] += 1
+            if status == InterviewStatus.COMPLETED:
+                completed_by_user[person] += 1
 
     # Hires per recruiter — proxied via the hiring_manager_id of the job
     # the candidate's hired application belongs to.

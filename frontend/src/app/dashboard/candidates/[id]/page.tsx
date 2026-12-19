@@ -56,6 +56,7 @@ import {
   Unavailable,
 } from '@/components';
 import type { Tab, TimelineItem } from '@/components';
+import { InterviewForm, interviewDetails, type InterviewFormValues } from '@/components/forms';
 import { useLocaleStore, translate, translator, interpolate, formatDate, formatRelativeTime } from '@/stores/locale-store';
 import { ScoreCard } from '@/components/candidates/score-card';
 import { OPEN_STATUSES, STATUS_NOTE, statusName } from '@/lib/candidates';
@@ -75,14 +76,6 @@ const STATUS_VARIANT: Record<string, 'info' | 'warning' | 'success' | 'purple' |
   sourced: 'teal',
   withdrawn: 'default',
 };
-
-const INTERVIEW_TYPES = [
-  { value: 'phone', fallback: 'Phone screen' },
-  { value: 'video', fallback: 'Video interview' },
-  { value: 'onsite', fallback: 'On-site' },
-  { value: 'technical', fallback: 'Technical' },
-  { value: 'panel', fallback: 'Panel' },
-];
 
 const EMAIL_TEMPLATES = [
   {
@@ -929,12 +922,14 @@ export default function CandidateDetailPage({ params }: { params: { id: string }
         open={interviewOpen}
         onClose={() => setInterviewOpen(false)}
         candidate={candidate}
+        jobs={jobs}
+        firstJobId={applications[0]?.job_id}
         onScheduled={() => {
           setInterviewOpen(false);
+          push('success', interpolate(t('interviews.scheduledWith', 'Interview scheduled with {name}'), { name: candidate.full_name }));
           load();
         }}
         onError={(msg) => push('error', msg)}
-        onInfo={(msg) => push('info', msg)}
         t={t}
       />
 
@@ -2057,63 +2052,36 @@ function ScheduleInterviewModal({
   open,
   onClose,
   candidate,
+  jobs,
+  firstJobId,
   onScheduled,
   onError,
-  onInfo,
   t,
 }: {
   open: boolean;
   onClose: () => void;
   candidate: CandidateDetail;
+  jobs: Array<{ id: string; title: string; company?: string }>;
+  firstJobId?: string;
   onScheduled: () => void;
   onError: (msg: string) => void;
-  onInfo: (msg: string) => void;
   t: (k: string, fb?: string) => string;
 }) {
   const locale = useLocaleStore((s) => s.locale);
-  const [type, setType] = useState('video');
-  const [duration, setDuration] = useState(45);
-  const [scheduledAt, setScheduledAt] = useState('');
-  const [interviewer, setInterviewer] = useState('');
-  const [notes, setNotes] = useState('');
   const [scheduling, setScheduling] = useState(false);
 
-  useEffect(() => {
-    if (!open) {
-      setType('video');
-      setDuration(45);
-      setScheduledAt('');
-      setInterviewer('');
-      setNotes('');
-    }
-  }, [open]);
-
-  const handleSchedule = async () => {
-    if (!scheduledAt) {
-      onError(t('candidateDetail.modals.interview.scheduleFailed', 'Failed to schedule interview'));
-      return;
-    }
+  const schedule = async (values: InterviewFormValues) => {
     setScheduling(true);
     try {
-      const localDate = new Date(scheduledAt);
-      await api.createInterview({
+      await api.interviews.create({
         candidate_id: candidate.id,
-        type,
-        duration_minutes: duration,
-        scheduled_at: localDate.toISOString(),
-        interviewer: interviewer || 'recruiter@company.com',
-        notes: notes || undefined,
-      } as any);
-      onInfo(t('candidateDetail.scheduleStarted', 'Interview scheduling opened'));
+        job_id: values.job_id,
+        is_ai_interview: false,
+        ...interviewDetails(values),
+      });
       onScheduled();
     } catch (err) {
-      const e = err as APIError;
-      if (e?.status && e.status >= 400 && e.status < 500) {
-        onInfo(t('candidateDetail.scheduleSoon', 'Interview scheduling will be available soon'));
-        onScheduled();
-      } else {
-        onError(e?.message || t('candidateDetail.modals.interview.scheduleFailed', 'Failed to schedule interview'));
-      }
+      onError((err as APIError)?.message || t('candidateDetail.modals.interview.scheduleFailed', 'Failed to schedule interview'));
     } finally {
       setScheduling(false);
     }
@@ -2122,79 +2090,22 @@ function ScheduleInterviewModal({
   return (
     <Modal
       isOpen={open}
-      onClose={onClose}
+      onClose={() => !scheduling && onClose()}
       title={interpolate(t('candidateDetail.modals.interview.title', 'Schedule interview with {name}'), {
         name: candidate.full_name,
       })}
-      size="md"
-      footer={
-        <div className="flex w-full justify-end gap-2">
-          <Button variant="ghost" onClick={onClose} disabled={scheduling}>
-            {t('common.cancel', 'Cancel')}
-          </Button>
-          <Button
-            variant="primary"
-            onClick={handleSchedule}
-            loading={scheduling}
-            leftIcon={<Calendar className="h-4 w-4" />}
-          >
-            {scheduling
-              ? t('candidateDetail.modals.interview.scheduling', 'Scheduling…')
-              : t('candidateDetail.modals.interview.schedule', 'Schedule')}
-          </Button>
-        </div>
-      }
+      size="lg"
     >
-      <div className="space-y-3">
-        <SelectField
-          label={t('candidateDetail.modals.interview.type', 'Interview type')}
-          value={type}
-          onChange={(e) => setType(e.target.value)}
-          options={INTERVIEW_TYPES.map((tp) => ({
-            value: tp.value,
-            label: translate(locale, `candidateDetail.modals.interview.types.${tp.value}`, tp.fallback),
-          }))}
-        />
-        <div className="grid grid-cols-2 gap-3">
-          <div>
-            <label
-              htmlFor="interview-datetime"
-              className="mb-1 block text-sm font-medium text-gray-700 dark:text-gray-300"
-            >
-              {t('candidateDetail.modals.interview.scheduledAt', 'Date & time')}
-            </label>
-            <input
-              id="interview-datetime"
-              type="datetime-local"
-              value={scheduledAt}
-              onChange={(e) => setScheduledAt(e.target.value)}
-              className="block w-full rounded-lg border border-gray-300 dark:border-surface-600 bg-white dark:bg-surface-900 px-3 py-2 text-sm shadow-sm focus:outline-none focus:ring-1 focus:ring-blue-500 focus:border-blue-500"
-            />
-          </div>
-          <InputField
-            label={t('candidateDetail.modals.interview.duration', 'Duration (minutes)')}
-            type="number"
-            min={15}
-            max={480}
-            value={String(duration)}
-            onChange={(e) => setDuration(Number(e.target.value) || 45)}
-          />
-        </div>
-        <InputField
-          label={t('candidateDetail.modals.interview.interviewer', 'Interviewer email')}
-          type="email"
-          value={interviewer}
-          onChange={(e) => setInterviewer(e.target.value)}
-          placeholder={t('candidateDetail.modals.interview.interviewerPlaceholder', 'recruiter@company.com')}
-        />
-        <TextareaField
-          label={t('candidateDetail.modals.interview.notes', 'Notes')}
-          value={notes}
-          onChange={(e) => setNotes(e.target.value)}
-          placeholder={t('candidateDetail.modals.interview.notesPlaceholder', 'Topics to cover, agenda, candidate context…')}
-          rows={3}
-        />
-      </div>
+      <InterviewForm
+        initial={{ candidate_id: candidate.id, job_id: firstJobId }}
+        lockCandidate
+        candidates={[{ id: candidate.id, label: candidate.full_name, sublabel: candidate.email }]}
+        jobs={jobs.map((job) => ({ id: job.id, label: job.title }))}
+        submitting={scheduling}
+        onSubmit={schedule}
+        onCancel={onClose}
+        locale={locale}
+      />
     </Modal>
   );
 }

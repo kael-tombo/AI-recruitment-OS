@@ -549,6 +549,11 @@ class APIClient {
         method: 'POST',
         body: JSON.stringify(data),
       }),
+    update: (interviewId: string, data: InterviewTypes.InterviewUpdate) =>
+      this.request<{ id: string; updated: boolean }>(`/interviews/${interviewId}`, {
+        method: 'PUT',
+        body: JSON.stringify(data),
+      }),
     start: (interviewId: string) =>
       this.request<InterviewTypes.InterviewDetail>(`/interviews/${interviewId}/start`, {
         method: 'POST',

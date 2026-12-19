@@ -569,3 +569,31 @@ Also found, not fixed: scheduling an interview from the interviews page sends
 `type` where the API requires `interview_type`, so the API answers 422. Saving an
 edited interview calls the same create request. Interviews rescheduled earlier
 with a non-UTC offset keep their wrong time.
+
+## Batch 14 — 2026-12-20 — Interviews can be scheduled and edited
+
+Scheduling sent the type under a name the API refuses, and editing sent a second
+"create". The API also ignored duration, interviewers, place and notes.
+
+- `POST /interviews/` keeps those details and links the matching application.
+- New `PUT /interviews/{id}` changes an interview until it starts (409 after).
+  The candidate and the job cannot change.
+- The form no longer resets while someone is typing or when a save is refused.
+- The candidate page uses the same form. It used to hide the refusal behind
+  "will be available soon". "Reschedule" on the interview page opens the form.
+- Interviewers are stored as names; the recruiter report matches them to users.
+
+| Check | Result |
+| --- | --- |
+| `pytest tests/test_review.py` | 32 passed |
+| `pytest tests/test_analytics.py` | 10 passed, 1 new |
+| `pytest` interview database, default deny | 31 passed |
+| `pytest` analytics, unprotected services | 8 failed, the same 8 on the previous commit |
+| `npm run build` | exit 0 |
+| `npx playwright test`, production build, real API and Postgres | 61 passed, 4 failed on an ambiguous selector in two new tests |
+| Interview and candidate tests after correcting the selector | 22 passed |
+
+Limits: nobody is notified and no calendar is updated. Two people with the same
+name are not told apart in the recruiter report. The interviews page lists the
+20 latest only. Found, not fixed: "Cancel" on the interview page calls a route
+that does not exist and reports success.

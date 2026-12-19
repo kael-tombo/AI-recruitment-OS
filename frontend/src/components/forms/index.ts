@@ -4,6 +4,7 @@ export { JobForm } from './job-form';
 export type { JobFormProps, JobFormValues, JobFormInitial } from './job-form';
 export {
   InterviewForm,
+  interviewDetails,
   INTERVIEW_TYPES,
   INTERVIEW_TYPE_FALLBACKS,
   INTERVIEW_TYPE_LABEL_KEYS,

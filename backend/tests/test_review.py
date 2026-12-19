@@ -356,3 +356,37 @@ async def test_an_interview_time_with_a_zone_is_kept_as_the_same_moment(http):
     assert moved.status_code == 200, moved.text
     assert (await http.get(url)).json()["scheduled_at"] == "2027-03-01T15:00:00Z"
     assert (await http.post("/api/v1/interviews/", json={**body, "scheduled_at": "tomorrow"})).status_code == 422
+
+
+async def test_an_interview_keeps_its_details_and_can_change_until_it_starts(http, sessions):
+    from shared.core.models.interview import Interview
+
+    details = {"duration_minutes": 45, "interviewer": "Sam Lee, Kim Roe", "location": "Room 4", "notes": "Bring the ticket"}
+    body = {"candidate_id": "c1", "job_id": "j1", "interview_type": "video", "is_ai_interview": False,
+            "scheduled_at": "2027-03-01T10:00:00Z", **details}
+    created = await http.post("/api/v1/interviews/", json=body)
+    assert created.status_code == 200, created.text
+    url = f"/api/v1/interviews/{created.json()['id']}"
+    listed = (await http.get("/api/v1/interviews/")).json()["data"][0]
+    assert {key: listed[key] for key in details} == details
+    async with sessions() as session:
+        assert (await session.get(Interview, created.json()["id"])).application_id == "a1"
+
+    changed = await http.put(url, json={"interview_type": "onsite", "location": "", "scheduled_at": "2027-03-02T12:00:00+02:00"})
+    assert changed.status_code == 200, changed.text
+    now = (await http.get(url)).json()
+    assert (now["type"], now["location"], now["scheduled_at"]) == ("onsite", None, "2027-03-02T10:00:00Z")
+    assert now["notes"] == details["notes"] and now["duration_minutes"] == 45
+    assert len((await http.get("/api/v1/interviews/")).json()["data"]) == 1
+    for bad in ({"scheduled_at": "soon"}, {"duration_minutes": 5}, {"interview_type": ""}):
+        assert (await http.put(url, json=bad)).status_code == 422
+
+    async with sessions() as session:
+        (await session.get(Interview, now["id"])).tenant_id = "t2"
+        await session.commit()
+    assert (await http.put(url, json={"notes": "x"})).status_code == 404
+    async with sessions() as session:
+        (await session.get(Interview, now["id"])).tenant_id = "t1"
+        await session.commit()
+    await http.post(f"{url}/start")
+    assert (await http.put(url, json={"notes": "x"})).status_code == 409

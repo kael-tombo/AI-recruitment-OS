@@ -834,10 +834,15 @@ export namespace InterviewTypes {
     job_id: UUID;
     scheduled_at: ISODateString;
     duration_minutes: number;
-    type: string;
-    interviewer: string;
+    interview_type: string;
+    is_ai_interview: boolean;
+    interviewer?: string;
+    location?: string;
     notes?: string;
   }
+
+  /** The candidate and the job of an interview do not change. */
+  export type InterviewUpdate = Partial<Omit<InterviewCreate, 'candidate_id' | 'job_id' | 'is_ai_interview'>>;
 
   export interface InterviewFeedback {
     score: number;

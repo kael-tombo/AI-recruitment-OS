@@ -19,7 +19,7 @@ from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import StaticPool
-from sqlmodel import SQLModel
+from sqlmodel import SQLModel, select
 
 BACKEND_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 if BACKEND_DIR not in sys.path:
@@ -517,3 +517,15 @@ async def test_all_endpoints_require_auth(analytics_client: AsyncClient):
         assert resp.status_code == 401, (
             f"{path} should require auth, got {resp.status_code}"
         )
+
+
+@pytest.mark.asyncio
+async def test_interviewers_entered_by_name_count_for_the_right_people(analytics_client: AsyncClient, engine):
+    async with async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)() as session:
+        user = (await session.execute(select(User).where(User.full_name == "Alice Recruiter"))).scalars().one()
+        session.add(Interview(tenant_id=user.tenant_id, application_id="", candidate_id="c", job_id="j",
+                              interview_type="panel", interviewer_id="Alice Recruiter, Guest Person"))
+        await session.commit()
+    body = (await analytics_client.get("/analytics/recruiter-performance", headers=_auth(TENANT_A))).json()
+    scheduled = {row["recruiter_id"]: row["interviews_scheduled"] for row in body["recruiters"]}
+    assert scheduled[user.id] == 2 and scheduled["Guest Person"] == 1
