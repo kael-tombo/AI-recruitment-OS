@@ -136,7 +136,7 @@ export function Tabs({
         role="tablist"
         aria-orientation={orientation}
         className={cn(
-          orientation === 'horizontal' ? 'flex border-b border-gray-200' : 'flex flex-col border-r border-gray-200'
+          orientation === 'horizontal' ? 'flex overflow-x-auto overflow-y-hidden border-b border-gray-200 [&>button]:shrink-0 [&>button]:whitespace-nowrap' : 'flex flex-col border-r border-gray-200'
         )}
       >
         {tabs.map((tab, idx) => (

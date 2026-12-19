@@ -58,10 +58,10 @@ import {
 import type { Tab, TimelineItem } from '@/components';
 import { useLocaleStore, translate, translator, interpolate, formatDate, formatRelativeTime } from '@/stores/locale-store';
 import { ScoreCard } from '@/components/candidates/score-card';
-import {
-  ApplicationCard,
-  normalizeApplicationStage,
-} from '@/components/pipeline/application-card';
+import { OPEN_STATUSES, STATUS_NOTE, statusName } from '@/lib/candidates';
+import { STAGE, daysSince, waiting } from '@/lib/applications';
+import { useText } from '@/hooks/use-text';
+import type { ApplicationTypes } from '@/services/api/types';
 
 const STATUS_VARIANT: Record<string, 'info' | 'warning' | 'success' | 'purple' | 'default' | 'danger' | 'orange' | 'teal' | 'indigo' | 'pink'> = {
   active: 'info',
@@ -71,30 +71,10 @@ const STATUS_VARIANT: Record<string, 'info' | 'warning' | 'success' | 'purple' |
   hired: 'success',
   rejected: 'danger',
   new: 'default',
-  ppe: 'warning',
   shortlisted: 'orange',
   sourced: 'teal',
   withdrawn: 'default',
 };
-
-const STATUS_OPTIONS: Array<{ value: string; key: string; fallback: string }> = [
-  { value: 'new', key: 'jobKanban.stages.applied', fallback: 'New' },
-  { value: 'active', key: 'candidateDetail.modals.addToJob.stages.active', fallback: 'Active' },
-  { value: 'screening', key: 'jobKanban.stages.screening', fallback: 'Screening' },
-  { value: 'interviewing', key: 'jobKanban.stages.interview', fallback: 'Interviewing' },
-  { value: 'offer', key: 'jobKanban.stages.offer', fallback: 'Offer' },
-  { value: 'hired', key: 'jobKanban.stages.hired', fallback: 'Hired' },
-  { value: 'rejected', key: 'jobKanban.stages.rejected', fallback: 'Rejected' },
-];
-
-const PIPELINE_STAGES = [
-  { value: 'active', fallback: 'Active' },
-  { value: 'screening', fallback: 'Screening' },
-  { value: 'interview', fallback: 'Interview' },
-  { value: 'offer', fallback: 'Offer' },
-  { value: 'hired', fallback: 'Hired' },
-  { value: 'rejected', fallback: 'Rejected' },
-];
 
 const INTERVIEW_TYPES = [
   { value: 'phone', fallback: 'Phone screen' },
@@ -194,17 +174,6 @@ interface NoteItem {
   pinned?: boolean;
 }
 
-interface ApplicationItem {
-  job_id: string;
-  job_title: string;
-  company?: string;
-  status?: string;
-  stage?: string;
-  applied_at?: string;
-  updated_at?: string;
-  match_score?: number;
-}
-
 interface JobMatch {
   job_id: string;
   title: string;
@@ -230,10 +199,11 @@ type TabId = 'overview' | 'resume' | 'timeline' | 'notes' | 'applications' | 'sc
 export default function CandidateDetailPage({ params }: { params: { id: string } }) {
   const locale = useLocaleStore((s) => s.locale);
   const t = translator(locale);
+  const text = useText();
   const [candidate, setCandidate] = useState<CandidateDetail | null>(null);
   const [interviews, setInterviews] = useState<InterviewItem[]>([]);
   const [notes, setNotes] = useState<NoteItem[]>([]);
-  const [applications, setApplications] = useState<ApplicationItem[]>([]);
+  const [applications, setApplications] = useState<ApplicationTypes.OfCandidate[]>([]);
   const [matchResults, setMatchResults] = useState<JobMatch[]>([]);
   const [activity, setActivity] = useState<ActivityEntry[]>([]);
   const [jobs, setJobs] = useState<Array<{ id: string; title: string; company?: string }>>([]);
@@ -281,6 +251,11 @@ export default function CandidateDetailPage({ params }: { params: { id: string }
         if (Array.isArray(enrTags)) {
           setStarred(enrTags.includes('shortlisted'));
         }
+      }
+      try {
+        setApplications((await api.applications.ofCandidate(params.id)).data);
+      } catch {
+        setApplications([]);
       }
       try {
         const iv: any = await api.listInterviews({ candidate_id: params.id });
@@ -358,36 +333,6 @@ export default function CandidateDetailPage({ params }: { params: { id: string }
       cancelled = true;
     };
   }, [candidate]);
-
-  const applicationsDerived = useMemo<ApplicationItem[]>(() => {
-    if (!candidate) return [];
-    const fromMatches: ApplicationItem[] = matchResults.map((m) => ({
-      job_id: m.job_id,
-      job_title: m.title,
-      company: m.company,
-      status: 'matched',
-      stage: 'screening',
-      applied_at: candidate.created_at,
-      match_score: m.score,
-    }));
-    const knownJobIds = new Set(fromMatches.map((a) => a.job_id));
-    const fromPipeline = jobs
-      .filter((j) => !knownJobIds.has(j.id))
-      .slice(0, 10)
-      .map<ApplicationItem>((j) => ({
-        job_id: j.id,
-        job_title: j.title,
-        company: j.company,
-        status: 'sourced',
-        stage: 'active',
-        applied_at: candidate.created_at,
-      }));
-    return [...fromMatches, ...fromPipeline];
-  }, [candidate, matchResults, jobs]);
-
-  useEffect(() => {
-    setApplications(applicationsDerived);
-  }, [applicationsDerived]);
 
   const initials = useMemo(() => {
     if (!candidate?.full_name) return '?';
@@ -493,10 +438,9 @@ export default function CandidateDetailPage({ params }: { params: { id: string }
     if (!candidate || candidate.status === newStatus) return;
     setStatusUpdating(true);
     try {
-      const updated: any = await api.updateCandidate(candidate.id, { status: newStatus } as any);
-      const detail: CandidateDetail = updated?.data || updated;
-      setCandidate(detail);
-      push('success', interpolate(t('candidateDetail.statusChanged', 'Status changed to {status}'), { status: newStatus }));
+      await api.updateCandidate(candidate.id, { status: newStatus } as any);
+      setCandidate({ ...candidate, status: newStatus });
+      push('success', interpolate(t('candidateDetail.statusChanged', 'Status changed to {status}'), { status: text(statusName(newStatus)) }));
     } catch (err) {
       const e = err as APIError;
       push('error', e?.message || t('candidateDetail.statusChangeFailed', 'Failed to change status'));
@@ -535,21 +479,6 @@ export default function CandidateDetailPage({ params }: { params: { id: string }
 
   const handleAddToJob = () => {
     setAddToJobOpen(true);
-  };
-
-  const handleAddToPipeline = async () => {
-    if (!candidate) return;
-    setActionLoading('pipeline');
-    try {
-      await api.updateCandidate(candidate.id, { status: 'active' } as any);
-      push('success', t('candidateDetail.addedToPipeline', 'Added to pipeline'));
-      await load();
-    } catch (err) {
-      const e = err as APIError;
-      push('error', e?.message || t('candidateDetail.pipelineFailed', 'Failed to add to pipeline'));
-    } finally {
-      setActionLoading(null);
-    }
   };
 
   const handleAddNote = (body: string, title?: string, id?: string) => {
@@ -965,7 +894,7 @@ export default function CandidateDetailPage({ params }: { params: { id: string }
       {activeTab === 'applications' && (
         <ApplicationsTab
           applications={applications}
-          candidateId={candidate.id}
+          jobs={jobs}
           t={t}
         />
       )}
@@ -1085,6 +1014,7 @@ function StatusBadge({
 }) {
   const locale = useLocaleStore((s) => s.locale);
   const t = translator(locale);
+  const text = useText();
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
 
@@ -1107,7 +1037,7 @@ function StatusBadge({
         className="inline-flex items-center gap-1 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded-full"
       >
         <Badge variant={STATUS_VARIANT[status] || 'default'} dot>
-          {status}
+          {text(statusName(status))}
           <ChevronDown className="h-3 w-3 opacity-60" aria-hidden="true" />
         </Badge>
       </button>
@@ -1116,27 +1046,30 @@ function StatusBadge({
           role="listbox"
           className="absolute z-30 mt-1 min-w-[160px] rounded-lg border border-gray-200 dark:border-surface-700 bg-white dark:bg-surface-900 shadow-lg p-1"
         >
-          {STATUS_OPTIONS.map((s) => (
-            <li key={s.value}>
+          {OPEN_STATUSES.map((value) => (
+            <li key={value}>
               <button
                 type="button"
                 role="option"
-                aria-selected={s.value === status}
+                aria-selected={value === status}
                 onClick={() => {
-                  onChange(s.value);
+                  onChange(value);
                   setOpen(false);
                 }}
-                className={`flex w-full items-center justify-between gap-2 rounded-md px-2.5 py-1.5 text-left text-xs transition ${
-                  s.value === status
+                className={`flex w-full items-center justify-between gap-2 rounded-md px-2.5 py-1.5 text-left text-sm transition ${
+                  value === status
                     ? 'bg-blue-50 text-blue-700 dark:bg-brand-500/20 dark:text-brand-200'
                     : 'text-gray-700 hover:bg-gray-50 dark:text-gray-200 dark:hover:bg-surface-800'
                 }`}
               >
-                <span>{translate(locale, s.key, s.fallback)}</span>
-                {s.value === status && <CheckCircle2 className="h-3 w-3" aria-hidden="true" />}
+                <span>{text(statusName(value))}</span>
+                {value === status && <CheckCircle2 className="h-3 w-3" aria-hidden="true" />}
               </button>
             </li>
           ))}
+          <li role="presentation" className="mt-1 max-w-[220px] border-t border-site-line px-2.5 py-2 text-sm text-site-muted">
+            {text(STATUS_NOTE)}
+          </li>
         </ul>
       )}
       <span className="sr-only">{t('candidateDetail.tabs.overview', 'Overview')}</span>
@@ -1745,13 +1678,14 @@ function NotesTab({
 
 function ApplicationsTab({
   applications,
-  candidateId,
+  jobs,
   t,
 }: {
-  applications: ApplicationItem[];
-  candidateId: string;
+  applications: ApplicationTypes.OfCandidate[];
+  jobs: Array<{ id: string; title: string }>;
   t: (k: string, fb?: string) => string;
 }) {
+  const text = useText();
   if (applications.length === 0) {
     return (
       <Card>
@@ -1766,46 +1700,21 @@ function ApplicationsTab({
   }
 
   return (
-    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-      {applications.map((a) => {
-        const stage = normalizeApplicationStage(a.stage || a.status);
-        const score = typeof a.match_score === 'number' ? a.match_score : null;
-        const ref = a.updated_at || a.applied_at;
-        const refDate = ref ? new Date(ref) : null;
-        const daysInStage =
-          refDate && !isNaN(refDate.getTime())
-            ? Math.max(0, Math.floor((Date.now() - refDate.getTime()) / 86_400_000))
-            : 0;
-        const application = {
-          id: `${a.job_id}-${a.applied_at || a.job_id}`,
-          candidate_id: candidateId,
-          candidate_name: a.job_title || t('candidateDetail.applications.viewJob', 'View job'),
-          job_id: a.job_id,
-          job_title: a.job_title,
-          job_company: a.company ?? null,
-          stage,
-          status_raw: a.status,
-          score,
-          days_in_stage: daysInStage,
-          applied_at: a.applied_at || null,
-          last_activity_at: a.updated_at || a.applied_at || null,
-        };
-        return (
-          <div key={`${a.job_id}-${a.applied_at || ''}`}>
-            <ApplicationCard
-              application={application as any}
-              variant="list"
-              showJob
-              onClick={(app) => {
-                if (typeof window !== 'undefined') {
-                  window.location.href = `/dashboard/jobs/${app.job_id}?tab=applicants`;
-                }
-              }}
-            />
-          </div>
-        );
-      })}
-    </div>
+    <ul className="divide-y divide-site-line rounded-lg border border-site-line">
+      {applications.map((application) => (
+        <li key={application.id} className="flex flex-wrap items-center justify-between gap-x-6 gap-y-1 px-4 py-3">
+          <Link
+            href={`/dashboard/reviews/${application.id}`}
+            className="flex min-h-11 items-center font-semibold text-site-accent underline-offset-4 hover:underline"
+          >
+            {jobs.find((job) => job.id === application.job_id)?.title ?? text({ en: 'Open the review', fr: 'Ouvrir l’examen' })}
+          </Link>
+          <span className="text-site-muted">
+            {text(STAGE[application.stage])} · {text(waiting(daysSince(application.last_stage_change)))}
+          </span>
+        </li>
+      ))}
+    </ul>
   );
 }
 
@@ -2333,14 +2242,12 @@ function AddToJobModal({
   const locale = useLocaleStore((s) => s.locale);
   const [search, setSearch] = useState('');
   const [selectedJob, setSelectedJob] = useState<string>('');
-  const [stage, setStage] = useState('active');
   const [adding, setAdding] = useState(false);
 
   useEffect(() => {
     if (!open) {
       setSearch('');
       setSelectedJob('');
-      setStage('active');
     }
   }, [open]);
 
@@ -2359,29 +2266,10 @@ function AddToJobModal({
     }
     setAdding(true);
     try {
-      try {
-        const j: any = await api.getJob(selectedJob);
-        const detail = j?.data || j;
-        if (Array.isArray(detail?.applicants)) {
-          const exists = detail.applicants.some((a: any) => String(a.id) === String(candidate.id));
-          if (exists) {
-            onError(t('candidateDetail.modals.addToJob.addFailed', 'Failed to add to job'));
-            setAdding(false);
-            return;
-          }
-        }
-      } catch {
-        /* continue */
-      }
-      await api.updateCandidate(candidate.id, { status: stage as any } as any);
+      await api.applications.add(candidate.id, selectedJob);
       onAdded();
     } catch (err) {
-      const e = err as APIError;
-      if (e?.status && e.status >= 400 && e.status < 500) {
-        onAdded();
-      } else {
-        onError(e?.message || t('candidateDetail.modals.addToJob.addFailed', 'Failed to add to job'));
-      }
+      onError((err as APIError)?.message || t('candidateDetail.modals.addToJob.addFailed', 'Failed to add to job'));
     } finally {
       setAdding(false);
     }
@@ -2462,15 +2350,6 @@ function AddToJobModal({
             )}
           </div>
         </div>
-        <SelectField
-          label={t('candidateDetail.modals.addToJob.stage', 'Pipeline stage')}
-          value={stage}
-          onChange={(e) => setStage(e.target.value)}
-          options={PIPELINE_STAGES.map((s) => ({
-            value: s.value,
-            label: translate(locale, `candidateDetail.modals.addToJob.stages.${s.value}`, s.fallback),
-          }))}
-        />
       </div>
     </Modal>
   );

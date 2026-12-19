@@ -212,8 +212,12 @@ class APIClient {
         body: JSON.stringify(data),
       }),
     logout: async () => {
-      await this.request<AuthTypes.LogoutResponse>('/auth/logout', { method: 'POST' });
-      this.setToken(null);
+      try {
+        await this.request<AuthTypes.LogoutResponse>('/auth/logout', { method: 'POST' });
+      } finally {
+        // Signing out must work here even when the server cannot be reached.
+        this.setToken(null);
+      }
     },
     verifyEmail: (data: AuthTypes.VerifyEmailRequest) =>
       this.request<MessageResponse>('/auth/verify-email', { method: 'POST', body: JSON.stringify(data) }),
@@ -503,6 +507,8 @@ class APIClient {
   applications = {
     list: (params?: Record<string, string>) => this.request<ApplicationTypes.List>('/reviews', { params }),
     get: (id: string) => this.request<ApplicationTypes.Detail>(`/reviews/${id}`),
+    ofCandidate: (candidateId: string) =>
+      this.request<{ data: ApplicationTypes.OfCandidate[] }>(`/candidates/${candidateId}/applications`),
     add: (candidateId: string, jobId: string) =>
       this.request<{ id: string }>(`/candidates/${candidateId}/apply`, {
         method: 'POST',

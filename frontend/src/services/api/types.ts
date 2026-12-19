@@ -643,6 +643,13 @@ export namespace ApplicationTypes {
   export type Stage = 'applied' | 'screening' | 'interview' | 'offer' | 'hired' | 'rejected';
   export type Source = 'resume' | 'work_sample' | 'interview' | 'reference' | 'other';
 
+  export interface OfCandidate {
+    id: UUID;
+    job_id: UUID;
+    stage: Stage;
+    last_stage_change: ISODateString;
+  }
+
   export interface Summary {
     id: UUID;
     candidate_id: UUID;
