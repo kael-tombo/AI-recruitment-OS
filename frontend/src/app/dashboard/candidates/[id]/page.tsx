@@ -135,6 +135,7 @@ interface CandidateDetail {
   created_at?: string;
   updated_at?: string;
   enrichment?: Record<string, unknown> | null;
+  shortlisted?: boolean;
   profile?: {
     summary?: string;
     experience?: Array<{
@@ -247,41 +248,23 @@ export default function CandidateDetailPage({ params }: { params: { id: string }
         setCandidate(null);
       } else {
         setCandidate(detail);
-        const enrTags = (detail.enrichment as any)?.tags;
-        if (Array.isArray(enrTags)) {
-          setStarred(enrTags.includes('shortlisted'));
-        }
+        setStarred(!!detail.shortlisted);
       }
-      try {
-        setApplications((await api.applications.ofCandidate(params.id)).data);
-      } catch {
-        setApplications([]);
-      }
-      try {
-        const iv: any = await api.listInterviews({ candidate_id: params.id });
-        const items = iv?.data?.items || iv?.items || iv?.data || iv || [];
-        setInterviews(Array.isArray(items) ? items : []);
-      } catch {
-        setInterviews([]);
-      }
-      try {
-        const jl: any = await api.listJobs({ limit: '100' });
-        const jItems = jl?.data?.items || jl?.items || jl?.data || jl || [];
-        setJobs(
-          Array.isArray(jItems)
-            ? jItems.filter((j: any) => j?.id).map((j: any) => ({ id: String(j.id), title: j.title || '', company: j.company }))
-            : []
-        );
-      } catch {
-        setJobs([]);
-      }
-      try {
-        const aRes: any = await api.listActivityFeed({ target_id: params.id, page_size: 50 });
-        const aItems = aRes?.data || aRes?.items || [];
-        setActivity(Array.isArray(aItems) ? aItems : []);
-      } catch {
-        setActivity([]);
-      }
+      const list = (r: any): any[] => {
+        const items = r?.data?.items || r?.items || r?.data || r;
+        return Array.isArray(items) ? items : [];
+      };
+      const orEmpty = (request: Promise<any>) => request.then(list, () => []);
+      const [applied, held, open, feed] = await Promise.all([
+        orEmpty(api.applications.ofCandidate(params.id)),
+        orEmpty(api.listInterviews({ candidate_id: params.id })),
+        orEmpty(api.listJobs({ limit: '100' })),
+        orEmpty(api.listActivityFeed({ target_id: params.id, page_size: 50 })),
+      ]);
+      setApplications(applied);
+      setInterviews(held);
+      setJobs(open.filter((j) => j?.id).map((j) => ({ id: String(j.id), title: j.title || '', company: j.company })));
+      setActivity(feed);
     } catch (err) {
       const e = err as APIError;
       if (e?.status === 404) {
@@ -454,18 +437,12 @@ export default function CandidateDetailPage({ params }: { params: { id: string }
     const next = !starred;
     setStarred(next);
     try {
-      const tags = Array.isArray((candidate.enrichment as any)?.tags) ? (candidate.enrichment as any).tags as string[] : [];
-      const nextTags = next
-        ? Array.from(new Set([...tags, 'shortlisted']))
-        : tags.filter((tg) => tg !== 'shortlisted');
-      const updated: any = await api.updateCandidate(candidate.id, { profile: { ...(candidate.profile as any), tags: nextTags } } as any);
-      const detail: CandidateDetail = updated?.data || updated;
-      setCandidate(detail);
+      await api.updateCandidate(candidate.id, { shortlisted: next });
       push('success', next ? t('candidateDetail.shortlistAdded', 'Added to shortlist') : t('candidateDetail.shortlistRemoved', 'Removed from shortlist'));
     } catch (err) {
       setStarred(!next);
       const e = err as APIError;
-      push('error', e?.message || t('candidateDetail.pipelineFailed', 'Failed to update shortlist'));
+      push('error', e?.message || text({ en: 'The shortlist was not changed.', fr: 'La présélection n’a pas changé.' }));
     }
   };
 

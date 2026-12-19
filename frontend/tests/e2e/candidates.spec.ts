@@ -69,6 +69,28 @@ test('adding someone to a job creates one application', async ({ page, signedIn 
   await expect(page.getByText('already applied to this job')).toBeVisible();
 });
 
+test('the shortlist is kept, shown in the list, and can be undone', async ({ page, signedIn }) => {
+  const person = `/dashboard/candidates/${signedIn.candidateId}`;
+  await page.goto(person);
+  await page.getByRole('button', { name: 'Shortlist', exact: true }).click();
+  await expect(page.getByText('Added to shortlist')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Aina Test', level: 1 })).toBeVisible();
+
+  await page.goto('/dashboard/candidates');
+  const list = page.locator('[data-tour="candidates-table"]');
+  await expect(list).toContainText('Bao Sample');
+  await page.getByRole('group', { name: 'Shortlist' }).getByRole('button', { name: 'Shortlisted' }).click();
+  await expect(list).not.toContainText('Bao Sample');
+  await expect(list).toContainText('Aina Test');
+
+  await page.goto(person);
+  const saved = page.waitForResponse((r) => r.request().method() === 'PUT' && r.ok());
+  await page.getByRole('button', { name: 'Remove from shortlist' }).click();
+  await saved;
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'Shortlist', exact: true })).toBeVisible();
+});
+
 test('an unknown candidate is reported as missing', async ({ page }) => {
   await page.goto('/dashboard/candidates/does-not-exist');
   await expect(page.getByText(/not found/i).first()).toBeVisible();

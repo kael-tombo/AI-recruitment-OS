@@ -58,6 +58,7 @@ interface Candidate {
   updated_at?: string;
   last_activity_at?: string;
   notes?: string | null;
+  shortlisted?: boolean;
 }
 
 export default function CandidatesPage() {
@@ -234,6 +235,12 @@ export default function CandidatesPage() {
         })),
       },
       {
+        key: 'shortlist',
+        label: t('candidateDetail.starShortlist', 'Shortlist'),
+        type: 'multiselect',
+        options: [{ value: 'yes', label: t('candidateDetail.starred', 'Shortlisted') }],
+      },
+      {
         key: 'location',
         label: t('candidates.filter.location', 'Location'),
         type: 'text',
@@ -273,7 +280,9 @@ export default function CandidatesPage() {
     const tagFilter = filterValues.tags;
     const locationFilter = filterValues.location;
     const experienceFilter = filterValues.experience;
+    const shortlistFilter = filterValues.shortlist;
     return candidates.filter((c) => {
+      if (Array.isArray(shortlistFilter) && shortlistFilter.length > 0 && !c.shortlisted) return false;
       if (
         Array.isArray(statusFilter) &&
         statusFilter.length > 0 &&
@@ -414,7 +423,15 @@ export default function CandidatesPage() {
             {c.full_name?.split(' ').map((n) => n[0]).join('').slice(0, 2)}
           </div>
           <div>
-            <p className="font-medium text-gray-900 dark:text-gray-100">{c.full_name}</p>
+            <p className="flex items-center gap-1.5 font-medium text-gray-900 dark:text-gray-100">
+              {c.full_name}
+              {c.shortlisted && (
+                <>
+                  <Star className="h-3.5 w-3.5 fill-current text-site-accent" aria-hidden="true" />
+                  <span className="sr-only">{t('candidateDetail.starred', 'Shortlisted')}</span>
+                </>
+              )}
+            </p>
             <p className="text-xs text-gray-500 dark:text-gray-400">{c.email}</p>
           </div>
         </div>

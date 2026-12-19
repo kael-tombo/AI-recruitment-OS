@@ -328,3 +328,19 @@ async def test_two_decisions_for_one_job_stop_the_merge(http, sessions):
     refused = await _merge(http)
     assert refused.status_code == 409 and "both_decided" in refused.text
     assert {row["candidate_id"] for row in (await http.get(URL)).json()["data"]} == {"c1", "c2"}
+
+
+async def test_the_shortlist_is_kept_beside_other_tags_and_survives_a_merge(http, sessions):
+    async def shortlisted():
+        listed = (await http.get("/api/v1/candidates/")).json()["data"]
+        return (await http.get("/api/v1/candidates/c1")).json()["shortlisted"], {r["id"]: r["shortlisted"] for r in listed}["c1"]
+
+    await http.post("/api/v1/bulk/candidates/add-tag", json={"ids": ["c1"], "tag": "priority"})
+    for on in (True, False):
+        assert (await http.put("/api/v1/candidates/c1", json={"shortlisted": on})).status_code == 200
+        assert await shortlisted() == (on, on)
+    async with sessions() as session:
+        assert json.loads((await session.get(Candidate, "c1")).tags) == ["priority"]
+    await _duplicate(sessions)
+    await http.put("/api/v1/candidates/c2", json={"shortlisted": True})
+    assert (await _merge(http)).json()["primary"]["shortlisted"] is True

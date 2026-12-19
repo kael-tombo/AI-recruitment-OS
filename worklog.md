@@ -523,3 +523,24 @@ evidence, decisions, interviews, offers and consents pointing at nobody.
 Limits: no screen offers a merge yet. The duplicate's profile, skills, work
 history, talent pools, email sequences and AI screening results are not moved.
 Records orphaned by earlier merges are not repaired.
+
+## Batch 12 — 2026-12-19 — The shortlist is saved
+
+"Shortlist" sent its change in a field the API ignored and reported success. It
+is now stored in the candidate's existing tags (no migration), shown with a star
+in the candidate list, and the list can be filtered by it. A merge keeps it. The
+candidate page loads its four lists at the same time instead of one by one.
+
+| Check | Result |
+| --- | --- |
+| `pytest` review, duplicate detection, bulk operations | 86 passed |
+| `npm run build` | exit 0 |
+| `npx playwright test`, production build, real API and Postgres | 55 passed |
+
+The first browser run had 2 failures: the candidate page was still loading after
+10 s, just after the server started. They passed after the loading change; the
+exact cause of that delay was not measured.
+
+Limits: the shortlist is one mark per candidate for the whole workspace, not per
+job or per person. The candidate page reads API times as local time, so "Last
+updated" is wrong by the time zone.

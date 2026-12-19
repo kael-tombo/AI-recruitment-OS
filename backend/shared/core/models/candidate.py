@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import uuid
 from datetime import datetime, timezone
 from enum import Enum
@@ -32,6 +33,9 @@ class CandidateStatus(str, Enum):
     WITHDRAWN = "withdrawn"
 
 
+SHORTLIST_TAG = "shortlisted"
+
+
 class Candidate(SQLModel, table=True):
     __tablename__ = "candidates"
 
@@ -53,6 +57,21 @@ class Candidate(SQLModel, table=True):
     resume_file_size: int | None = None
     created_at: datetime = SQLField(default_factory=lambda: datetime.now(timezone.utc).replace(tzinfo=None).replace(tzinfo=None))
     updated_at: datetime = SQLField(default_factory=lambda: datetime.now(timezone.utc).replace(tzinfo=None).replace(tzinfo=None))
+
+    def tag_list(self) -> list[str]:
+        try:
+            tags = json.loads(self.tags or "[]")
+        except ValueError:
+            return []
+        return [str(tag) for tag in tags] if isinstance(tags, list) else []
+
+    def set_shortlisted(self, on: bool) -> None:
+        """The workspace's own mark. It says nothing about a hiring decision."""
+        others = [tag for tag in self.tag_list() if tag != SHORTLIST_TAG]
+        self.tags = json.dumps([*others, SHORTLIST_TAG] if on else others)
+
+    def is_shortlisted(self) -> bool:
+        return SHORTLIST_TAG in self.tag_list()
 
 
 class CandidateProfile(SQLModel, table=True):

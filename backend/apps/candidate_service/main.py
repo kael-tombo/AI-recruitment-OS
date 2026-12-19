@@ -107,6 +107,7 @@ class CandidateUpdateRequest(BaseModel):
     seniority_level: str | None = None
     years_experience: int | None = None
     notes: str | None = None
+    shortlisted: bool | None = None
 
 
 # ── Response Models ─────────────────────────────────────────────────────────────
@@ -124,6 +125,7 @@ class CandidateSummary(BaseModel):
     seniority_level: str | None = None
     years_experience: int | None = None
     location: str | None = None
+    shortlisted: bool = False
     created_at: datetime
 
     model_config = {"from_attributes": True}
@@ -163,6 +165,7 @@ class CandidateDetailResponse(BaseModel):
     notes: str | None = None
     skills: list[SkillInfo] = []
     profile: CandidateProfileData | None = None
+    shortlisted: bool = False
     created_at: datetime
     updated_at: datetime
 
@@ -517,6 +520,7 @@ async def list_candidates(
                 seniority_level=c.location,  # simplified
                 years_experience=None,
                 location=c.location,
+                shortlisted=c.is_shortlisted(),
                 created_at=c.created_at,
             )
             for c in candidates
@@ -564,6 +568,7 @@ async def get_candidate(
         status=candidate.status.value if hasattr(candidate.status, 'value') else candidate.status,
         source=candidate.source,
         notes=candidate.notes,
+        shortlisted=candidate.is_shortlisted(),
         skills=[
             SkillInfo(name=skill.name, proficiency=cs.proficiency, years_used=cs.years_used)
             for cs, skill in skills_rows
@@ -682,6 +687,7 @@ async def update_candidate(
     status_val = update_data.pop("status", None)
     seniority_val = update_data.pop("seniority_level", None)
     years_val = update_data.pop("years_experience", None)
+    shortlisted = update_data.pop("shortlisted", None)
 
     for field, value in update_data.items():
         setattr(candidate, field, value)
@@ -690,6 +696,9 @@ async def update_candidate(
         if await status_needs_decision(db, candidate, status_val):
             raise HTTPException(status.HTTP_409_CONFLICT, DECISION_REQUIRED)
         candidate.status = status_val
+
+    if shortlisted is not None:
+        candidate.set_shortlisted(shortlisted)
 
     candidate.updated_at = datetime.now(timezone.utc).replace(tzinfo=None)
     db.add(candidate)
@@ -2220,6 +2229,9 @@ async def merge_candidates_endpoint(
         if new_value is not None and getattr(primary, field_name, None) != new_value:
             setattr(primary, field_name, new_value)
 
+    if secondary.is_shortlisted():
+        primary.set_shortlisted(True)
+
     # The status is the primary's, unless the moved applications say more:
     # ``merge_hiring_record`` has already made it follow them.
     primary.updated_at = datetime.now(timezone.utc).replace(tzinfo=None)
@@ -2322,6 +2334,7 @@ async def _build_candidate_detail(
         status=candidate.status.value if hasattr(candidate.status, "value") else candidate.status,
         source=candidate.source,
         notes=candidate.notes,
+        shortlisted=candidate.is_shortlisted(),
         skills=[
             SkillInfo(name=skill.name, proficiency=cs.proficiency, years_used=cs.years_used)
             for cs, skill in skills_rows
