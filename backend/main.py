@@ -172,6 +172,8 @@ async def airos_exception_handler(request: Request, exc: AIROSException):
 async def health_check():
     checks = await health_checker.check_all()
     overall_status = "healthy" if all(c["status"] == "healthy" for c in checks.values()) else "degraded"
+    if settings.is_production:  # public route: error texts name hosts and versions
+        checks = {name: {"status": check["status"]} for name, check in checks.items()}
     return {
         "status": overall_status,
         "version": settings.APP_VERSION,

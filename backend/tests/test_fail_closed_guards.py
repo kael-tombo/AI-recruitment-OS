@@ -254,3 +254,13 @@ async def test_ppe_session_survives_a_restart(tmp_path):
         assert response.status_code == 200, response.text
         assert response.json()["hints_used"] == 1
     await second.dispose()
+
+
+@pytest.mark.asyncio
+async def test_production_without_a_mail_server_does_not_pretend_to_send(monkeypatch, capsys, caplog):
+    from apps.mailing_service import main as mailing
+
+    monkeypatch.setattr(mailing, "settings", mailing.settings.model_copy(update={"ENVIRONMENT": "production"}))
+    record = await mailing.EmailService().send_email("a@example.com", "Reset", "<p>secret-link</p>", "secret-link")
+    assert record["status"] == "failed"
+    assert "secret-link" not in capsys.readouterr().out + caplog.text + str(record)
