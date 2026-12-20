@@ -98,7 +98,7 @@ def _make_docx(lines: list[str]) -> bytes:
         zf.writestr(
             "_rels/.rels",
             "<?xml version='1.0' encoding='UTF-8' standalone='yes'?>"
-            "<Relationships xmlns='http://schemas.openxmlformats.org/officeDocument/2006/relationships'>"
+            "<Relationships xmlns='http://schemas.openxmlformats.org/package/2006/relationships'>"
             "<Relationship Id='rId1' "
             "Type='http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument' "
             "Target='word/document.xml'/>"
@@ -114,23 +114,15 @@ def _make_docx(lines: list[str]) -> bytes:
 
 
 def _make_pdf(lines: list[str]) -> bytes:
-    """Render a real PDF with ``reportlab`` -- the file we ship to the parser
-    is therefore a valid PDF, not a hand-rolled byte sequence."""
-    from reportlab.lib.pagesizes import LETTER
-    from reportlab.pdfgen import canvas
+    """Render a real PDF, not a hand-rolled byte sequence."""
+    import fitz
 
-    buf = io.BytesIO()
-    c = canvas.Canvas(buf, pagesize=LETTER)
-    width, height = LETTER
-    y = height - 72
-    for line in lines:
-        c.drawString(72, y, line)
-        y -= 16
-        if y < 72:
-            c.showPage()
-            y = height - 72
-    c.save()
-    return buf.getvalue()
+    doc = fitz.open()
+    page = doc.new_page()
+    page.insert_text((72, 72), lines, fontsize=11)
+    content = doc.tobytes()
+    doc.close()
+    return content
 
 
 # ── Engine / app fixtures ──────────────────────────────────────────────────
@@ -648,3 +640,27 @@ async def test_resume_tenant_isolation(client, seeded_candidate, engine):
     assert (
         await client.delete(f"/api/v1/candidates/{cid}/resume", headers=headers_b)
     ).status_code == 404
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("name, content", [("bad.docx", b"PK\x03\x04 broken"), ("bad.pdf", b"%PDF-1.4 broken")])
+async def test_damaged_file_is_refused_and_keeps_the_old_resume(client, seeded_candidate, name, content):
+    url = f"/api/v1/candidates/{seeded_candidate['candidate_id']}/resume"
+    headers = seeded_candidate["headers"]
+    good = _make_docx(["keep@example.com"])
+    r = await client.post(url, headers=headers, files={"file": ("good.docx", good, "application/octet-stream")})
+    assert r.status_code == 201
+
+    r = await client.post(url, headers=headers, files={"file": (name, content, "application/octet-stream")})
+    assert r.status_code == 422
+
+    kept = await client.get(url, headers=headers)
+    assert kept.status_code == 200
+    assert base64.b64decode(kept.json()["content_base64"]) == good
+
+
+def test_experience_from_an_open_date_range():
+    from datetime import datetime
+
+    start = datetime.now().year - 4
+    assert extract_experience_years(f"Work\nBackend engineer {start}-present") == 4

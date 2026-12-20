@@ -40,7 +40,7 @@ async def engine():
     from sqlalchemy import MetaData
     from sqlmodel import SQLModel
     from shared.core.models.compliance import (
-        AuditEntry, ConsentRecord, DataExportRequest, DataDeletionRequest,
+        ConsentRecord, DataExportRequest, DataDeletionRequest,
     )
     from shared.core.models.candidate import Candidate, CandidateProfile
     from shared.core.models.identity import User

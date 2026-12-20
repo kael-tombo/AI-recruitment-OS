@@ -43,7 +43,7 @@ class TestFallbackEvaluation:
         assert "weaknesses" in ev
         assert "improvements" in ev
         assert "overall_feedback" in ev
-        assert 1 <= ev["score"] <= 10
+        assert ev["score"] is None  # no model answered, so there is no score to show
 
 
 class TestFallbackPrep:
@@ -105,7 +105,7 @@ class TestEngineAsync:
                 candidate_answer="A",
                 job_context="ctx",
             )
-        assert result["score"] == 5
+        assert result["score"] is None
         assert "overall_feedback" in result
 
     @pytest.mark.asyncio

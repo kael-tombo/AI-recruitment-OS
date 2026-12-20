@@ -16,9 +16,12 @@ Covers:
 """
 from __future__ import annotations
 
+import asyncio
 import os
 import sys
+import time
 from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
 from typing import AsyncGenerator
 from uuid import uuid4
 
@@ -101,6 +104,22 @@ async def db_override(engine):
     return _install
 
 
+@pytest.fixture(autouse=True)
+def broker(monkeypatch):
+    """Stand in for Celery's broker, so the tests do not need Redis."""
+    from shared.jobs.celery_app import celery_app
+
+    sent: list[str] = []
+
+    def send_task(name, **_options):
+        sent.append(name)
+        return SimpleNamespace(id=str(uuid4()))
+
+    monkeypatch.setattr(celery_app, "send_task", send_task)
+    monkeypatch.setattr(celery_app.control, "revoke", lambda *a, **k: None)
+    return sent
+
+
 @pytest_asyncio.fixture
 async def jq_client(db_override) -> AsyncGenerator[AsyncClient, None]:
     from apps.job_queue.main import router
@@ -132,6 +151,30 @@ async def test_enqueue_job(jq_client):
     assert body["tenant_id"] == "tenant-A"
     assert body["priority"] == "medium"
     assert body["payload"]["report_type"] == "daily"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("hangs", [False, True])
+async def test_a_dead_broker_queues_nothing_and_blocks_nobody(jq_client, monkeypatch, hangs):
+    from apps.job_queue import main as job_queue
+    from shared.jobs.celery_app import celery_app
+
+    def send_task(*_args, **_options):
+        if hangs:
+            time.sleep(1)
+        raise ConnectionError("no broker")
+
+    monkeypatch.setattr(celery_app, "send_task", send_task)
+    monkeypatch.setattr(job_queue, "DISPATCH_TIMEOUT_SECONDS", 0.2)
+    admin = _auth("tenant-A", "adminA", "admin")
+
+    enqueue = asyncio.create_task(
+        jq_client.post("/api/v1/jobs/queue", json={"task_name": VALID_TASK, "payload": {}}, headers=admin)
+    )
+    await asyncio.sleep(0.05)
+    assert (await jq_client.get("/api/v1/jobs/health")).status_code == 200
+    assert (await enqueue).status_code == 503
+    assert (await jq_client.get("/api/v1/jobs/queue", headers=admin)).json()["total"] == 0
 
 
 @pytest.mark.asyncio

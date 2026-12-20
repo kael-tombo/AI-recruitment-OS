@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import os
 import sys
+from functools import partial
 from typing import Iterator
 from uuid import uuid4
 
@@ -37,7 +38,7 @@ if _BACKEND_DIR not in sys.path:
 
 
 from shared.core.security import create_access_token  # noqa: E402
-from shared.realtime.broadcaster import broadcaster  # noqa: E402
+from shared.realtime.broadcaster import broadcaster, event_room  # noqa: E402
 
 
 # ── Markers & shared fixtures ───────────────────────────────────────────────
@@ -150,8 +151,8 @@ class TestBroadcasterBroadcast:
 
         ws_a = FakeWebSocket()
         ws_b = FakeWebSocket()
-        client.portal.call(broadcaster.connect, "alice", ws_a, tenant_id="t1")
-        client.portal.call(broadcaster.connect, "bob", ws_b, tenant_id="t2")
+        client.portal.call(partial(broadcaster.connect, tenant_id="t1"), "alice", ws_a)
+        client.portal.call(partial(broadcaster.connect, tenant_id="t2"), "bob", ws_b)
 
         n = client.portal.call(broadcaster.broadcast, "candidate.created", {"id": "c1"})
         assert n == 2
@@ -174,12 +175,10 @@ class TestBroadcasterBroadcast:
 
         ws_a = FakeWebSocket()
         ws_b = FakeWebSocket()
-        client.portal.call(broadcaster.connect, "alice", ws_a, tenant_id="t1")
-        client.portal.call(broadcaster.connect, "bob", ws_b, tenant_id="t2")
+        client.portal.call(partial(broadcaster.connect, tenant_id="t1"), "alice", ws_a)
+        client.portal.call(partial(broadcaster.connect, tenant_id="t2"), "bob", ws_b)
 
-        n = client.portal.call(
-            broadcaster.broadcast, "job.created", {"id": "j1"}, tenant_id="t1"
-        )
+        n = client.portal.call(partial(broadcaster.broadcast, tenant_id="t1"), "job.created", {"id": "j1"})
         assert n == 1
         assert ws_a.sent == [{"event": "job.created", "data": {"id": "j1"}}]
         assert ws_b.sent == []
@@ -201,14 +200,12 @@ class TestBroadcasterBroadcast:
         ws_alice1 = FakeWebSocket()
         ws_alice2 = FakeWebSocket()
         ws_bob = FakeWebSocket()
-        client.portal.call(broadcaster.connect, "alice", ws_alice1, tenant_id="t1")
-        client.portal.call(broadcaster.connect, "alice", ws_alice2, tenant_id="t1")
-        client.portal.call(broadcaster.connect, "bob", ws_bob, tenant_id="t1")
+        client.portal.call(partial(broadcaster.connect, tenant_id="t1"), "alice", ws_alice1)
+        client.portal.call(partial(broadcaster.connect, tenant_id="t1"), "alice", ws_alice2)
+        client.portal.call(partial(broadcaster.connect, tenant_id="t1"), "bob", ws_bob)
 
-        n = client.portal.call(
-            broadcaster.send_to_user,
-            "alice", "notification.created", {"id": "n1"}, tenant_id="t1",
-        )
+        n = client.portal.call(partial(broadcaster.send_to_user, tenant_id="t1"),
+            "alice", "notification.created", {"id": "n1"})
         assert n == 2
         assert ws_alice1.sent == [
             {"event": "notification.created", "data": {"id": "n1"}}
@@ -234,13 +231,11 @@ class TestBroadcasterBroadcast:
 
         ws_t1 = FakeWebSocket()
         ws_t2 = FakeWebSocket()
-        client.portal.call(broadcaster.connect, "alice", ws_t1, tenant_id="t1")
-        client.portal.call(broadcaster.connect, "alice", ws_t2, tenant_id="t2")
+        client.portal.call(partial(broadcaster.connect, tenant_id="t1"), "alice", ws_t1)
+        client.portal.call(partial(broadcaster.connect, tenant_id="t2"), "alice", ws_t2)
 
-        n = client.portal.call(
-            broadcaster.send_to_user,
-            "alice", "candidate.created", {"id": "c1"}, tenant_id="t1",
-        )
+        n = client.portal.call(partial(broadcaster.send_to_user, tenant_id="t1"),
+            "alice", "candidate.created", {"id": "c1"})
         assert n == 1
         assert ws_t1.sent == [{"event": "candidate.created", "data": {"id": "c1"}}]
         assert ws_t2.sent == []
@@ -260,16 +255,14 @@ class TestBroadcasterBroadcast:
                 self.sent.append(data)
 
         ws = FakeWebSocket()
-        client.portal.call(broadcaster.connect, "alice", ws, tenant_id="t1")
+        client.portal.call(partial(broadcaster.connect, tenant_id="t1"), "alice", ws)
         assert client.portal.call(broadcaster.is_connected, "alice")
 
         removed = client.portal.call(broadcaster.disconnect, "alice", ws)
         assert removed == 1
         assert not client.portal.call(broadcaster.is_connected, "alice")
 
-        n = client.portal.call(
-            broadcaster.send_to_user, "alice", "x.y", {}, tenant_id="t1"
-        )
+        n = client.portal.call(partial(broadcaster.send_to_user, tenant_id="t1"), "alice", "x.y", {})
         assert n == 0
 
 
@@ -291,12 +284,9 @@ class TestDashboardSubscription:
             assert "candidate.created" in ack["events"]
 
             # Server-side broadcaster emits the event to this user only.
-            n = client.portal.call(
-                broadcaster.broadcast,
+            n = client.portal.call(partial(broadcaster.broadcast, tenant_id="acme"),
                 "candidate.created",
-                {"id": "c-42", "name": "Ada"},
-                tenant_id="acme",
-            )
+                {"id": "c-42", "name": "Ada"})
             assert n == 1
 
             event = ws.receive_json()
@@ -318,22 +308,8 @@ class TestDashboardSubscription:
             assert ack["type"] == "unsubscribed"
             assert ack["channel"] == "candidates"
 
-            # After unsubscribing, the user has left the event room, so a
-            # tenant-wide broadcast of an unrelated event should not deliver
-            # the candidates event.  We instead broadcast a NON-candidate
-            # event and verify it does NOT show up over this socket — the
-            # user is still in the tenant room but not in
-            # tenant:acme:event:candidate.created, so send_to_user is the
-            # reliable check.
-            ws.send_json({"action": "ping"})  # drain any pending frame
-            pong = ws.receive_json()
-            assert pong["type"] == "pong"
-
-            n = client.portal.call(
-                broadcaster.send_to_user,
-                "alice", "candidate.created", {"id": "c-99"}, tenant_id="acme",
-            )
-            assert n == 0  # user is not subscribed to the event room
+            room = event_room("acme", "candidate.created")
+            assert not broadcaster._connections_in_rooms((room,))
 
     def test_ping_pong_round_trip(self, client: TestClient):
         token = _make_token(user_id="alice", tenant_id="acme")
@@ -372,12 +348,9 @@ class TestTenantIsolation:
                 ws_b.send_json({"action": "subscribe", "channel": "candidates"})
                 ws_b.receive_json()  # ack
 
-                n = client.portal.call(
-                    broadcaster.broadcast,
+                n = client.portal.call(partial(broadcaster.broadcast, tenant_id="acme"),
                     "candidate.created",
-                    {"id": "c-7"},
-                    tenant_id="acme",
-                )
+                    {"id": "c-7"})
                 assert n == 1
 
                 msg_a = ws_a.receive_json()
@@ -394,12 +367,9 @@ class TestTenantIsolation:
                 assert pong["type"] == "pong"
                 # send_to_user with bob's user_id is the strictest check.
                 assert (
-                    client.portal.call(
-                        broadcaster.send_to_user,
+                    client.portal.call(partial(broadcaster.send_to_user, tenant_id="acme"),
                         "bob",
                         "candidate.created",
-                        {"id": "c-7"},
-                        tenant_id="umbrella",
-                    )
+                        {"id": "c-7"})
                     == 0
                 )

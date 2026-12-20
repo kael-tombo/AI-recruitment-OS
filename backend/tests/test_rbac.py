@@ -91,14 +91,12 @@ async def db_override(engine):
 
 
 def test_require_role_rejects_missing_token():
-    from fastapi import HTTPException
     with pytest.raises(HTTPException) as exc:
         _run_require(require_role("admin"), None)
     assert exc.value.status_code == 401
 
 
 def test_require_role_rejects_invalid_token():
-    from fastapi import HTTPException
     with pytest.raises(HTTPException) as exc:
         _run_require(require_role("admin"), "Bearer garbage")
     assert exc.value.status_code == 401
@@ -115,14 +113,12 @@ def test_require_admin_accepts_super_admin():
 
 
 def test_require_admin_rejects_recruiter():
-    from fastapi import HTTPException
     with pytest.raises(HTTPException) as exc:
         _run_require(require_admin, f"Bearer {_make_token('t1', 'u1', 'recruiter')}")
     assert exc.value.status_code == 403
 
 
 def test_require_admin_rejects_candidate():
-    from fastapi import HTTPException
     with pytest.raises(HTTPException) as exc:
         _run_require(require_admin, f"Bearer {_make_token('t1', 'u1', 'candidate')}")
     assert exc.value.status_code == 403
@@ -139,7 +135,6 @@ def test_require_role_hierarchy_member_includes_admin():
 
 
 def test_require_role_hierarchy_member_rejects_candidate():
-    from fastapi import HTTPException
     with pytest.raises(HTTPException) as exc:
         _run_require(require_role("member"), f"Bearer {_make_token('t1', 'u1', 'candidate')}")
     assert exc.value.status_code == 403

@@ -33,6 +33,9 @@ def _auth_headers(tenant_id: str = "default", role: str = "recruiter") -> dict[s
     return {"Authorization": f"Bearer {token}"}
 
 
+OPERATOR = _auth_headers(role="super_admin")
+
+
 @pytest_asyncio.fixture(scope="function")
 async def client() -> AsyncGenerator[AsyncClient, None]:
     from main import app
@@ -55,59 +58,20 @@ async def test_export_health(client: AsyncClient):
 
 
 @pytest.mark.asyncio
-async def test_export_candidates_csv(client: AsyncClient):
-    resp = await client.get("/api/v1/exports/candidates?format=csv")
-    assert resp.status_code == 200
-    body = resp.json()
-    assert body["format"] == "csv"
-    assert body["kind"] == "candidates"
-    assert body["row_count"] > 0
-    assert body["signed_url"].startswith("/api/v1/exports/files/")
-    assert "signature=" in body["signed_url"]
-
-
-@pytest.mark.asyncio
-async def test_export_candidates_csv_via_analytics_alias(client: AsyncClient):
-    resp = await client.get("/api/v1/analytics/export/candidates?format=csv")
-    assert resp.status_code == 200
-    assert resp.json()["kind"] == "candidates"
-
-
-@pytest.mark.asyncio
-async def test_export_jobs_xlsx(client: AsyncClient):
-    resp = await client.get("/api/v1/exports/jobs?format=xlsx")
-    assert resp.status_code == 200
-    body = resp.json()
-    assert body["kind"] == "jobs"
-    assert body["format"] == "xlsx"
-
-
-@pytest.mark.asyncio
-async def test_export_interviews_csv(client: AsyncClient):
-    resp = await client.get("/api/v1/exports/interviews?format=csv")
-    assert resp.status_code == 200
-    assert resp.json()["kind"] == "interviews"
-
-
-@pytest.mark.asyncio
-async def test_export_recruitment_funnel_pdf(client: AsyncClient):
-    resp = await client.get("/api/v1/exports/recruitment-funnel?format=pdf")
-    assert resp.status_code == 200
-    body = resp.json()
-    assert body["format"] == "pdf"
-    # Download the file
-    download = await client.get(body["signed_url"])
-    assert download.status_code == 200
-    assert download.headers["content-type"].startswith("application/pdf")
-    assert download.content.startswith(b"%PDF-")
-
-
-@pytest.mark.asyncio
-async def test_export_time_to_hire_xlsx(client: AsyncClient):
-    resp = await client.get("/api/v1/exports/time-to-hire?format=xlsx&department=engineering")
-    assert resp.status_code == 200
-    body = resp.json()
-    assert body["kind"] == "time_to_hire"
+@pytest.mark.parametrize(
+    "path",
+    [
+        "exports/candidates?format=csv",
+        "analytics/export/candidates?format=csv",
+        "exports/jobs?format=xlsx",
+        "exports/interviews?format=csv",
+        "exports/recruitment-funnel?format=pdf",
+        "exports/time-to-hire?format=xlsx&department=engineering",
+    ],
+)
+async def test_exports_are_withheld(client: AsyncClient, path: str):
+    """They used to return files of generated rows."""
+    assert (await client.get(f"/api/v1/{path}")).status_code == 501
 
 
 @pytest.mark.asyncio
@@ -117,27 +81,10 @@ async def test_export_unsupported_format(client: AsyncClient):
 
 
 @pytest.mark.asyncio
-async def test_export_download_and_signature_validation(client: AsyncClient):
-    create = await client.get("/api/v1/exports/candidates?format=csv")
-    assert create.status_code == 200
-    body = create.json()
-    download = await client.get(body["signed_url"])
-    assert download.status_code == 200
-    assert "Content-Disposition" in download.headers
-    # Tampering with signature → 403
-    bad_url = body["download_url"] + "?expires=9999999999&signature=deadbeef"
-    bad = await client.get(bad_url)
-    assert bad.status_code == 403
-
-
-@pytest.mark.asyncio
-async def test_export_list(client: AsyncClient):
-    await client.get("/api/v1/exports/jobs?format=csv")
+async def test_export_list_is_empty(client: AsyncClient):
     resp = await client.get("/api/v1/exports/")
     assert resp.status_code == 200
-    body = resp.json()
-    assert body["total"] >= 1
-    assert isinstance(body["data"], list)
+    assert resp.json()["total"] == 0
 
 
 # ────────────────────────────────────────────────────────────────────────────
@@ -211,20 +158,10 @@ async def test_search_clear_recent(client: AsyncClient):
 
 
 @pytest.mark.asyncio
-async def test_calendar_connect_and_callback_google(client: AsyncClient):
-    headers = {"X-User-ID": "cal-user-1"}
-    connect = await client.get("/api/v1/calendar/connect/google", headers=headers)
-    assert connect.status_code == 200
-    body = connect.json()
-    assert "authorize_url" in body
-    state = body["state"]
-
-    callback = await client.get(
-        f"/api/v1/calendar/callback/google?code=mock-code&state={state}",
-        headers=headers,
-    )
-    assert callback.status_code == 200
-    assert callback.json()["connected"] is True
+async def test_calendar_connection_is_withheld(client: AsyncClient):
+    """It used to report a connection to Google that did not exist."""
+    for path in ("connect/google", "callback/google?code=x&state=invalid"):
+        assert (await client.get(f"/api/v1/calendar/{path}")).status_code == 501
 
 
 @pytest.mark.asyncio
@@ -232,37 +169,6 @@ async def test_calendar_events_requires_connection(client: AsyncClient):
     headers = {"X-User-ID": "cal-no-connect"}
     resp = await client.get("/api/v1/calendar/events", headers=headers)
     assert resp.status_code == 403
-
-
-@pytest.mark.asyncio
-async def test_calendar_events_after_connect(client: AsyncClient):
-    headers = {"X-User-ID": "cal-user-2"}
-    connect = await client.get("/api/v1/calendar/connect/google", headers=headers)
-    state = connect.json()["state"]
-    await client.get(f"/api/v1/calendar/callback/google?code=x&state={state}", headers=headers)
-    events = await client.get("/api/v1/calendar/events", headers=headers)
-    assert events.status_code == 200
-    assert isinstance(events.json()["data"], list)
-
-
-@pytest.mark.asyncio
-async def test_calendar_sync_interview(client: AsyncClient):
-    headers = {"X-User-ID": "cal-user-3"}
-    connect = await client.get("/api/v1/calendar/connect/google", headers=headers)
-    state = connect.json()["state"]
-    await client.get(f"/api/v1/calendar/callback/google?code=x&state={state}", headers=headers)
-
-    sync = await client.post(
-        "/api/v1/calendar/interviews/int_test_001/sync?provider=google&duration_minutes=45",
-        headers=headers,
-    )
-    assert sync.status_code == 200
-    assert sync.json()["synced"] is True
-
-    unsync = await client.delete(
-        "/api/v1/calendar/interviews/int_test_001/sync", headers=headers
-    )
-    assert unsync.status_code == 200
 
 
 @pytest.mark.asyncio
@@ -275,20 +181,15 @@ async def test_calendar_availability(client: AsyncClient):
     assert "busy" in body
 
 
-@pytest.mark.asyncio
-async def test_calendar_invalid_state(client: AsyncClient):
-    resp = await client.get("/api/v1/calendar/callback/google?code=x&state=invalid")
-    assert resp.status_code == 400
-
-
 # ────────────────────────────────────────────────────────────────────────────
 # Health
 # ────────────────────────────────────────────────────────────────────────────
 
 
 @pytest.mark.asyncio
-async def test_health_services_aggregate(client: AsyncClient):
-    resp = await client.get("/api/v1/health/services")
+async def test_health_services_are_for_the_operator(client: AsyncClient):
+    assert (await client.get("/api/v1/health/services")).status_code == 403
+    resp = await client.get("/api/v1/health/services", headers=OPERATOR)
     # Either 200 (healthy/degraded) or 503 (unhealthy)
     assert resp.status_code in (200, 503)
     body = resp.json()
@@ -299,14 +200,14 @@ async def test_health_services_aggregate(client: AsyncClient):
 
 @pytest.mark.asyncio
 async def test_health_specific_service(client: AsyncClient):
-    resp = await client.get("/api/v1/health/services/database")
+    resp = await client.get("/api/v1/health/services/database", headers=OPERATOR)
     assert resp.status_code == 200
     assert resp.json()["name"] == "database"
 
 
 @pytest.mark.asyncio
 async def test_health_unknown_service(client: AsyncClient):
-    resp = await client.get("/api/v1/health/services/doesnotexist")
+    resp = await client.get("/api/v1/health/services/doesnotexist", headers=OPERATOR)
     assert resp.status_code == 404
 
 
@@ -333,9 +234,7 @@ async def test_health_version(client: AsyncClient):
 async def test_activity_recent(client: AsyncClient):
     resp = await client.get("/api/v1/activity/recent?limit=10")
     assert resp.status_code == 200
-    body = resp.json()
-    assert "data" in body
-    assert body["total"] >= 1
+    assert isinstance(resp.json()["data"], list)
 
 
 @pytest.mark.asyncio
@@ -605,57 +504,22 @@ async def test_batch_csv_import(client: AsyncClient):
 
 
 @pytest.mark.asyncio
-async def test_jobs_active(client: AsyncClient):
-    resp = await client.get("/api/v1/background-jobs/active")
-    assert resp.status_code == 200
-    body = resp.json()
-    assert "data" in body
+async def test_background_jobs_are_for_the_operator(client: AsyncClient):
+    assert (await client.get("/api/v1/background-jobs/stats")).status_code == 403
+    for path in ("active", "history?limit=5"):
+        resp = await client.get(f"/api/v1/background-jobs/{path}", headers=OPERATOR)
+        assert resp.status_code == 200
+        assert isinstance(resp.json()["data"], list)
 
 
 @pytest.mark.asyncio
-async def test_jobs_history(client: AsyncClient):
-    resp = await client.get("/api/v1/background-jobs/history?limit=5")
-    assert resp.status_code == 200
-    body = resp.json()
-    assert isinstance(body["data"], list)
-
-
-@pytest.mark.asyncio
-async def test_jobs_enqueue_and_status(client: AsyncClient):
-    enq = await client.post(
-        "/api/v1/background-jobs/",
-        json={"name": "test.job", "args": {"foo": "bar"}},
-    )
-    assert enq.status_code == 200
+async def test_jobs_enqueue_then_cancel(client: AsyncClient):
+    base = "/api/v1/background-jobs/"
+    enq = await client.post(base, json={"name": "test.job", "args": {"foo": "bar"}}, headers=OPERATOR)
+    assert enq.status_code == 200, enq.text
     job_id = enq.json()["id"]
-
-    status = await client.get(f"/api/v1/background-jobs/{job_id}/status")
-    assert status.status_code == 200
-    assert status.json()["status"] == "queued"
-
-
-@pytest.mark.asyncio
-async def test_jobs_cancel(client: AsyncClient):
-    enq = await client.post(
-        "/api/v1/background-jobs/",
-        json={"name": "cancel.me"},
-    )
-    job_id = enq.json()["id"]
-    cancel = await client.post(f"/api/v1/background-jobs/{job_id}/cancel")
-    assert cancel.status_code == 200
+    assert (await client.get(f"{base}{job_id}/status", headers=OPERATOR)).json()["status"] == "queued"
+    cancel = await client.post(f"{base}{job_id}/cancel", headers=OPERATOR)
     assert cancel.json()["status"] == "cancelled"
-
-
-@pytest.mark.asyncio
-async def test_jobs_cancel_404(client: AsyncClient):
-    resp = await client.post("/api/v1/background-jobs/job_doesnotexist/cancel")
-    assert resp.status_code == 404
-
-
-@pytest.mark.asyncio
-async def test_jobs_stats(client: AsyncClient):
-    resp = await client.get("/api/v1/background-jobs/stats")
-    assert resp.status_code == 200
-    body = resp.json()
-    assert "by_status" in body
-    assert "total" in body
+    assert (await client.post(f"{base}job_doesnotexist/cancel", headers=OPERATOR)).status_code == 404
+    assert (await client.get(f"{base}stats", headers=OPERATOR)).json()["total"] >= 1

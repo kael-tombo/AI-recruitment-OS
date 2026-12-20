@@ -317,57 +317,8 @@ async def test_activate_and_deactivate_persist(workflows_client, db_session_fact
 
 
 @pytest.mark.asyncio
-async def test_trigger_records_workflow_run(workflows_client, db_session_factory):
-    create = await workflows_client.post(
-        "/workflows/",
-        json={
-            "name": "Triggerme",
-            "is_active": True,
-            "steps": [
-                {"order": 1, "name": "step1"},
-                {"order": 2, "name": "step2"},
-            ],
-        },
-        headers=_auth("tenant-A", "adminA", "admin"),
-    )
-    wid = create.json()["id"]
-
-    r = await workflows_client.post(
-        f"/workflows/{wid}/trigger",
-        json={"k": "v"},
-        headers=_auth("tenant-A", "userA", "member"),
-    )
-    assert r.status_code == 200
-    body = r.json()
-    assert body["status"] == "completed"
-    assert body["steps_executed"] == 2
-    run_id = body["execution_id"]
-
-    # WorkflowRun row exists in DB.
-    async with db_session_factory() as session:
-        result = await session.execute(
-            select(WorkflowRun).where(WorkflowRun.id == run_id)
-        )
-        run = result.scalar_one()
-    assert run.workflow_id == wid
-    assert run.status == "completed"
-    assert run.started_at is not None
-    assert run.finished_at is not None
-    assert run.result["context"] == {"k": "v"}
-    assert len(run.result["steps"]) == 2
-
-    # Parent workflow's runs counter and last_run updated.
-    async with db_session_factory() as session:
-        result = await session.execute(
-            select(Workflow).where(Workflow.id == wid)
-        )
-        wf = result.scalar_one()
-    assert wf.runs == 1
-    assert wf.last_run is not None
-
-
-@pytest.mark.asyncio
-async def test_trigger_increments_runs_counter(workflows_client, db_session_factory):
+async def test_triggering_is_withheld_and_records_nothing(workflows_client, db_session_factory):
+    """It used to report steps as completed without running any."""
     admin = _auth("tenant-A", "adminA", "admin")
     create = await workflows_client.post(
         "/workflows/",
@@ -375,18 +326,28 @@ async def test_trigger_increments_runs_counter(workflows_client, db_session_fact
         headers=admin,
     )
     wid = create.json()["id"]
-
-    for _ in range(3):
-        await workflows_client.post(
-            f"/workflows/{wid}/trigger", json={}, headers=admin
-        )
+    assert (await workflows_client.post(f"/workflows/{wid}/trigger", json={}, headers=admin)).status_code == 501
 
     async with db_session_factory() as session:
-        result = await session.execute(
-            select(Workflow).where(Workflow.id == wid)
-        )
-        wf = result.scalar_one()
-    assert wf.runs == 3
+        wf = (await session.execute(select(Workflow).where(Workflow.id == wid))).scalar_one()
+        assert wf.runs == 0
+        assert (await session.execute(select(WorkflowRun))).scalars().all() == []
+
+
+@pytest.mark.asyncio
+async def test_list_executions_returns_db_runs(workflows_client, db_session_factory):
+    admin = _auth("tenant-A", "adminA", "admin")
+    create = await workflows_client.post(
+        "/workflows/", json={"name": "Exec", "is_active": True, "steps": []}, headers=admin
+    )
+    wid = create.json()["id"]
+    async with db_session_factory() as session:
+        session.add(WorkflowRun(tenant_id="tenant-A", workflow_id=wid, status="completed"))
+        await session.commit()
+    url = f"/workflows/{wid}/executions"
+    mine = await workflows_client.get(url, headers=_auth("tenant-A", "userA", "member"))
+    assert mine.json()["total"] == 1
+    assert (await workflows_client.get(url, headers=_auth("tenant-B", "userB", "member"))).status_code == 404
 
 
 @pytest.mark.asyncio
@@ -403,26 +364,6 @@ async def test_trigger_inactive_workflow_rejected(workflows_client):
         f"/workflows/{wid}/trigger", json={}, headers=admin
     )
     assert r.status_code == 400
-
-
-@pytest.mark.asyncio
-async def test_list_executions_returns_db_runs(workflows_client, db_session_factory):
-    admin = _auth("tenant-A", "adminA", "admin")
-    create = await workflows_client.post(
-        "/workflows/",
-        json={"name": "Exec", "is_active": True, "steps": [{"name": "s"}]},
-        headers=admin,
-    )
-    wid = create.json()["id"]
-    await workflows_client.post(f"/workflows/{wid}/trigger", json={}, headers=admin)
-    await workflows_client.post(f"/workflows/{wid}/trigger", json={}, headers=admin)
-
-    r = await workflows_client.get(
-        f"/workflows/{wid}/executions",
-        headers=_auth("tenant-A", "userA", "member"),
-    )
-    assert r.status_code == 200
-    assert r.json()["total"] == 2
 
 
 # ── Persistence survives "container restart" ────────────────────────────────

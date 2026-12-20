@@ -14,11 +14,31 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 from shared.core.config import get_settings
 from shared.core.database import get_db_dependency
+from shared.core.security import create_access_token
 from apps.auth_service.main import router as auth_router
 from apps.mailing_service.main import router as mailing_router
 
 
 pytestmark = [pytest.mark.integration, pytest.mark.demo]
+
+
+ADMIN = {
+    "Authorization": "Bearer "
+    + create_access_token({"sub": "op", "email": "op@example.com", "role": "super_admin", "tenant_id": "default"})
+}
+
+
+@pytest.fixture(autouse=True)
+def demo_enabled(monkeypatch):
+    """The seeding helper reads the module's settings, which are off by default."""
+    from apps.auth_service import helpers
+
+    monkeypatch.setattr(helpers.settings, "DEMO_ENABLED", True)
+
+
+@pytest.mark.asyncio
+async def test_seeding_needs_an_admin(client: AsyncClient):
+    assert (await client.post("/api/v1/auth/admin/seed-demo")).status_code == 401
 
 
 @pytest_asyncio.fixture
@@ -64,7 +84,7 @@ async def client(db_engine):
 
 @pytest.mark.asyncio
 async def test_seed_demo_creates_user(client: AsyncClient):
-    resp = await client.post("/api/v1/auth/admin/seed-demo")
+    resp = await client.post("/api/v1/auth/admin/seed-demo", headers=ADMIN)
     assert resp.status_code == 200
     body = resp.json()
     assert "Demo seed complete" in body["message"]
@@ -73,7 +93,7 @@ async def test_seed_demo_creates_user(client: AsyncClient):
 @pytest.mark.asyncio
 async def test_demo_login_succeeds(client: AsyncClient):
     # First seed
-    await client.post("/api/v1/auth/admin/seed-demo")
+    await client.post("/api/v1/auth/admin/seed-demo", headers=ADMIN)
     # Then login
     resp = await client.post(
         "/api/v1/auth/login",
@@ -91,7 +111,7 @@ async def test_demo_login_succeeds(client: AsyncClient):
 
 @pytest.mark.asyncio
 async def test_demo_login_case_insensitive(client: AsyncClient):
-    await client.post("/api/v1/auth/admin/seed-demo")
+    await client.post("/api/v1/auth/admin/seed-demo", headers=ADMIN)
     # Try with uppercase email
     resp = await client.post(
         "/api/v1/auth/login",
@@ -103,7 +123,7 @@ async def test_demo_login_case_insensitive(client: AsyncClient):
 
 @pytest.mark.asyncio
 async def test_demo_login_with_whitespace_email(client: AsyncClient):
-    await client.post("/api/v1/auth/admin/seed-demo")
+    await client.post("/api/v1/auth/admin/seed-demo", headers=ADMIN)
     resp = await client.post(
         "/api/v1/auth/login",
         json={"email": "  demo@airos.io  ", "password": "demo1234"},
@@ -113,7 +133,7 @@ async def test_demo_login_with_whitespace_email(client: AsyncClient):
 
 @pytest.mark.asyncio
 async def test_demo_login_wrong_password_rejected(client: AsyncClient):
-    await client.post("/api/v1/auth/admin/seed-demo")
+    await client.post("/api/v1/auth/admin/seed-demo", headers=ADMIN)
     resp = await client.post(
         "/api/v1/auth/login",
         json={"email": "demo@airos.io", "password": "wrong-password"},
@@ -124,7 +144,7 @@ async def test_demo_login_wrong_password_rejected(client: AsyncClient):
 
 @pytest.mark.asyncio
 async def test_demo_seeds_sample_data(client: AsyncClient):
-    resp = await client.post("/api/v1/auth/admin/seed-demo")
+    resp = await client.post("/api/v1/auth/admin/seed-demo", headers=ADMIN)
     assert resp.status_code == 200
     msg = resp.json()["message"]
     # The seed should have created at least 1 user; if the DB was empty it
@@ -135,9 +155,9 @@ async def test_demo_seeds_sample_data(client: AsyncClient):
 @pytest.mark.asyncio
 async def test_demo_seed_is_idempotent(client: AsyncClient):
     """Calling seed multiple times should not fail or create duplicates."""
-    r1 = await client.post("/api/v1/auth/admin/seed-demo")
-    r2 = await client.post("/api/v1/auth/admin/seed-demo")
-    r3 = await client.post("/api/v1/auth/admin/seed-demo")
+    r1 = await client.post("/api/v1/auth/admin/seed-demo", headers=ADMIN)
+    r2 = await client.post("/api/v1/auth/admin/seed-demo", headers=ADMIN)
+    r3 = await client.post("/api/v1/auth/admin/seed-demo", headers=ADMIN)
     assert r1.status_code == 200
     assert r2.status_code == 200
     assert r3.status_code == 200
@@ -152,7 +172,7 @@ async def test_demo_seed_is_idempotent(client: AsyncClient):
 
 @pytest.mark.asyncio
 async def test_demo_user_full_access_after_login(client: AsyncClient):
-    await client.post("/api/v1/auth/admin/seed-demo")
+    await client.post("/api/v1/auth/admin/seed-demo", headers=ADMIN)
     login = await client.post(
         "/api/v1/auth/login",
         json={"email": "demo@airos.io", "password": "demo1234"},

@@ -35,13 +35,6 @@ def _auth_headers(tenant_id: str = "default", role: str = "recruiter") -> dict[s
 
 # ── Database Fixtures ──────────────────────────────────────────────────────────
 
-@pytest.fixture(scope="session")
-def event_loop() -> Generator[asyncio.AbstractEventLoop, None, None]:
-    loop = asyncio.new_event_loop()
-    yield loop
-    loop.close()
-
-
 @pytest_asyncio.fixture(scope="module")
 async def db_engine():
     engine = create_async_engine("sqlite+aiosqlite:///:memory:", echo=False)

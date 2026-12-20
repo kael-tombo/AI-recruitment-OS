@@ -211,9 +211,9 @@ async def test_interview_list_works_with_auth(interview_client: AsyncClient):
 
 
 @pytest.mark.asyncio
-async def test_interview_get_works_with_auth(interview_client: AsyncClient):
+async def test_unknown_interview_is_not_found(interview_client: AsyncClient):
     resp = await interview_client.get("/interviews/i1", headers=_auth())
-    assert resp.status_code == 200
+    assert resp.status_code == 404
 
 
 # ── PPE Service ───────────────────────────────────────────────────────────────
@@ -317,15 +317,15 @@ async def test_analytics_reports_get_requires_auth(analytics_legacy_client: Asyn
 
 
 @pytest.mark.asyncio
-async def test_analytics_dashboard_works_with_auth(analytics_legacy_client: AsyncClient):
+async def test_legacy_analytics_dashboard_is_withheld(analytics_legacy_client: AsyncClient):
     resp = await analytics_legacy_client.get("/analytics/dashboard", headers=_auth())
-    assert resp.status_code == 200, f"Expected 200, got {resp.status_code}: {resp.text}"
+    assert resp.status_code == 501  # its values were random numbers
 
 
 @pytest.mark.asyncio
-async def test_analytics_pipeline_works_with_auth(analytics_legacy_client: AsyncClient):
+async def test_legacy_analytics_pipeline_is_withheld(analytics_legacy_client: AsyncClient):
     resp = await analytics_legacy_client.get("/analytics/pipeline", headers=_auth())
-    assert resp.status_code == 200
+    assert resp.status_code == 501
 
 
 # ── Dashboard Service ─────────────────────────────────────────────────────────
