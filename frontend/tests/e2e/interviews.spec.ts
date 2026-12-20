@@ -89,3 +89,27 @@ test('an interview can be scheduled from the candidate and rescheduled from its 
   await page.getByRole('button', { name: 'Reschedule' }).click();
   await expect(form.getByLabel(/^Date and time/)).toHaveValue('2031-06-07T09:00');
 });
+
+test('cancelling needs a reason, is kept, and a refusal is not shown as done', async ({ page, signedIn }) => {
+  const { data } = await (await page.request.get('http://localhost:8000/api/v1/interviews/', {
+    headers: { Authorization: `Bearer ${signedIn.token}` },
+  })).json();
+  await page.goto(`/dashboard/interviews/${data[0].id}`);
+  await page.getByRole('button', { name: 'Cancel', exact: false }).click();
+  const dialog = page.getByRole('dialog');
+  const confirm = dialog.getByRole('button', { name: 'Cancel interview' });
+  await expect(confirm).toBeDisabled();
+  await dialog.getByLabel(/^Reason/).fill('The role was closed');
+
+  await page.route('**/cancel', (route) => route.fulfill({ status: 500, json: { detail: 'Refused for the test' } }), { times: 1 });
+  await confirm.click();
+  await expect(page.getByText('Refused for the test')).toBeVisible();
+  await expect(page.getByText('Interview cancelled')).toHaveCount(0);
+
+  await confirm.click();
+  await expect(page.getByText('Interview cancelled')).toBeVisible();
+  await page.reload();
+  await expect(page.getByText('Cancelled: The role was closed')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Reschedule' })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Cancel', exact: false })).toHaveCount(0);
+});

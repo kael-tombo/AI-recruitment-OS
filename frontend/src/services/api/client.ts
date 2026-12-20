@@ -554,6 +554,11 @@ class APIClient {
         method: 'PUT',
         body: JSON.stringify(data),
       }),
+    cancel: (interviewId: string, reason: string) =>
+      this.request<{ id: string; status: string }>(`/interviews/${interviewId}/cancel`, {
+        method: 'POST',
+        body: JSON.stringify({ reason, notify_candidate: false }),
+      }),
     start: (interviewId: string) =>
       this.request<InterviewTypes.InterviewDetail>(`/interviews/${interviewId}/start`, {
         method: 'POST',

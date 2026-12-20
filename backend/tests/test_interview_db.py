@@ -26,6 +26,7 @@ if BACKEND_DIR not in sys.path:
 
 from shared.core.config import Settings
 from shared.core.database import get_db_dependency
+from shared.core.models.compliance import AuditEntry
 from shared.core.models.interview import Interview, InterviewStatus
 from shared.core.security import create_access_token
 
@@ -230,6 +231,22 @@ async def test_cancel_interview_persists(interview_client, db_session_factory):
         )
         row = result.scalar_one()
     assert row.status == InterviewStatus.CANCELLED
+    assert row.notes == "Cancelled: Candidate unavailable"
+    async with db_session_factory() as session:
+        entry = (await session.execute(select(AuditEntry).where(AuditEntry.resource_id == iid))).scalars().one()
+    assert entry.action == "interview.cancel" and "Candidate unavailable" in str(entry.details)
+
+
+@pytest.mark.asyncio
+async def test_a_finished_interview_cannot_be_cancelled(interview_client):
+    admin = _auth("tenant-A")
+    body = {"candidate_id": "cand-1", "job_id": "job-1", "interview_type": "technical"}
+    iid = (await interview_client.post("/interviews/", json=body, headers=admin)).json()["id"]
+    await interview_client.post(f"/interviews/{iid}/start", headers=admin)
+    await interview_client.post(f"/interviews/{iid}/complete", headers=admin)
+    r = await interview_client.post(f"/interviews/{iid}/cancel", json={"reason": "Too late"}, headers=admin)
+    assert r.status_code == 409
+    assert (await interview_client.get(f"/interviews/{iid}", headers=admin)).json()["status"] == "completed"
 
 
 @pytest.mark.asyncio

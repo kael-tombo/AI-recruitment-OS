@@ -7,6 +7,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import select, func
 
+from shared.audit import audit
 from shared.auth.dependencies import require_authenticated_user, require_tenant_id
 from shared.core.database import get_db_dependency
 from shared.core.models.application import Application
@@ -64,7 +65,7 @@ class RescheduleResponse(BaseModel):
 
 class CancelRequest(BaseModel):
     reason: str = Field(..., min_length=1, max_length=500, description="Cancellation reason")
-    notify_candidate: bool = Field(default=True)
+    notify_candidate: bool = Field(default=True, description="Not used: no message is sent to the candidate")
 
 
 class CancelResponse(BaseModel):
@@ -463,8 +464,21 @@ async def cancel_interview(
             status_code=status.HTTP_409_CONFLICT,
             detail="Interview is already cancelled",
         )
+    if interview.status not in (InterviewStatus.SCHEDULED, InterviewStatus.IN_PROGRESS):
+        raise HTTPException(status.HTTP_409_CONFLICT, "This interview is over and can no longer be cancelled")
 
     interview.status = InterviewStatus.CANCELLED
+    interview.notes = "\n\n".join(filter(None, [interview.notes, f"Cancelled: {data.reason}"]))
+    await audit(
+        db,
+        tenant_id=tenant_id,
+        action="interview.cancel",
+        resource_type="interview",
+        resource_id=interview.id,
+        actor_id=user.get("id"),
+        actor_email=user.get("email"),
+        details={"reason": data.reason},
+    )
     interview.updated_at = datetime.now(timezone.utc).replace(tzinfo=None)
     db.add(interview)
     await db.commit()
