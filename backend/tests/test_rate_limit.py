@@ -199,8 +199,9 @@ async def test_ratelimiter_requires_at_least_one_window():
 
 @pytest.mark.asyncio
 async def test_init_rate_limiters_works_without_redis(monkeypatch):
-    monkeypatch.delenv("REDIS_URL", raising=False)
-    # Each limiter must end up on the in-memory backend.
+    # The address is read when the limiters are made, so the variable is too late here.
+    for lim in ALL_LIMITERS:
+        monkeypatch.setattr(lim, "_redis_url", None)
     await init_rate_limiters()
     for lim in ALL_LIMITERS:
         assert lim.backend == "memory"

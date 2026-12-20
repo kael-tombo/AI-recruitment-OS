@@ -150,7 +150,8 @@ jobs:
 
   e2e-tests:
     name: E2E Tests
-    runs-on: ubuntu-latest
+    # Playwright 1.60 has no browsers for the Ubuntu 26.04 that "latest" now means.
+    runs-on: ubuntu-24.04
     needs: frontend-build
     services:
       postgres:
@@ -219,7 +220,7 @@ jobs:
   docker-build:
     name: Docker Build Verification
     runs-on: ubuntu-latest
-    needs: [backend-test, frontend-build]
+    needs: [backend-lint, frontend-lint]
     strategy:
       matrix:
         include:
