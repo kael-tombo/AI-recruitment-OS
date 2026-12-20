@@ -67,18 +67,12 @@ async def engine():
 
 
 @pytest_asyncio.fixture
-async def search_client(engine) -> AsyncGenerator[AsyncClient, None]:
+async def search_client(engine, monkeypatch) -> AsyncGenerator[AsyncClient, None]:
     """Build a minimal FastAPI app hosting the search router."""
     from apps.search_service import main as svc
-    from apps.vector_search_service import main as vs
 
-    # ── Seed isolated in-memory indexes ─────────────────────────────────────
-    # Save originals so we can restore them after the test.
-    original_candidates = list(vs._candidate_index)
-    original_jobs = list(vs._job_index)
-    original_interviews = list(svc._interview_index)
-
-    vs._candidate_index[:] = [
+    # ── Records as ``load_index`` returns them, per tenant ──────────────────
+    candidates = [
         {
             "candidate_id": "c-john",
             "name": "John Smith",
@@ -116,7 +110,7 @@ async def search_client(engine) -> AsyncGenerator[AsyncClient, None]:
             "tenant_id": "tenant-B",
         },
     ]
-    vs._job_index[:] = [
+    jobs = [
         {
             "job_id": "j-backend",
             "title": "Senior Backend Engineer",
@@ -139,11 +133,19 @@ async def search_client(engine) -> AsyncGenerator[AsyncClient, None]:
             "tenant_id": "tenant-A",
         },
     ]
-    svc._interview_index[:] = [
+    interviews = [
         {"interview_id": "i1", "title": "Senior Backend Engineer — John Smith", "type": "technical", "status": "scheduled", "tenant_id": "tenant-A"},
         {"interview_id": "i2", "title": "Platform Engineer — Sarah Chen", "type": "system_design", "status": "completed", "tenant_id": "tenant-A"},
     ]
     svc._reset_state()
+
+    async def _fake_load(_db, tenant_id):
+        def own(rows):
+            return [row for row in rows if row["tenant_id"] == tenant_id]
+
+        return svc.SearchIndex(own(candidates), own(jobs), own(interviews))
+
+    monkeypatch.setattr(svc, "load_index", _fake_load)
 
     # ── Build the FastAPI app ───────────────────────────────────────────────
     app = FastAPI()
@@ -177,9 +179,6 @@ async def search_client(engine) -> AsyncGenerator[AsyncClient, None]:
 
     # ── Cleanup ─────────────────────────────────────────────────────────────
     svc._reset_state()
-    vs._candidate_index[:] = original_candidates
-    vs._job_index[:] = original_jobs
-    svc._interview_index[:] = original_interviews
 
 
 # ── Fuzzy search tests ────────────────────────────────────────────────────────
@@ -569,3 +568,42 @@ async def test_unauthenticated_request_is_rejected(search_client: AsyncClient):
 
     resp = await search_client.get("/search/recent")
     assert resp.status_code == 401
+
+
+@pytest.mark.asyncio
+async def test_candidates_cannot_search_the_workspace(search_client: AsyncClient):
+    for path in ("/search/", "/search/suggest"):
+        resp = await search_client.get(path, params={"q": "John"}, headers=_auth("tenant-A", role="candidate"))
+        assert resp.status_code == 403
+
+
+@pytest.mark.asyncio
+async def test_the_index_holds_this_workspaces_records_only(engine):
+    from apps.search_service.main import load_index
+    from shared.core.models.candidate import Candidate
+    from shared.core.models.interview import Interview
+    from shared.core.models.recruitment import Job
+
+    factory = async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
+    async with factory() as db:
+        for tenant in ("mine", "other"):
+            person = Candidate(tenant_id=tenant, email=f"p@{tenant}.example", full_name=f"Person {tenant}")
+            job = Job(tenant_id=tenant, title=f"Job {tenant}", description="d", required_skills='["Python"]')
+            db.add_all([person, job])
+            await db.flush()
+            db.add(
+                Interview(
+                    tenant_id=tenant,
+                    application_id="a",
+                    candidate_id=person.id,
+                    job_id=job.id,
+                    interview_type="technical",
+                )
+            )
+        await db.commit()
+        index = await load_index(db, "mine")
+        empty = await load_index(db, "new-workspace")
+    assert [c["name"] for c in index.candidates] == ["Person mine"]
+    assert index.jobs[0]["required_skills"] == ["Python"]
+    assert [i["title"] for i in index.interviews] == ["Job mine — Person mine"]
+    assert empty.candidates == empty.jobs == empty.interviews == []
