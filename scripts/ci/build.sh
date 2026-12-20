@@ -46,14 +46,7 @@ echo ""
 build_backend() {
     log "=== Building Backend ==="
 
-    if [ ! -f "Dockerfile.backend" ]; then
-        warn "Dockerfile.backend not found, using root Dockerfile"
-        local df="Dockerfile"
-    else
-        local df="Dockerfile.backend"
-    fi
-
-    local BUILD_ARGS=("-f" "$df" "-t" "airos-backend:${TAG}")
+    local BUILD_ARGS=("-t" "airos-backend:${TAG}")
 
     if [ "$NO_CACHE" = true ]; then
         BUILD_ARGS+=("--no-cache")
@@ -62,7 +55,7 @@ build_backend() {
     BUILD_ARGS+=("--build-arg" "BUILD_VERSION=${TAG}")
 
     info "Building backend image..."
-    docker build "${BUILD_ARGS[@]}" .
+    docker build "${BUILD_ARGS[@]}" ./backend
 
     if [ "$PUSH" = true ]; then
         info "Pushing backend image..."
@@ -76,12 +69,7 @@ build_backend() {
 build_frontend() {
     log "=== Building Frontend ==="
 
-    if [ ! -f "Dockerfile.frontend" ]; then
-        error "Dockerfile.frontend not found"
-        return 1
-    fi
-
-    local BUILD_ARGS=("-f" "Dockerfile.frontend" "-t" "airos-frontend:${TAG}")
+    local BUILD_ARGS=("-t" "airos-frontend:${TAG}" "--build-arg" "NEXT_PUBLIC_API_URL=${NEXT_PUBLIC_API_URL:?}" "--build-arg" "NEXT_PUBLIC_WS_URL=${NEXT_PUBLIC_WS_URL:-}")
 
     if [ "$NO_CACHE" = true ]; then
         BUILD_ARGS+=("--no-cache")
@@ -90,7 +78,7 @@ build_frontend() {
     BUILD_ARGS+=("--build-arg" "BUILD_VERSION=${TAG}")
 
     info "Building frontend image..."
-    docker build "${BUILD_ARGS[@]}" .
+    docker build "${BUILD_ARGS[@]}" ./frontend
 
     if [ "$PUSH" = true ]; then
         info "Pushing frontend image..."

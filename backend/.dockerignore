@@ -9,3 +9,5 @@ __pycache__
 .env.local
 *.md
 tests/
+.venv*
+*.log

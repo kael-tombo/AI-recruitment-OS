@@ -121,9 +121,9 @@ jobs:
       matrix:
         include:
           - component: backend
-            dockerfile: Dockerfile.backend
+            context: ./backend
           - component: frontend
-            dockerfile: Dockerfile.frontend
+            context: ./frontend
     steps:
       - uses: actions/checkout@v4
 
@@ -133,8 +133,10 @@ jobs:
       - name: Build ${{ matrix.component }} image
         uses: docker/build-push-action@v5
         with:
-          context: .
-          file: ${{ matrix.dockerfile }}
+          context: ${{ matrix.context }}
+          build-args: |
+            NEXT_PUBLIC_API_URL=${{ vars.NEXT_PUBLIC_API_URL }}
+            NEXT_PUBLIC_WS_URL=${{ vars.NEXT_PUBLIC_WS_URL }}
           push: false
           tags: airos-${{ matrix.component }}:${{ needs.validate-release.outputs.version }}
           outputs: type=docker,dest=/tmp/airos-${{ matrix.component }}.tar
@@ -196,10 +198,10 @@ jobs:
       matrix:
         include:
           - component: backend
-            dockerfile: Dockerfile.backend
+            context: ./backend
             image: airos-api
           - component: frontend
-            dockerfile: Dockerfile.frontend
+            context: ./frontend
             image: airos-frontend
     steps:
       - uses: actions/checkout@v4
@@ -221,8 +223,10 @@ jobs:
       - name: Build and push
         uses: docker/build-push-action@v5
         with:
-          context: .
-          file: ${{ matrix.dockerfile }}
+          context: ${{ matrix.context }}
+          build-args: |
+            NEXT_PUBLIC_API_URL=${{ vars.NEXT_PUBLIC_API_URL }}
+            NEXT_PUBLIC_WS_URL=${{ vars.NEXT_PUBLIC_WS_URL }}
           push: true
           tags: |
             ${{ steps.ecr.outputs.registry }}/${{ matrix.image }}:${{ needs.validate-release.outputs.version }}

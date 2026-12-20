@@ -44,14 +44,14 @@ jobs:
       matrix:
         include:
           - component: backend
-            dockerfile: Dockerfile.backend
+            context: ./backend
           - component: frontend
-            dockerfile: Dockerfile.frontend
+            context: ./frontend
     steps:
       - uses: actions/checkout@v4
 
       - name: Build image for scanning
-        run: docker build -f ${{ matrix.dockerfile }} -t airos-${{ matrix.component }}:scan .
+        run: docker build --build-arg NEXT_PUBLIC_API_URL=http://localhost:8000 -t airos-${{ matrix.component }}:scan ${{ matrix.context }}
 
       - name: Run Trivy image scan
         uses: aquasecurity/trivy-action@master

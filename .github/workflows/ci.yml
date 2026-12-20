@@ -217,9 +217,9 @@ jobs:
       matrix:
         include:
           - component: backend
-            dockerfile: Dockerfile.backend
+            context: ./backend
           - component: frontend
-            dockerfile: Dockerfile.frontend
+            context: ./frontend
     steps:
       - uses: actions/checkout@v4
 
@@ -229,8 +229,9 @@ jobs:
       - name: Build ${{ matrix.component }}
         uses: docker/build-push-action@v5
         with:
-          context: .
-          file: ${{ matrix.dockerfile }}
+          context: ${{ matrix.context }}
+          build-args: |
+            NEXT_PUBLIC_API_URL=http://localhost:8000
           push: false
           cache-from: type=gha
           cache-to: type=gha,mode=max
