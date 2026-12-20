@@ -64,6 +64,7 @@ from shared.scoring.engine import score_candidate as _engine_score_candidate
 from shared.tenants import QuotaExceededError, TenantManager
 from shared.files import storage as file_storage
 from shared.files.parser import (
+    UnreadableDocument,
     detect_content_type,
     parse_resume,
     extract_email,
@@ -82,8 +83,12 @@ async def get_current_user_id(authorization: str | None = None) -> str:
 
 # ── Request Models ──────────────────────────────────────────────────────────────
 
+# Loose on purpose: it catches a typo such as a missing "@", not every invalid address.
+EMAIL_PATTERN = r"^[^@\s]+@[^@\s]+\.[^@\s]+$"
+
+
 class CandidateCreateRequest(BaseModel):
-    email: str = Field(..., description="Candidate email")
+    email: str = Field(..., pattern=EMAIL_PATTERN, max_length=320, description="Candidate email")
     full_name: str = Field(..., description="Full name")
     phone: str | None = Field(None, description="Phone number")
     location: str | None = Field(None, description="Location")
@@ -98,7 +103,7 @@ class CandidateCreateRequest(BaseModel):
 
 
 class CandidateUpdateRequest(BaseModel):
-    email: str | None = None
+    email: str | None = Field(None, pattern=EMAIL_PATTERN, max_length=320)
     full_name: str | None = None
     phone: str | None = None
     location: str | None = None
@@ -333,6 +338,8 @@ class InterviewScheduleResponse(BaseModel):
 
 
 # ── Router ──────────────────────────────────────────────────────────────────────
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
@@ -645,6 +652,16 @@ async def create_candidate(
         actor_email=user.get("email"),
     )
 
+    await _safe_log_activity(
+        db,
+        tenant_id=tenant_id,
+        candidate_id=candidate.id,
+        user_id=user["id"],
+        activity_type=CandidateActivityType.CANDIDATE_CREATED,
+        title="Candidate added",
+        meta={"source": data.source},
+    )
+
     # Fire the candidate.created webhook (best-effort, never fails the API call).
     await safe_dispatch_event(
         "candidate.created",
@@ -692,10 +709,12 @@ async def update_candidate(
     for field, value in update_data.items():
         setattr(candidate, field, value)
 
+    old_status = getattr(candidate.status, "value", candidate.status)
     if status_val:
         if await status_needs_decision(db, candidate, status_val):
             raise HTTPException(status.HTTP_409_CONFLICT, DECISION_REQUIRED)
         candidate.status = status_val
+    new_status = getattr(candidate.status, "value", candidate.status)
 
     if shortlisted is not None:
         candidate.set_shortlisted(shortlisted)
@@ -732,6 +751,17 @@ async def update_candidate(
         actor_email=user.get("email"),
         details={"fields": list(data.model_dump(exclude_unset=True).keys())},
     )
+
+    if new_status != old_status:
+        await _safe_log_activity(
+            db,
+            tenant_id=tenant_id,
+            candidate_id=candidate_id,
+            user_id=user["id"],
+            activity_type=CandidateActivityType.STATUS_CHANGE,
+            title=f"Status: {old_status} → {new_status}",
+            meta={"old_status": old_status, "new_status": new_status},
+        )
 
     # Fire the candidate.updated webhook (best-effort).
     await safe_dispatch_event(
@@ -1855,7 +1885,7 @@ from shared.dedup.detector import (
     find_duplicates,
     find_duplicates_for_new,
 )
-from shared.auth.dependencies import require_member, require_tenant_id as _require_tenant_id_dedup  # noqa: F401  (re-exported below)
+from shared.auth.dependencies import require_tenant_id as _require_tenant_id_dedup  # noqa: F401  (re-exported below)
 from shared.core.withheld import withheld
 
 _WITHHELD_CAPABILITY = "candidate_score"
@@ -2471,6 +2501,16 @@ async def _read_resume_upload(
     return content, detected or content_type or "application/octet-stream", filename
 
 
+def _resume_text(content: bytes, content_type: str, filename: str) -> str:
+    try:
+        return parse_resume(content, content_type=content_type, filename=filename)
+    except UnreadableDocument as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="This file could not be read. It may be damaged. Try another copy.",
+        ) from exc
+
+
 def _resume_record_to_response(candidate: Candidate) -> dict[str, Any]:
     """Build a dict for the candidate's current resume (or empty fields)."""
     return {
@@ -2508,7 +2548,7 @@ async def parse_resume_endpoint(
     """Stateless resume parser -- never persists the file."""
     content, content_type, filename = await _read_resume_upload(file)
 
-    text = parse_resume(content, content_type=content_type, filename=filename)
+    text = _resume_text(content, content_type, filename)
 
     if known_skills:
         vocab = [s.strip() for s in known_skills.split(",") if s.strip()]
@@ -2593,6 +2633,9 @@ async def upload_candidate_resume(
 
     content, content_type, filename = await _read_resume_upload(file)
 
+    # Read the new file first: a damaged one must not cost the candidate the old one.
+    text = _resume_text(content, content_type, filename)
+
     # If this candidate already has a resume uploaded, drop the old bytes
     # from the storage layer so we don't leak orphans.  Best effort: if the
     # old file id is missing, the delete is a no-op.
@@ -2603,7 +2646,6 @@ async def upload_candidate_resume(
         content=content, filename=filename, content_type=content_type
     )
 
-    text = parse_resume(content, content_type=content_type, filename=filename)
     email = extract_email(text)
     phone = extract_phone(text)
     skills = extract_skills(text, DEFAULT_KNOWN_SKILLS)

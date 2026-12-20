@@ -154,7 +154,6 @@ def _render_email(
 
 
 def _strip_html(s: str) -> str:
-    import re
     return re.sub(r"<[^>]+>", "", s).strip()
 
 

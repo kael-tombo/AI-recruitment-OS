@@ -26,6 +26,7 @@ from __future__ import annotations
 import io
 import logging
 import re
+from datetime import datetime
 from typing import Iterable
 
 logger = logging.getLogger("files.parser")
@@ -133,6 +134,10 @@ def is_text(content_type: str, filename: str = "") -> bool:
 # ── Format decoders ───────────────────────────────────────────────────────────
 
 
+class UnreadableDocument(ValueError):
+    """The file claims a format we read, but its content is damaged."""
+
+
 def _decode_pdf_with_fitz(content: bytes) -> str:
     import fitz  # PyMuPDF
 
@@ -174,16 +179,17 @@ def parse_pdf(content: bytes) -> str:
         # empty text rather than blowing up so the upstream endpoint can 400
         # with a clear message.
         return ""
-    last_err: Exception | None = None
-    try:
-        return _decode_pdf_with_fitz(content)
-    except Exception as exc:
-        last_err = exc
-    try:
-        return _decode_pdf_with_pypdf(content)
-    except Exception as exc:
-        last_err = exc
-    raise RuntimeError("No PDF backend available for parsing") from last_err
+    damaged: Exception | None = None
+    for decode in (_decode_pdf_with_fitz, _decode_pdf_with_pypdf):
+        try:
+            return decode(content)
+        except ImportError:
+            continue
+        except Exception as exc:
+            damaged = exc
+    if damaged is None:
+        raise RuntimeError("No PDF backend available for parsing")
+    raise UnreadableDocument("damaged PDF") from damaged
 
 
 def parse_docx(content: bytes) -> str:
@@ -194,7 +200,10 @@ def parse_docx(content: bytes) -> str:
         from docx import Document
     except ImportError as exc:  # pragma: no cover
         raise RuntimeError("python-docx is required for DOCX parsing") from exc
-    doc = Document(io.BytesIO(content))
+    try:
+        doc = Document(io.BytesIO(content))
+    except Exception as exc:  # python-docx raises many types on damaged files
+        raise UnreadableDocument("damaged DOCX") from exc
     parts: list[str] = []
     for para in doc.paragraphs:
         if para.text:

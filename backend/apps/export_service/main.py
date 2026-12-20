@@ -69,7 +69,7 @@ class ExportListResponse(BaseModel):
 
 
 class HealthResponse(BaseModel):
-    status: str = "healthy"
+    status: str = "healthy"  # noqa: F811  (a field, not the fastapi import)
     service: str = "export"
     xlsx_supported: bool = HAS_XLSX
 

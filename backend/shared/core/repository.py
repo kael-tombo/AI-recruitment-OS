@@ -11,12 +11,23 @@ class BaseRepository(Generic[ModelType]):
         self.model = model
         self.session = session
 
-    async def get(self, id: str) -> ModelType | None:
-        result = await self.session.execute(select(self.model).where(self.model.id == id))
+    async def get(self, id: str, tenant_id: str | None = None) -> ModelType | None:
+        stmt = select(self.model).where(self.model.id == id)
+        if tenant_id is not None:
+            stmt = stmt.where(self.model.tenant_id == tenant_id)
+        result = await self.session.execute(stmt)
         return result.scalar_one_or_none()
 
-    async def get_multi(self, skip: int = 0, limit: int = 100, filters: dict[str, Any] | None = None) -> list[ModelType]:
+    async def get_multi(
+        self,
+        tenant_id: str | None = None,
+        skip: int = 0,
+        limit: int = 100,
+        filters: dict[str, Any] | None = None,
+    ) -> list[ModelType]:
         stmt = select(self.model)
+        if tenant_id is not None:
+            stmt = stmt.where(self.model.tenant_id == tenant_id)
         if filters:
             for key, value in filters.items():
                 if hasattr(self.model, key) and value is not None:
@@ -27,8 +38,10 @@ class BaseRepository(Generic[ModelType]):
         result = await self.session.execute(stmt)
         return list(result.scalars().all())
 
-    async def count(self, filters: dict[str, Any] | None = None) -> int:
+    async def count(self, tenant_id: str | None = None, filters: dict[str, Any] | None = None) -> int:
         stmt = select(func.count()).select_from(self.model)
+        if tenant_id is not None:
+            stmt = stmt.where(self.model.tenant_id == tenant_id)
         if filters:
             for key, value in filters.items():
                 if hasattr(self.model, key) and value is not None:

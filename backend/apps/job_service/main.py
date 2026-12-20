@@ -240,6 +240,31 @@ async def list_jobs(
     )
 
 
+class JobTemplateListResponse(BaseModel):
+    data: list[JobTemplate]
+    total: int
+
+
+# Must stay above "/{job_id}", which would take "templates" for a job id.
+@router.get(
+    "/templates",
+    response_model=JobTemplateListResponse,
+    tags=["Jobs"],
+    summary="List job templates",
+    description="Return every job flagged as a template (``is_template=True``) "
+                "for the caller's tenant, newest first.",
+)
+async def list_job_templates(
+    limit: int = Query(50, ge=1, le=200, description="Maximum templates to return"),
+    offset: int = Query(0, ge=0, description="Number of templates to skip"),
+    db: AsyncSession = Depends(get_db_dependency),
+    tenant_id: str = Depends(require_tenant_id),
+) -> JobTemplateListResponse:
+    rows = await list_templates(db, tenant_id=tenant_id, limit=limit, offset=offset)
+    data = [template_to_read(row) for row in rows]
+    return JobTemplateListResponse(data=data, total=len(data))
+
+
 @router.get("/{job_id}", response_model=JobDetailResponse, tags=["Jobs"], summary="Get job details")
 async def get_job(job_id: str, tenant_id: str = Depends(require_tenant_id), db: AsyncSession = Depends(get_db_dependency)):
     result = await db.execute(select(Job).where(Job.id == job_id, Job.tenant_id == tenant_id))
@@ -688,11 +713,6 @@ class SaveAsTemplateResponse(BaseModel):
     template_description: str | None = None
 
 
-class JobTemplateListResponse(BaseModel):
-    data: list[JobTemplate]
-    total: int
-
-
 class JobCloneResponse(BaseModel):
     id: str
     cloned_from_id: str
@@ -710,25 +730,6 @@ class FromTemplateResponse(BaseModel):
     location: str | None = None
     status: str
     cloned_from_id: str | None = None
-
-
-@router.get(
-    "/templates",
-    response_model=JobTemplateListResponse,
-    tags=["Jobs"],
-    summary="List job templates",
-    description="Return every job flagged as a template (``is_template=True``) "
-                "for the caller's tenant, newest first.",
-)
-async def list_job_templates(
-    limit: int = Query(50, ge=1, le=200, description="Maximum templates to return"),
-    offset: int = Query(0, ge=0, description="Number of templates to skip"),
-    db: AsyncSession = Depends(get_db_dependency),
-    tenant_id: str = Depends(require_tenant_id),
-) -> JobTemplateListResponse:
-    rows = await list_templates(db, tenant_id=tenant_id, limit=limit, offset=offset)
-    data = [template_to_read(row) for row in rows]
-    return JobTemplateListResponse(data=data, total=len(data))
 
 
 @router.post(
