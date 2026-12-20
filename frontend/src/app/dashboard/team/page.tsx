@@ -624,7 +624,7 @@ function MemberRow({
   onDeactivate: () => void;
   onReactivate: () => void;
   onResendInvite: () => void;
-  menuRef?: React.RefObject<HTMLDivElement>;
+  menuRef?: React.RefObject<HTMLDivElement | null>;
 }) {
   const status = normalizeStatus(member);
   const role = normalizeRole(member.role);
@@ -690,7 +690,7 @@ function MemberCard({
   onDeactivate: () => void;
   onReactivate: () => void;
   onResendInvite: () => void;
-  menuRef?: React.RefObject<HTMLDivElement>;
+  menuRef?: React.RefObject<HTMLDivElement | null>;
 }) {
   const status = normalizeStatus(member);
   const role = normalizeRole(member.role);
@@ -805,7 +805,7 @@ function ActionMenu({
   onDeactivate: () => void;
   onReactivate: () => void;
   onResendInvite: () => void;
-  menuRef?: React.RefObject<HTMLDivElement>;
+  menuRef?: React.RefObject<HTMLDivElement | null>;
 }) {
   return (
     <div className="relative inline-block" ref={menuRef}>

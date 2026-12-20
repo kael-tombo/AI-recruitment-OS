@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { use, useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
@@ -82,7 +82,8 @@ function getInitials(name?: string | null): string {
     .join('');
 }
 
-export default function AssessmentDetailPage({ params }: { params: { id: string } }) {
+export default function AssessmentDetailPage(props: { params: Promise<{ id: string }> }) {
+  const params = use(props.params);
   const router = useRouter();
   const locale = useLocaleStore((s) => s.locale);
   const t = translator(locale);

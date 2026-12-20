@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { use, useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { errorText, Failure, LINK, PageTitle, Rows } from '@/components/app/ui';
 import { useText } from '@/hooks/use-text';
@@ -10,7 +10,9 @@ import type { ApplicationTypes } from '@/services/api/types';
 import { Criterion } from './criterion';
 import { DecisionForm, DecisionRecord } from './decision';
 
-export default function ReviewPage({ params, searchParams }: { params: { id: string }; searchParams: { to?: string } }) {
+export default function ReviewPage(props: { params: Promise<{ id: string }>; searchParams: Promise<{ to?: string }> }) {
+  const params = use(props.params);
+  const searchParams = use(props.searchParams);
   const text = useText();
   const [review, setReview] = useState<ApplicationTypes.Detail | null>(null);
   const [failure, setFailure] = useState<string | null>(null);

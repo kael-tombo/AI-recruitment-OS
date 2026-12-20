@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useCallback, useMemo } from 'react';
+import { use, useState, useEffect, useCallback, useMemo } from 'react';
 import Link from 'next/link';
 import {
   ArrowLeft,
@@ -124,7 +124,8 @@ function formatDuration(ms: number | null | undefined, locale: string): string {
   return `${minutes}m ${remainSec}s`;
 }
 
-export default function WorkflowDetailPage({ params }: { params: { id: string } }) {
+export default function WorkflowDetailPage(props: { params: Promise<{ id: string }> }) {
+  const params = use(props.params);
   const locale = useLocaleStore((s) => s.locale);
   const t = translator(locale);
   const [workflow, setWorkflow] = useState<Workflow | null>(null);

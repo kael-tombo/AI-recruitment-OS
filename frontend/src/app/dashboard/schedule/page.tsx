@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { useState, useEffect } from 'react';
 import { Calendar, Plus, Phone, Code2, Users, Building2, AlertCircle, Loader2 } from 'lucide-react';
 import { api } from '@/services/api/client';
@@ -154,13 +155,13 @@ export default function SchedulePage() {
             title={t('schedule.nothing', 'Nothing scheduled')}
             description={range === 'today' ? t('schedule.nothingToday', 'Your day is clear.') : t('schedule.nothingPeriod', 'No events in this period.')}
             action={
-              <a
+              <Link
                 href="/dashboard/interviews?action=schedule"
                 className="inline-flex items-center gap-1 text-sm text-blue-600 hover:text-blue-700 dark:text-brand-400 dark:hover:text-brand-300 font-medium focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded"
               >
                 <Plus className="h-3.5 w-3.5" aria-hidden="true" />
                 {t('schedule.scheduleCta', 'Schedule an interview →')}
-              </a>
+              </Link>
             }
           />
         ) : (

@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useCallback, useMemo } from 'react';
+import { use, useState, useEffect, useCallback, useMemo } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
@@ -124,7 +124,8 @@ interface JobInfo {
   status?: string;
 }
 
-export default function InterviewDetailPage({ params }: { params: { id: string } }) {
+export default function InterviewDetailPage(props: { params: Promise<{ id: string }> }) {
+  const params = use(props.params);
   const locale = useLocaleStore((s) => s.locale);
   const t = translator(locale);
   const [interview, setInterview] = useState<InterviewDetail | null>(null);

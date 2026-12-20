@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { use, useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import Link from 'next/link';
 import {
   ArrowLeft,
@@ -78,7 +78,8 @@ function formatDuration(ms: number | null | undefined, locale: string): string {
   return `${hours}h ${mins}m`;
 }
 
-export default function PPESessionDetailPage({ params }: { params: { id: string } }) {
+export default function PPESessionDetailPage(props: { params: Promise<{ id: string }> }) {
+  const params = use(props.params);
   const locale = useLocaleStore((s) => s.locale);
   const t = translator(locale);
   const [session, setSession] = useState<any | null>(null);

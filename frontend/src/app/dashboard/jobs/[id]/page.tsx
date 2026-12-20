@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { use, useCallback, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { AddApplicant } from '@/components/app/add-applicant';
 import { ApplicationBoard } from '@/components/app/application-board';
@@ -13,7 +13,8 @@ import { JOB_STATUS, JOB_TYPE, REMOTE } from '@/lib/jobs';
 import { api } from '@/services/api/client';
 import type { JobTypes } from '@/services/api/types';
 
-export default function JobPage({ params }: { params: { id: string } }) {
+export default function JobPage(props: { params: Promise<{ id: string }> }) {
+  const params = use(props.params);
   const text = useText();
   const router = useRouter();
   const { push } = useToast();

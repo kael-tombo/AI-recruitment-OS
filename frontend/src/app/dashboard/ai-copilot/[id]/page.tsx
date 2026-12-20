@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { use, useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import Link from 'next/link';
 import {
   ArrowLeft,
@@ -176,7 +176,8 @@ function buildMarkdownExport(task: any, taskResult: any, messages: any[]): strin
   return lines.join('\n');
 }
 
-export default function AICopilotConversationDetailPage({ params }: { params: { id: string } }) {
+export default function AICopilotConversationDetailPage(props: { params: Promise<{ id: string }> }) {
+  const params = use(props.params);
   const locale = useLocaleStore((s) => s.locale);
   const t = translator(locale);
   const [task, setTask] = useState<any | null>(null);

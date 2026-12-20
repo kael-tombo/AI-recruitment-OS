@@ -656,7 +656,7 @@ function MemberRow({
   onEdit: () => void;
   onRemove: () => void;
   onResend: () => void;
-  menuRef?: React.RefObject<HTMLDivElement>;
+  menuRef?: React.RefObject<HTMLDivElement | null>;
   t: (key: string, fb?: string) => string;
   locale: Locale;
 }) {
@@ -764,7 +764,7 @@ function MemberCard({
   onEdit: () => void;
   onRemove: () => void;
   onResend: () => void;
-  menuRef?: React.RefObject<HTMLDivElement>;
+  menuRef?: React.RefObject<HTMLDivElement | null>;
   t: (key: string, fb?: string) => string;
   locale: Locale;
 }) {
