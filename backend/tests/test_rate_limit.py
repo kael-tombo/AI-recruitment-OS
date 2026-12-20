@@ -286,8 +286,8 @@ async def test_super_admin_bypasses_ai_limit(client: AsyncClient):
 @pytest.mark.asyncio
 async def test_middleware_default_per_user_limit(client: AsyncClient):
     headers = _user_headers("alice")
-    # 60/min default — exhaust it.
-    for _ in range(60):
+    # 300/min default — exhaust it.
+    for _ in range(300):
         r = await client.get("/test/private/list", headers=headers)
         assert r.status_code == 200
     r = await client.get("/test/private/list", headers=headers)
@@ -301,7 +301,7 @@ async def test_middleware_per_user_keys_are_isolated(client: AsyncClient):
     headers_alice = _user_headers("alice")
     headers_bob = _user_headers("bob")
     # Burn alice's bucket.
-    for _ in range(60):
+    for _ in range(300):
         await client.get("/test/private/list", headers=headers_alice)
     r = await client.get("/test/private/list", headers=headers_alice)
     assert r.status_code == 429
@@ -313,7 +313,7 @@ async def test_middleware_per_user_keys_are_isolated(client: AsyncClient):
 @pytest.mark.asyncio
 async def test_middleware_anon_falls_back_to_per_ip(client: AsyncClient):
     # No Authorization header — middleware must use per-IP keying.
-    for _ in range(60):
+    for _ in range(300):
         r = await client.get("/test/private/list")
         assert r.status_code == 200
     r = await client.get("/test/private/list")
@@ -340,7 +340,7 @@ async def test_middleware_public_route_is_per_tenant(client: AsyncClient):
 @pytest.mark.asyncio
 async def test_middleware_super_admin_bypasses_default(client: AsyncClient):
     headers = _super_admin_headers()
-    for _ in range(120):
+    for _ in range(320):
         r = await client.get("/test/private/list", headers=headers)
         assert r.status_code == 200
         assert r.headers.get("X-RateLimit-Bypass") == "super_admin"
@@ -354,7 +354,7 @@ async def test_middleware_attaches_ratelimit_headers(client: AsyncClient):
     assert "X-RateLimit-Remaining" in r.headers
     assert "X-RateLimit-Reset" in r.headers
     assert "X-RateLimit-Scope" in r.headers
-    assert int(r.headers["X-RateLimit-Limit"]) == 60
+    assert int(r.headers["X-RateLimit-Limit"]) == 300
 
 
 # ── Status endpoint ───────────────────────────────────────────────────────────

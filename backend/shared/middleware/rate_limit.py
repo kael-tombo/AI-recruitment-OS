@@ -320,7 +320,7 @@ class RateLimiter:
 # * auth endpoints (login / register / password reset) → 5/min per IP
 # * AI endpoints                                       → 10/min per user
 # * public API endpoints                               → 100/min per tenant
-# * everything else                                    → 60/min per user
+# * everything else                                    → 300/min per user
 #
 # Hour/day caps are sensible defaults so a single client cannot exhaust the
 # entire daily quota inside the per-minute window.
@@ -331,7 +331,7 @@ public_tenant_limiter = RateLimiter(
     "public.tenant", per_minute=100, per_hour=1000, per_day=10000
 )
 default_user_limiter = RateLimiter(
-    "default.user", per_minute=60, per_hour=1000, per_day=10000
+    "default.user", per_minute=300, per_hour=6000, per_day=30000
 )
 
 ALL_LIMITERS: list[RateLimiter] = [
@@ -520,7 +520,7 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
     * Auth routes  → handled by ``rate_limit_auth`` dependency (skipped here).
     * AI routes    → handled by ``rate_limit_ai`` dependency (skipped here).
     * Public       → 100/min per tenant.
-    * All others   → 60/min per user, falling back to per-IP for anonymous.
+    * All others   → 300/min per user, falling back to per-IP for anonymous.
 
     ``super_admin`` callers always bypass every limiter.
 
