@@ -11,7 +11,7 @@ import logging
 from datetime import datetime, timezone
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 from sqlalchemy import select, desc
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -138,13 +138,14 @@ async def get_retention():
 
 @router.get("/audit-log", tags=["Compliance"], summary="Get audit log (DB-backed)")
 async def get_audit_log(
-    limit: int = 50,
-    offset: int = 0,
+    limit: int = Query(50, ge=1, le=200),
+    offset: int = Query(0, ge=0),
     action: str | None = None,
     resource_type: str | None = None,
     resource_id: str | None = None,
     db: AsyncSession = Depends(get_db_dependency),
     tenant_id: str = Depends(require_tenant),
+    _admin: dict = Depends(require_admin),
 ):
     stmt = (
         select(AuditEntry)
@@ -185,7 +186,7 @@ async def get_audit_log(
 @router.post("/audit-log", tags=["Compliance"], summary="Append an audit log entry")
 async def create_audit_entry(
     data: AuditEntryIn,
-    user: dict = Depends(require_user),
+    user: dict = Depends(require_admin),
     db: AsyncSession = Depends(get_db_dependency),
     _tenant_id: str = Depends(require_tenant_id),
 ):

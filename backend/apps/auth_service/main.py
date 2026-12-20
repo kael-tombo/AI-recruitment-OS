@@ -1049,14 +1049,28 @@ async def deactivate(
 async def reactivate(
     data: LoginRequest,
     db: AsyncSession = Depends(get_db_dependency),
+    _: None = Depends(_rate_limit_auth_dep),
 ):
     result = await db.execute(select(User).where(User.email == data.email))
     user = result.scalar_one_or_none()
+    # The same lockout as sign-in, or this route would be a way around it.
+    if user and is_account_locked(user):
+        raise HTTPException(
+            status_code=status.HTTP_423_LOCKED,
+            detail=f"Account is temporarily locked. Try again in {lockout_remaining_seconds(user)} seconds.",
+        )
     if not user or not verify_password(data.password, user.hashed_password):
+        if user:
+            record_failed_attempt(user)
+            db.add(user)
+            await db.commit()
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid email or password",
         )
+    # An administrator took this access away. Only an administrator gives it back.
+    if user.status == UserStatus.SUSPENDED:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Account is suspended")
     if user.status == UserStatus.ACTIVE and user.deactivated_at is None:
         return MessageResponse(message="Account is already active.")
     user.status = UserStatus.ACTIVE
@@ -1741,6 +1755,9 @@ async def two_factor_setup(
     db: AsyncSession = Depends(get_db_dependency),
 ) -> TwoFactorSetupResponse:
     user = await _current_user(authorization, db)
+    # Starting again would switch the codes off without asking for the password.
+    if user.totp_enabled:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Codes are already on. Turn them off first.")
 
     secret = tf_generate_secret()
     user.totp_secret = secret

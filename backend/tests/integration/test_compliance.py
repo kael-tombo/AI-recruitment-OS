@@ -142,13 +142,9 @@ async def test_policies_and_retention(app_and_client):
 
 
 @pytest.mark.asyncio
-async def test_status(app_and_client):
+async def test_status_is_withheld_because_nothing_audits_it(app_and_client):
     _, c = app_and_client
-    r = await c.get("/status")
-    assert r.status_code == 200
-    body = r.json()
-    assert body["overall_status"] == "compliant"
-    assert "gdpr" in body["frameworks"]
+    assert (await c.get("/status")).status_code == 501
 
 
 @pytest.mark.asyncio
@@ -310,3 +306,13 @@ async def test_gdpr_deletion_writes_audit_entry(app_and_client, tenant_with_user
     assert len(rows) == 1
     assert rows[0]["resource_id"] == "c1"
     assert rows[0]["actor_id"] == "u1"
+
+
+@pytest.mark.asyncio
+async def test_only_an_admin_reads_or_writes_the_audit_log(app_and_client):
+    _, c = app_and_client
+    token = create_access_token({"sub": "r", "email": "r@x.com", "role": "recruiter", "tenant_id": "acme"})
+    headers = {"Authorization": f"Bearer {token}"}
+    entry = {"action": "invented", "resource_type": "candidate"}
+    assert (await c.get("/audit-log", headers=headers)).status_code == 403
+    assert (await c.post("/audit-log", json=entry, headers=headers)).status_code == 403

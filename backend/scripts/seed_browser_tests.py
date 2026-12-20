@@ -37,6 +37,8 @@ def _workspace(hashed: str) -> tuple[list, dict]:
     email = f"{tenant}@example.com"
     user = User(id=f"u-{tenant}", tenant_id=tenant, email=email, full_name="Test Recruiter",
                 hashed_password=hashed, role=UserRole.RECRUITER, email_verified=True)
+    admin = User(id=f"a-{tenant}", tenant_id=tenant, email=f"admin.{email}", full_name="Test Admin",
+                 hashed_password=hashed, role=UserRole.TENANT_ADMIN, email_verified=True)
     people = [Candidate(id=str(uuid.uuid4()), tenant_id=tenant, full_name=name, location="Remote",
                         email=f"{name.split()[0].lower()}.{tenant}@example.com") for name in PEOPLE]
     people[0].status = CandidateStatus.INTERVIEWING
@@ -49,13 +51,15 @@ def _workspace(hashed: str) -> tuple[list, dict]:
     interview = Interview(tenant_id=tenant, application_id=application.id, candidate_id=people[0].id,
                           job_id=job.id, interview_type="video", scheduled_at=tomorrow)
     offer = Offer(tenant_id=tenant, candidate_id=people[0].id, job_id=job.id, title=job.title)
-    token = create_access_token(
-        {"sub": user.id, "email": email, "role": "recruiter", "tenant_id": tenant}, timedelta(hours=4)
+    token, admin_token = (
+        create_access_token({"sub": u.id, "email": u.email, "role": u.role.value, "tenant_id": tenant}, timedelta(hours=4))
+        for u in (user, admin)
     )
-    return [user, *people, job, application, interview, offer], {
+    return [user, admin, *people, job, application, interview, offer], {
         "email": email,
         "password": PASSWORD,
         "token": token,
+        "adminToken": admin_token,
         "candidateId": people[0].id,
         "jobId": job.id,
     }

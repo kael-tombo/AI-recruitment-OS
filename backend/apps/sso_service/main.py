@@ -621,6 +621,9 @@ async def provider_callback(
         avatar_url=normalized.get("avatar_url"),
         tenant_id=tenant_id,
     )
+    if user.status != UserStatus.ACTIVE or user.deactivated_at is not None:
+        await db.rollback()
+        raise HTTPException(status_code=403, detail="This account is switched off")
 
     # 3) Persist the access / refresh tokens on the credential (best-effort).
     expires_at: datetime | None = None

@@ -434,21 +434,21 @@ async def test_compliance_audit_log_scoped_to_tenant(compliance_client):
     r1 = await compliance_client.post(
         "/compliance/audit-log",
         json={"action": "test.event", "resource_type": "thing", "resource_id": "1"},
-        headers=_auth("tenant-A", "uA", "recruiter"),
+        headers=_auth("tenant-A", "uA", "tenant_admin"),
     )
     r2 = await compliance_client.post(
         "/compliance/audit-log",
         json={"action": "test.event", "resource_type": "thing", "resource_id": "2"},
-        headers=_auth("tenant-B", "uB", "recruiter"),
+        headers=_auth("tenant-B", "uB", "tenant_admin"),
     )
     assert r1.status_code == 200
     assert r2.status_code == 200
 
     log_a = await compliance_client.get(
-        "/compliance/audit-log", headers=_auth("tenant-A", "uA", "recruiter")
+        "/compliance/audit-log", headers=_auth("tenant-A", "uA", "tenant_admin")
     )
     log_b = await compliance_client.get(
-        "/compliance/audit-log", headers=_auth("tenant-B", "uB", "recruiter")
+        "/compliance/audit-log", headers=_auth("tenant-B", "uB", "tenant_admin")
     )
     assert log_a.status_code == 200
     assert log_b.status_code == 200
