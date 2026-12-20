@@ -15,7 +15,8 @@ Only `verified` and `pilot` may be advertised as available.
 
 | ID | Capability | Status | Evidence / blocker |
 | --- | --- | --- | --- |
-| IDENTITY-001 | Email/password auth, JWT, MFA, API keys | implemented | Sign-up creates a candidate in a private tenant (`test_registration_boundary.py`); MFA and API keys not exercised E2E |
+| IDENTITY-001 | Email/password auth, JWT, MFA, API keys | implemented | Sign-up creates a candidate in a private tenant (`test_registration_boundary.py`); TOTP sign-in codes exercised in the browser (`workspace.spec.ts`); API keys open no route and are not offered. The web app renews an expired session |
+| IDENTITY-004 | Workspace members: add, change role, remove and restore access | implemented | `users` table, `tests/test_members.py`, `workspace.spec.ts`. The admin passes on a first password; no email is sent. A role change or removal can take 30 minutes to reach an open session |
 | IDENTITY-002 | OAuth SSO service | implemented | `apps/sso_service`, mock mode in tests; live providers unconfigured |
 | IDENTITY-003 | Legacy `/auth/sso/{provider}` token endpoint | deprecated | Returned unvalidated placeholder tokens; now 501 |
 | HIRE-001 | Employer requisitions, candidates, applications | implemented | Dashboard routes; not verified |
@@ -47,6 +48,7 @@ Only `verified` and `pilot` may be advertised as available.
 | OPS-002 | Backup/restore evidence | implemented | Docs and scripts; no restore test run |
 | WEB-001 | Truthful public landing page | verified (copy) | Rewritten; visual review pending |
 | WEB-002 | Dev-only routes excluded from production | verified | `lib/dev-only.tsx`; `/dev`, `/dashboard/dev/*`, `/graphql/playground` answer 404 in a production build |
+| WEB-004 | Dashboard screens outside `feature-registry.yaml` are closed | verified | `isOpenScreen` in `lib/registry.ts`, `workspace.spec.ts`. Assessments and coding sessions are switched off until a runner exists |
 | WEB-003 | A withheld capability is shown as unavailable, never as zero | implemented | `Unavailable` component, `isWithheld`, analytics page; other screens pending |
 | SEC-007 | Default-deny API boundary; identity headers come from the token | verified | `tests/test_default_deny.py` (public list reviewed, other routes 401) |
 | SEC-008 | Withhold invented results instead of returning them | implemented | `shared/core/withheld.py`, 48 routes, ADR 0006 |

@@ -1,6 +1,8 @@
 # AI-Native Recruitment Operating System (AI-ROS)
 
-An autonomous AI-native enterprise recruitment platform with multi-agent orchestration, live coding interviews, and real-time collaboration.
+A recruitment platform that links what a job needs to what a person has shown. A person makes every decision.
+
+> In development. `feature-registry.yaml` states what works today. Parts of this README describe older plans and are not claims.
 
 ---
 

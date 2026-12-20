@@ -597,3 +597,34 @@ Limits: nobody is notified and no calendar is updated. Two people with the same
 name are not told apart in the recruiter report. The interviews page lists the
 20 latest only. Found, not fixed: "Cancel" on the interview page calls a route
 that does not exist and reports success.
+
+## Batch 15 — 2026-12-20 — Stable landing page and main screens
+
+- Next.js 15.5 and React 19. `npm audit --omit=dev`: 5 advisories before, 0 now.
+- CI, images and compose built an abandoned app. They now build `backend/` and
+  `frontend/`; production runs migrations first.
+- Team was kept in memory and always empty. It now reads and writes real accounts.
+- Administration refused every admin and held invented figures. Replaced by the
+  real activity log and, for the operator, website messages.
+- Settings turned on a 2FA that sign-in never checked, and "off" did nothing.
+  Both now work. Controls without an effect are gone.
+- People were signed out after 30 minutes. The session is now renewed.
+- A suspended person could reactivate themselves or use SSO. Both are refused.
+- 60 requests a minute left pages empty after about 12 screens. Now 300.
+- Screens outside the product registry are closed, Assessments and Coding
+  sessions included. The landing picture was retaken to match.
+
+| Check | Result |
+| --- | --- |
+| `npx tsc --noEmit`, `npm run build`, standalone build | exit 0 |
+| `npx playwright test --project=desktop`, standalone server, real API and Postgres | 49 passed |
+| `npx playwright test --project=phone` | 34 passed |
+| Crawl of 24 public pages | no broken link, no script error |
+| `pytest` all files but `test_job_queue.py` | 1192 passed, 116 failed |
+| The failing files one by one, here and on `94a0675` | the same 95 fail on both |
+| `docker compose config`, dev and production | valid |
+
+Limits: no Docker image was built and no workflow was run. CI stays red: old
+tests fail (removed routes, withheld features), `test_job_queue.py` hangs, and
+`ruff` fails. The refresh token is kept in localStorage; an httpOnly cookie would
+be safer. Mail needs a server. Many closed services still keep data in memory.
