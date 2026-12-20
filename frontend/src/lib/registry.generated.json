@@ -293,8 +293,8 @@
         "fr": "Des mises en situation jugées sur de vrais tests et la revue d'une personne."
       },
       "note": {
-        "en": "Candidate code does not run yet, so no score is shown. It needs an isolated runner first.",
-        "fr": "Le code des candidats n'est pas encore exécuté : aucun score n'est affiché. Il faut d'abord un environnement isolé."
+        "en": "Switched off. Candidate code does not run yet: it needs an isolated runner first.",
+        "fr": "Désactivé. Le code des candidats n'est pas encore exécuté : il faut d'abord un environnement isolé."
       },
       "features": [
         {
@@ -303,11 +303,7 @@
             "en": "Assessments",
             "fr": "Évaluations"
           },
-          "status": "in_development",
-          "route": "/dashboard/assessments",
-          "roles": [
-            "staff"
-          ]
+          "status": "disabled"
         },
         {
           "id": "sessions",
@@ -315,11 +311,7 @@
             "en": "Coding sessions",
             "fr": "Sessions de code"
           },
-          "status": "in_development",
-          "route": "/dashboard/ppe",
-          "roles": [
-            "staff"
-          ]
+          "status": "disabled"
         },
         {
           "id": "execution",

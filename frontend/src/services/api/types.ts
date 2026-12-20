@@ -373,23 +373,24 @@ export namespace UserTypes {
     status: string;
     tenant_id: UUID;
     created_at: ISODateString;
-    last_active_at: ISODateString | null;
-    avatar_url: string | null;
+    last_login_at: ISODateString | null;
+  }
+
+  /** The password is in this one answer and is never shown again. */
+  export interface UserWithPassword extends User {
+    temporary_password: string;
   }
 
   export interface UserCreateRequest {
     email: Email;
     full_name: string;
     role: string;
-    password?: string;
-    status?: string;
   }
 
   export interface UserUpdateRequest {
     full_name?: string;
     role?: string;
     status?: string;
-    avatar_url?: string | null;
   }
 
   export interface UserActivity {
@@ -1636,14 +1637,14 @@ export namespace ComplianceTypes {
 
   export interface AuditEntry {
     id: UUID;
-    actor_id: UUID;
+    actor_id: UUID | null;
+    actor_email: Email | null;
     action: string;
-    resource: string;
-    resource_id: string;
-    timestamp: ISODateString;
-    ip_address: string | null;
-    user_agent: string | null;
-    meta: Record<string, unknown>;
+    resource_type: string;
+    resource_id: string | null;
+    outcome: 'success' | 'failure' | 'denied';
+    details: Record<string, unknown>;
+    created_at: ISODateString;
   }
 
   export type AuditEntryIn = Partial<AuditEntry>;

@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { ConnectionStatus, ErrorBoundary, GlobalSearch, LanguageToggle, MobileNav, NotificationProvider, NotificationsBell, ThemeToggle, UserMenu } from '@/components';
 import { SkipLinks } from '@/components/accessibility/skip-links';
 import { AppNav } from '@/components/app/nav';
+import { OpenScreens } from '@/components/app/open-screens';
 import { BrandMark } from '@/components/brand-mark';
 import { ToastProvider } from '@/components/ui/toast';
 import { useText } from '@/hooks/use-text';
@@ -48,7 +49,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
             </header>
             <main id="main-content" tabIndex={-1} className="mx-auto max-w-[88rem] px-4 py-6 outline-none sm:px-6 lg:px-8 lg:py-8">
               <ErrorBoundary level="page" showHomeButton>
-                {children}
+                <OpenScreens>{children}</OpenScreens>
               </ErrorBoundary>
             </main>
           </div>

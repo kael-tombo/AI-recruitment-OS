@@ -3,22 +3,13 @@
 import { useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { Check } from 'lucide-react';
 import { Failure, Field, Submit, TOO_MANY, failureFor } from '@/components/auth/form';
+import { PasswordRules, meetsRules } from '@/components/auth/password-rules';
 import { useText } from '@/hooks/use-text';
 import type { Text } from '@/lib/registry';
 import { useAuthStore } from '@/stores';
 
 const LINK = 'font-semibold text-site-accent underline-offset-4 hover:underline';
-
-/** Same rules as _validate_password_complexity in the auth service. */
-const RULES: { label: Text; test: RegExp }[] = [
-  { label: { en: '8 characters or more', fr: '8 caractères ou plus' }, test: /^.{8,}$/ },
-  { label: { en: 'an uppercase letter', fr: 'une majuscule' }, test: /[A-Z]/ },
-  { label: { en: 'a lowercase letter', fr: 'une minuscule' }, test: /[a-z]/ },
-  { label: { en: 'a number', fr: 'un chiffre' }, test: /[0-9]/ },
-  { label: { en: 'a symbol such as ! or ?', fr: 'un symbole comme ! ou ?' }, test: /[!@#$%^&*()_+\-=[\]{};':"\\|,.<>/?`~]/ },
-];
 
 const FAILURE: Record<number, Text> = {
   409: { en: 'An account with this email already exists. Sign in instead.', fr: 'Un compte existe déjà avec cet e-mail. Connectez-vous.' },
@@ -36,7 +27,7 @@ export default function RegisterPage() {
 
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!RULES.every((rule) => rule.test.test(password))) {
+    if (!meetsRules(password)) {
       setFailure({ en: 'Your password still needs one of the items listed.', fr: 'Il manque encore un des éléments demandés au mot de passe.' });
       return;
     }
@@ -71,20 +62,7 @@ export default function RegisterPage() {
           autoComplete="new-password"
           value={password}
           onChange={(event) => setPassword(event.target.value)}
-          hint={
-            <ul className="grid gap-x-4 gap-y-1 sm:grid-cols-2">
-              {RULES.map((rule) => {
-                const met = rule.test.test(password);
-                return (
-                  <li key={rule.label.en} className={`flex items-center gap-2 ${met ? 'font-medium text-site-accent' : ''}`}>
-                    {met ? <Check className="h-4 w-4" aria-hidden="true" /> : <span className="mx-1 h-0.5 w-2 bg-site-muted" aria-hidden="true" />}
-                    {text(rule.label)}
-                    {met && <span className="sr-only">{text({ en: 'done', fr: 'fait' })}</span>}
-                  </li>
-                );
-              })}
-            </ul>
-          }
+          hint={<PasswordRules value={password} />}
         />
         <p className="text-sm leading-relaxed text-site-muted">
           {text({ en: 'We store your name and email. Your password is stored in a form we cannot read back.', fr: 'Nous conservons votre nom et votre e-mail. Votre mot de passe est stocké sous une forme que nous ne pouvons pas relire.' })}{' '}

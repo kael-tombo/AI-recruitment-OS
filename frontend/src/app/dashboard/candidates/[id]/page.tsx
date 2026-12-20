@@ -29,7 +29,6 @@ import {
   CheckCircle2,
   AlertCircle,
   Sparkles,
-  Activity as ActivityIcon,
   LayoutGrid,
   Paperclip,
   Search,
@@ -178,17 +177,7 @@ interface JobMatch {
   rationale?: string;
 }
 
-interface ActivityEntry {
-  id: string;
-  action: string;
-  action_label?: string;
-  description?: string;
-  actor?: { id?: string; name?: string; email?: string };
-  target?: { type?: string; id?: string; label?: string } | null;
-  created_at: string;
-}
-
-type TabId = 'overview' | 'resume' | 'timeline' | 'notes' | 'applications' | 'score' | 'activity';
+type TabId = 'overview' | 'resume' | 'timeline' | 'notes' | 'applications' | 'score';
 
 export default function CandidateDetailPage(props: { params: Promise<{ id: string }> }) {
   const params = use(props.params);
@@ -200,7 +189,6 @@ export default function CandidateDetailPage(props: { params: Promise<{ id: strin
   const [notes, setNotes] = useState<NoteItem[]>([]);
   const [applications, setApplications] = useState<ApplicationTypes.OfCandidate[]>([]);
   const [matchResults, setMatchResults] = useState<JobMatch[]>([]);
-  const [activity, setActivity] = useState<ActivityEntry[]>([]);
   const [jobs, setJobs] = useState<Array<{ id: string; title: string; company?: string }>>([]);
   const [loading, setLoading] = useState(true);
   const [notFound, setNotFound] = useState(false);
@@ -220,7 +208,7 @@ export default function CandidateDetailPage(props: { params: Promise<{ id: strin
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const saved = window.localStorage.getItem(TAB_STORAGE_KEY) as TabId | null;
-    if (saved && ['overview', 'resume', 'timeline', 'notes', 'applications', 'score', 'activity'].includes(saved)) {
+    if (saved && ['overview', 'resume', 'timeline', 'notes', 'applications', 'score'].includes(saved)) {
       setActiveTab(saved);
     }
   }, []);
@@ -249,16 +237,14 @@ export default function CandidateDetailPage(props: { params: Promise<{ id: strin
         return Array.isArray(items) ? items : [];
       };
       const orEmpty = (request: Promise<any>) => request.then(list, () => []);
-      const [applied, held, open, feed] = await Promise.all([
+      const [applied, held, open] = await Promise.all([
         orEmpty(api.applications.ofCandidate(params.id)),
         orEmpty(api.listInterviews({ candidate_id: params.id })),
         orEmpty(api.listJobs({ limit: '100' })),
-        orEmpty(api.listActivityFeed({ target_id: params.id, page_size: 50 })),
       ]);
       setApplications(applied);
       setInterviews(held);
       setJobs(open.filter((j) => j?.id).map((j) => ({ id: String(j.id), title: j.title || '', company: j.company })));
-      setActivity(feed);
     } catch (err) {
       const e = err as APIError;
       if (e?.status === 404) {
@@ -653,12 +639,6 @@ export default function CandidateDetailPage(props: { params: Promise<{ id: strin
       label: t('candidateDetail.tabs.score', 'Score'),
       icon: <Sparkles className="h-4 w-4" />,
     },
-    {
-      id: 'activity',
-      label: t('candidateDetail.tabs.activity', 'Activity'),
-      icon: <ActivityIcon className="h-4 w-4" />,
-      badge: activity.length > 0 ? <span className="text-[10px] font-bold">{activity.length}</span> : undefined,
-    },
   ];
 
   return (
@@ -884,9 +864,6 @@ export default function CandidateDetailPage(props: { params: Promise<{ id: strin
         </div>
       )}
 
-      {activeTab === 'activity' && (
-        <ActivityTab activity={activity} t={t} />
-      )}
 
       {(createdDate || lastUpdated) && (
         <Card>
@@ -1788,65 +1765,6 @@ function ScoreBreakdownTab({ matches, t }: { matches: JobMatch[]; t: (k: string,
         </Card>
       ))}
     </div>
-  );
-}
-
-function ActivityTab({ activity, t }: { activity: ActivityEntry[]; t: (k: string, fb?: string) => string }) {
-  const locale = useLocaleStore((s) => s.locale);
-  if (activity.length === 0) {
-    return (
-      <Card>
-        <CardContent className="p-0">
-          <EmptyState
-            icon={<ActivityIcon className="h-12 w-12" />}
-            title={t('candidateDetail.activity.empty', 'No activity recorded yet.')}
-          />
-        </CardContent>
-      </Card>
-    );
-  }
-  return (
-    <Card>
-      <CardContent className="p-6">
-        <div className="flex items-center gap-2 mb-4">
-          <ActivityIcon className="h-4 w-4 text-gray-500 dark:text-gray-400" aria-hidden="true" />
-          <h2 className="text-sm font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400">
-            {t('candidateDetail.activity.title', 'Activity log')}
-          </h2>
-          <span className="ml-auto text-xs text-gray-500 dark:text-gray-400">{activity.length}</span>
-        </div>
-        <ol className="space-y-3">
-          {activity.map((a) => (
-            <li
-              key={a.id}
-              className="flex items-start gap-3 p-3 rounded-lg border border-gray-200 dark:border-surface-700"
-            >
-              <div className="h-8 w-8 rounded-full bg-gradient-to-br from-gray-500 to-gray-700 flex items-center justify-center text-white text-xs font-bold shrink-0">
-                {(a.actor?.name || a.actor?.email || 'S').split(' ').map((s) => s[0]).join('').slice(0, 2).toUpperCase()}
-              </div>
-              <div className="flex-1 min-w-0">
-                <div className="flex flex-wrap items-baseline gap-2">
-                  <p className="text-sm font-medium text-gray-900 dark:text-white">
-                    {a.action_label || a.action}
-                  </p>
-                  <span className="text-[10px] text-gray-400 dark:text-gray-500 ml-auto">
-                    {formatRelativeTime(a.created_at, locale)}
-                  </span>
-                </div>
-                {a.description && (
-                  <p className="text-xs text-gray-600 dark:text-gray-400 mt-0.5">{a.description}</p>
-                )}
-                {a.actor && (
-                  <p className="text-[10px] text-gray-500 dark:text-gray-500 mt-1">
-                    {a.actor.name || a.actor.email || t('candidateDetail.activity.system', 'System')}
-                  </p>
-                )}
-              </div>
-            </li>
-          ))}
-        </ol>
-      </CardContent>
-    </Card>
   );
 }
 

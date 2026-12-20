@@ -69,19 +69,75 @@ export function onUnauthorized(handler: UnauthorizedHandler) {
   return () => unauthorizedHandlers.delete(handler);
 }
 
+/** A message left on the public contact page. Only an AIROS operator can read it. */
+export type ContactMessage = {
+  id: string;
+  name: string;
+  email: string;
+  organization: string | null;
+  intent: ContactIntent;
+  message: string;
+  created_at: string;
+};
+
 const TIME_WITHOUT_ZONE = /^\d{4}-\d\d-\d\dT\d\d:\d\d(:\d\d(\.\d+)?)?$/;
 
 /** The API sends UTC times without a zone. A browser would read them as local time. */
 const markUtc = (_key: string, value: unknown) =>
   typeof value === 'string' && TIME_WITHOUT_ZONE.test(value) ? `${value}Z` : value;
 
+const TOKEN = 'airos_token';
+const REFRESH_TOKEN = 'airos_refresh_token';
+
 class APIClient {
   private token: string | null = null;
+  private renewal: Promise<boolean> | null = null;
 
-  setToken(token: string | null) {
+  /** Null signs out. The refresh token keeps a person signed in after the access token expires. */
+  setToken(token: string | null, refreshToken?: string | null) {
     this.token = token;
-    if (token) localStorage.setItem('airos_token', token);
-    else localStorage.removeItem('airos_token');
+    if (token) localStorage.setItem(TOKEN, token);
+    else localStorage.removeItem(TOKEN);
+    if (token && refreshToken) localStorage.setItem(REFRESH_TOKEN, refreshToken);
+    else if (!token) localStorage.removeItem(REFRESH_TOKEN);
+  }
+
+  /**
+   * Replaces an access token the API refused. False means the session is over.
+   * A refresh token works once, so requests and tabs take turns and reuse the result.
+   */
+  private renew(refused: string): Promise<boolean> {
+    const run = async () => {
+      const current = localStorage.getItem(TOKEN);
+      if (current && current !== refused) {
+        this.token = current;
+        return true;
+      }
+      const refreshToken = localStorage.getItem(REFRESH_TOKEN);
+      if (!refreshToken) return false;
+      let response: Response;
+      try {
+        response = await fetch(`${API_BASE}/api/v1/auth/refresh`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ refresh_token: refreshToken }),
+          signal: AbortSignal.timeout(30_000),
+        });
+      } catch {
+        throw new APIError('Network error', 0);
+      }
+      if (response.status === 401) return false;
+      if (!response.ok) throw new APIError(`API error: ${response.status}`, response.status);
+      const data = (await response.json()) as AuthTypes.RefreshResponse;
+      this.setToken(data.access_token, data.refresh_token);
+      return true;
+    };
+    // Web Locks exist on https and localhost only.
+    const inTurn = async (): Promise<boolean> => (navigator.locks ? await navigator.locks.request('airos-session', run) : run());
+    const renewal = (this.renewal ??= inTurn().finally(() => {
+      this.renewal = null;
+    }));
+    return renewal;
   }
 
   getToken(): string | null {
@@ -92,6 +148,7 @@ class APIClient {
   private async request<T>(
     endpoint: string,
     options: RequestInit & { params?: Record<string, string> } = {},
+    renewed = false,
   ): Promise<T> {
     const { params, ...fetchOptions } = options;
     let url = `${API_BASE}/api/v1${endpoint}`;
@@ -125,7 +182,12 @@ class APIClient {
     }
     clearTimeout(timeout);
 
-    if (response.status === 401) {
+    if (response.status === 401 && token && !renewed && (await this.renew(token))) {
+      return this.request<T>(endpoint, options, true);
+    }
+    // Refused with a token made a moment ago: this answer is about the request
+    // (a wrong current password, say), not about the session.
+    if (response.status === 401 && !renewed) {
       this.setToken(null);
       unauthorizedHandlers.forEach((h) => {
         try {
@@ -200,7 +262,7 @@ class APIClient {
         method: 'POST',
         body: JSON.stringify({ email, password }),
       });
-      if ('access_token' in data) this.setToken(data.access_token);
+      if ('access_token' in data) this.setToken(data.access_token, data.refresh_token);
       return data;
     },
     /** Six digits are an authenticator code; anything else is a backup code. */
@@ -209,7 +271,7 @@ class APIClient {
         method: 'POST',
         body: JSON.stringify({ pending_token: pendingToken, code, use_backup_code: !/^\d{6}$/.test(code) }),
       });
-      this.setToken(data.access_token);
+      this.setToken(data.access_token, data.refresh_token);
       return data;
     },
     refresh: (data: AuthTypes.RefreshRequest) =>
@@ -219,7 +281,11 @@ class APIClient {
       }),
     logout: async () => {
       try {
-        await this.request<AuthTypes.LogoutResponse>('/auth/logout', { method: 'POST' });
+        const refreshToken = localStorage.getItem(REFRESH_TOKEN);
+        await this.request<AuthTypes.LogoutResponse>('/auth/logout', {
+          method: 'POST',
+          ...(refreshToken ? { body: JSON.stringify({ refresh_token: refreshToken }) } : {}),
+        });
       } finally {
         // Signing out must work here even when the server cannot be reached.
         this.setToken(null);
@@ -260,16 +326,21 @@ class APIClient {
         method: 'PUT',
         body: JSON.stringify(data),
       }),
+    /** @deprecated Sign-in never checks these. Use `twoFactor`. */
     enableMfa: (data: AuthTypes.MFAEnableRequest) =>
-      this.request<AuthTypes.MFAEnableResponse>('/auth/mfa/enable', {
-        method: 'POST',
-        body: JSON.stringify(data),
-      }),
+      this.request<AuthTypes.MFAEnableResponse>('/auth/mfa/enable', { method: 'POST', body: JSON.stringify(data) }),
+    /** @deprecated Sign-in never checks these. Use `twoFactor`. */
     verifyMfa: (data: AuthTypes.MFAVerifyRequest) =>
-      this.request<AuthTypes.MFAVerifyResponse>('/auth/mfa/verify', {
-        method: 'POST',
-        body: JSON.stringify(data),
-      }),
+      this.request<AuthTypes.MFAVerifyResponse>('/auth/mfa/verify', { method: 'POST', body: JSON.stringify(data) }),
+    /** The codes that sign-in asks for. */
+    twoFactor: {
+      status: () => this.request<{ enabled: boolean; backup_codes_remaining: number }>('/auth/2fa/status'),
+      setup: () => this.request<{ secret: string; qr_code_data_url: string }>('/auth/2fa/setup', { method: 'POST' }),
+      enable: (code: string) =>
+        this.request<{ backup_codes: string[] }>('/auth/2fa/enable', { method: 'POST', body: JSON.stringify({ code }) }),
+      disable: (password: string) =>
+        this.request<{ enabled: boolean }>('/auth/2fa/disable', { method: 'POST', body: JSON.stringify({ password }) }),
+    },
     listApiKeys: () => this.request<AuthTypes.APIKey[]>('/auth/api-keys'),
     createApiKey: (data: AuthTypes.APIKeyCreateRequest) =>
       this.request<AuthTypes.APIKey>('/auth/api-keys', { method: 'POST', body: JSON.stringify(data) }),
@@ -300,7 +371,7 @@ class APIClient {
         method: 'POST',
         body: JSON.stringify(data),
       });
-      this.setToken(r.access_token);
+      this.setToken(r.access_token, r.refresh_token);
       return r;
     },
     getUserInfo: () => this.request<SsoTypes.SsoUserInfo>('/sso/userinfo'),
@@ -377,14 +448,16 @@ class APIClient {
       this.request<PaginatedResponse<UserTypes.User>>('/users/', { params }),
     get: (userId: string) => this.request<UserTypes.User>(`/users/${userId}`),
     create: (data: UserTypes.UserCreateRequest) =>
-      this.request<UserTypes.User>('/users/', { method: 'POST', body: JSON.stringify(data) }),
+      this.request<UserTypes.UserWithPassword>('/users/', { method: 'POST', body: JSON.stringify(data) }),
+    resetPassword: (userId: string) =>
+      this.request<UserTypes.UserWithPassword>(`/users/${userId}/password`, { method: 'POST' }),
     update: (userId: string, data: UserTypes.UserUpdateRequest) =>
       this.request<UserTypes.User>(`/users/${userId}`, {
         method: 'PUT',
         body: JSON.stringify(data),
       }),
     delete: (userId: string) =>
-      this.request<MessageResponse>(`/users/${userId}`, { method: 'DELETE' }),
+      this.request<UserTypes.User>(`/users/${userId}`, { method: 'DELETE' }),
     getActivity: (userId: string) =>
       this.request<UserTypes.UserActivity>(`/users/${userId}/activity`),
   };
@@ -1181,6 +1254,8 @@ class APIClient {
   contact = {
     send: (data: { name: string; email: string; organization?: string; intent: ContactIntent; message: string }) =>
       this.request<{ id: string }>('/contact', { method: 'POST', body: JSON.stringify(data) }),
+    list: () => this.request<ContactMessage[]>('/contact'),
+    erase: (id: string) => this.request<void>(`/contact/${id}`, { method: 'DELETE' }),
   };
 
   // Deprecated aliases

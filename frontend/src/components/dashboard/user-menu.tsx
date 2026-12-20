@@ -2,29 +2,18 @@
 
 import { useRef, useState } from 'react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
 import { ChevronDown, LogOut, Settings } from 'lucide-react';
 import { useClickOutside } from '@/hooks';
 import { useMe } from '@/hooks/use-me';
 import { useText } from '@/hooks/use-text';
-import type { Text } from '@/lib/registry';
+import { ROLE } from '@/lib/roles';
 import { useAuthStore } from '@/stores';
-
-const ROLE: Record<string, Text> = {
-  candidate: { en: 'Candidate', fr: 'Candidat' },
-  recruiter: { en: 'Recruiter', fr: 'Recruteur' },
-  hiring_manager: { en: 'Hiring manager', fr: 'Responsable du recrutement' },
-  interviewer: { en: 'Interviewer', fr: 'Intervieweur' },
-  tenant_admin: { en: 'Workspace admin', fr: 'Admin de l’espace' },
-  super_admin: { en: 'AIROS operator', fr: 'Opérateur AIROS' },
-};
 
 const ITEM = 'flex min-h-11 w-full items-center gap-3 rounded-md px-3 text-left font-medium hover:bg-site-panel focus-visible:outline focus-visible:outline-2 focus-visible:outline-site-accent';
 
 export function UserMenu() {
   const text = useText();
   const me = useMe();
-  const router = useRouter();
   const logout = useAuthStore((state) => state.logout);
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
@@ -69,10 +58,7 @@ export function UserMenu() {
             <button
               type="button"
               className={ITEM}
-              onClick={async () => {
-                await logout();
-                router.push('/login');
-              }}
+              onClick={() => void logout()}
             >
               <LogOut className="h-4 w-4 text-site-muted" aria-hidden="true" />
               {text({ en: 'Sign out', fr: 'Se déconnecter' })}

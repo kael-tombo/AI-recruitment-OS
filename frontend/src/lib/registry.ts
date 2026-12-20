@@ -88,3 +88,23 @@ export function navFor(role: string): NavGroup[] {
   const workspace: NavGroup = { id: 'workspace', name: { en: 'Workspace', fr: 'Espace' }, items: visible(WORKSPACE_ITEMS) };
   return [...products, workspace].filter((group) => group.items.length > 0);
 }
+
+const ROUTES = [...PRODUCTS.flatMap((product) => product.features), ...WORKSPACE_ITEMS].flatMap((item) => item.route ?? []);
+/** Reached from another screen, so not in the menu. /dashboard/dev answers 404 in production by itself. */
+const UNLISTED = ['/dashboard/reviews', '/dashboard/ai-copilot', '/dashboard/dev'];
+/** Unfinished screens that sit below a finished one. */
+const CLOSED = [
+  '/dashboard/admin/billing',
+  '/dashboard/admin/dashboards',
+  '/dashboard/admin/members',
+  '/dashboard/admin/tags',
+  '/dashboard/interviews/video',
+  '/dashboard/settings/notifications',
+];
+
+/** A dashboard screen opens only when the registry gives it a route. A new page has to be registered first. */
+export function isOpenScreen(pathname: string): boolean {
+  const within = (route: string) => pathname === route || pathname.startsWith(`${route}/`);
+  if (pathname === '/dashboard') return true;
+  return !CLOSED.some(within) && [...ROUTES, ...UNLISTED].some((route) => route !== '/dashboard' && within(route));
+}

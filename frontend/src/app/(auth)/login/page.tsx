@@ -39,7 +39,8 @@ function safePath(next: string | null): string {
 function LoginForm() {
   const text = useText();
   const router = useRouter();
-  const next = useSearchParams().get('next');
+  const params = useSearchParams();
+  const next = params.get('next');
   const login = useAuthStore((state) => state.login);
   const loginWithCode = useAuthStore((state) => state.loginWithCode);
   const [pendingToken, setPendingToken] = useState<string | null>(null);
@@ -103,6 +104,11 @@ function LoginForm() {
   return (
     <>
       <h1 className="font-display text-4xl font-semibold tracking-tight">{text({ en: 'Sign in', fr: 'Connexion' })}</h1>
+      {params.get('password') === 'changed' && (
+        <p role="status" className="mt-3 text-site-muted">
+          {text({ en: 'Your password is changed. Sign in with the new one.', fr: 'Votre mot de passe est changé. Connectez-vous avec le nouveau.' })}
+        </p>
+      )}
       <form key="password" onSubmit={submit} className="mt-8 space-y-6">
         <Field id="email" type="email" label={text({ en: 'Email', fr: 'E-mail' })} required autoComplete="email" />
         <Field id="password" type="password" label={text({ en: 'Password', fr: 'Mot de passe' })} required autoComplete="current-password" />

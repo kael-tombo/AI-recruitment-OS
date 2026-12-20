@@ -11,12 +11,22 @@ const PAGES: [path: string, heading: RegExp][] = [
   ['/dashboard/offers', /Offers/],
   ['/dashboard/settings', /Settings/],
   ['/dashboard/help', /Help/],
+  ['/dashboard/notifications', /Notifications/],
   ['/dashboard/ai-copilot', /AI Recruiting Copilot/],
 ];
 
-for (const [path, heading] of PAGES) {
+const ADMIN_PAGES: typeof PAGES = [
+  ['/dashboard/team', /Team/],
+  ['/dashboard/admin', /Administration/],
+  ['/dashboard/admin/compliance', /Data and compliance/],
+];
+
+for (const [path, heading] of [...PAGES, ...ADMIN_PAGES]) {
   test(`${path} fits every screen, in light and dark, without an error`, async ({ page, signedIn }) => {
     const errors: string[] = [];
+    if (ADMIN_PAGES.some(([admin]) => admin === path)) {
+      await page.addInitScript((token) => localStorage.setItem('airos_token', token), signedIn.adminToken);
+    }
     page.on('pageerror', (error) => errors.push(error.message));
     await page.goto(path.replace(':candidate', signedIn.candidateId).replace(':job', signedIn.jobId));
     await expect(page.getByRole('heading', { level: 1 }).filter({ hasText: heading })).toBeVisible();

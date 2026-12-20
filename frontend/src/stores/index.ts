@@ -48,7 +48,8 @@ interface AuthState {
   login: (email: string, password: string) => Promise<string | null>;
   loginWithCode: (pendingToken: string, code: string) => Promise<void>;
   register: (email: string, fullName: string, password: string) => Promise<void>;
-  logout: () => Promise<void>;
+  /** Leaves by loading the sign-in page, so nothing of this person stays in memory. */
+  logout: (to?: string) => Promise<void>;
   ssoLogin: (provider: string, code: string, redirectUri: string) => Promise<void>;
   fetchMe: () => Promise<void>;
   clearError: () => void;
@@ -88,20 +89,20 @@ export const useAuthStore = create<AuthState>((set) => ({
     set({ isLoading: true, error: null });
     try {
       const res = await api.auth.register({ email, full_name: fullName, password });
-      if (res.access_token) api.setToken(res.access_token);
+      if (res.access_token) api.setToken(res.access_token, res.refresh_token);
       set({ isAuthenticated: !!res.access_token, isLoading: false });
     } catch (err: any) {
       set({ error: err.message, isLoading: false });
       throw err;
     }
   },
-  logout: async () => {
+  logout: async (to = '/login') => {
     try {
       await api.auth.logout();
     } catch {
       /* noop */
     }
-    set({ user: null, isAuthenticated: false });
+    window.location.assign(to);
   },
   ssoLogin: async (provider, code, redirectUri) => {
     set({ isLoading: true, error: null });
