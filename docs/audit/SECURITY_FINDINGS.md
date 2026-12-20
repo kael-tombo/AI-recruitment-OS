@@ -30,6 +30,10 @@ Severity is about effect on a real deployment, not on a demo.
 | SEC-22 | The candidate page showed the signed-in user's own resumes as the candidate's | Medium | Fixed: says that no resume was shared |
 | SEC-23 | The dashboard WebSocket sends the access token in the URL, where proxies and logs can keep it | Medium | Open: use a short-lived single-use ticket |
 | SEC-24 | A new account is active before its email is verified | Medium | Open |
+| SEC-25 | A customer's own admin could grant billing credit and refunds, and older billing routes shared one account between customers | High | Fixed: operator only; older routes 501 |
+| SEC-26 | A damaged resume upload deleted the stored resume | High | Fixed: the file is read first, 422 if unreadable |
+| SEC-27 | One request blocked the whole API while the queue's broker was down; each GraphQL request kept a database connection | High | Fixed: 5 s limit then 503; the session is closed after each request |
+| SEC-28 | The refresh token is kept in localStorage, where an injected script could read it | Medium | Open: use an httpOnly cookie |
 
 ## What was not tested
 

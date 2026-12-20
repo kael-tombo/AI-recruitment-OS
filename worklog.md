@@ -620,11 +620,49 @@ that does not exist and reports success.
 | `npx playwright test --project=desktop`, standalone server, real API and Postgres | 49 passed |
 | `npx playwright test --project=phone` | 34 passed |
 | Crawl of 24 public pages | no broken link, no script error |
-| `pytest` all files but `test_job_queue.py` | 1192 passed, 116 failed |
-| The failing files one by one, here and on `94a0675` | the same 95 fail on both |
+| `pytest`, about half of the files (see the correction) | 1192 passed, 116 failed |
+| The failing files of that half, here and on `94a0675` | the same 95 fail on both |
 | `docker compose config`, dev and production | valid |
+
+Correction (Batch 16): this batch first said that all files but one had run. One
+half had stopped at a collection error. The first full run, made in Batch 16 after
+some of its fixes, gave 2450 passed, 303 failed, 163 errors.
 
 Limits: no Docker image was built and no workflow was run. CI stays red: old
 tests fail (removed routes, withheld features), `test_job_queue.py` hangs, and
 `ruff` fails. The refresh token is kept in localStorage; an httpOnly cookie would
 be safer. Mail needs a server. Many closed services still keep data in memory.
+
+## Batch 16 — 2026-12-20 — A test suite and CI that mean something
+
+Faults found while making the suite pass, all fixed:
+
+- `/global-search` and `/search` returned three invented interviews to every
+  customer and no real record. They now read the caller's workspace. The search
+  box in the app was not affected: it uses the candidate and job lists.
+- Each GraphQL request kept a database connection (6 requests, 6 kept; now 0),
+  and a query with two fields failed on Postgres.
+- A customer's own admin could grant themselves billing credit or a refund. Now
+  operator only. Older billing routes shared one account: withheld (501).
+- A damaged resume deleted the previous one, then crashed. Now 422, old one kept.
+- With the queue's broker down, one request blocked the whole API. Now 503.
+- Job templates always answered 404. Candidate changes were missing on the timeline.
+
+Tests: 274 tests of the old demo API were removed; they expected demo records and
+open admin routes. `test_refusals.py` states what those routes answer now.
+
+CI: the test job ran the old root `tests/` with the wrong requirements, without
+tables, and `aiosqlite` was not listed. It now migrates and runs `backend/tests`.
+
+| Check | Result |
+| --- | --- |
+| `pytest`, 112 files in 4 parts, CI settings, new migrated databases | 2728 passed, 3 failed, 1 skipped |
+| Those 3 relied on leftover rows; their file after the fix, empty database | 55 passed |
+| `pytest tests/` in one process as CI does, new migrated database | not finished: 648 passed, 0 failed, then stopped at 23% because the computer ran low on memory |
+| `npx playwright test`, desktop and phone, standalone build | 83 passed |
+| `ruff check backend --select E9,F63,F7,F811,F82`, `npm run lint`, `npx tsc --noEmit` | exit 0 |
+
+Limits: no workflow was run on GitHub and no Docker image was built. CI does not
+check the full style rules (5,704 findings in the repository), formatting (382
+files) or mypy. Search history and analytics are kept in memory. Search reads the
+newest 2,000 records of each kind.

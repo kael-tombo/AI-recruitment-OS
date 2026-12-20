@@ -42,7 +42,9 @@ Only `verified` and `pilot` may be advertised as available.
 | LEARN-001 | Learning pathways | planned | — |
 | WORKFORCE-001 | Task-level workforce planning | planned | — |
 | MARKET-001 | Aggregate labour-market signals | planned | — |
-| BILLING-001 | Subscriptions and invoices | implemented | Mock Stripe mode; no live provider configured |
+| BILLING-001 | Subscriptions and invoices | implemented | Mock Stripe mode; no live provider configured. Refunds and credits are operator only; the older routes are withheld (501) |
+| SEARCH-001 | Search across the workspace's candidates, jobs and interviews (API) | implemented | `search_service`, `test_search.py`; reads the newest 2,000 records of each kind; history in memory. The app's search box uses the list endpoints |
+| OPS-004 | Background job queue | implemented | `test_job_queue.py` with a fake broker; 503 when the broker is down; no run against a real worker |
 | OPS-001 | Health and Prometheus metrics | implemented | `/health`, `/metrics` mounted; `/health` takes about 5 s without Redis |
 | OPS-003 | Live dashboard updates over WebSocket | implemented | Uses the API address; disconnect loop fixed (SEC-18); token still in the URL (SEC-23) |
 | OPS-002 | Backup/restore evidence | implemented | Docs and scripts; no restore test run |
