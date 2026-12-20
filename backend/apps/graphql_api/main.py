@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from typing import Any, Callable
+import asyncio
+from collections.abc import AsyncIterator, Callable
+from typing import Any
 
 import strawberry
 from fastapi import HTTPException, Request
@@ -25,36 +27,23 @@ def _extract_auth(request: Request) -> tuple[str, str]:
     return payload["sub"], payload["tenant_id"]
 
 
-async def _make_context(
-    request: Request,
-    session_factory: Callable | None = None,
-) -> dict[str, Any]:
-    user_id, tenant_id = _extract_auth(request)
-
-    factory = session_factory or async_session_factory
-    db = factory()
-
-    async def _cleanup():
-        try:
-            await db.commit()
-        except Exception:
-            await db.rollback()
-            raise
-        finally:
-            await db.close()
-
-    return {
-        "db": db,
-        "tenant_id": tenant_id,
-        "user_id": user_id,
-        "request": request,
-        "cleanup": _cleanup,
-    }
-
-
 def make_context_getter(session_factory: Callable | None = None):
-    async def context_getter(request: Request) -> dict[str, Any]:
-        return await _make_context(request, session_factory=session_factory)
+    async def context_getter(request: Request) -> AsyncIterator[dict[str, Any]]:
+        user_id, tenant_id = _extract_auth(request)
+        # FastAPI resumes this after the response, which gives the connection back.
+        # Mutations commit their own work.
+        async with (session_factory or async_session_factory)() as db:
+            # Fields of one query are resolved at the same time, but a session
+            # can run only one statement at a time.
+            lock, run = asyncio.Lock(), db.execute
+
+            async def execute(*args: Any, **kwargs: Any) -> Any:
+                async with lock:
+                    return await run(*args, **kwargs)
+
+            db.execute = execute
+            yield {"db": db, "tenant_id": tenant_id, "user_id": user_id, "request": request}
+
     return context_getter
 
 

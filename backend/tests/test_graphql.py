@@ -21,6 +21,7 @@ from shared.core.models.identity import User, UserRole, UserStatus
 from shared.core.models.candidate import Candidate, CandidateStatus
 from shared.core.models.recruitment import Job, JobStatus, JobType, Application, ApplicationStatus
 from shared.core.models.interview import Interview, InterviewStatus
+from shared.core.models import application  # noqa: F401  (registers its table)
 
 
 def _now():
@@ -31,13 +32,6 @@ TENANT_A = str(uuid.uuid4())
 TENANT_B = str(uuid.uuid4())
 USER_A_ID = str(uuid.uuid4())
 USER_B_ID = str(uuid.uuid4())
-
-
-@pytest.fixture(scope="session")
-def event_loop():
-    loop = asyncio.new_event_loop()
-    yield loop
-    loop.close()
 
 
 @pytest_asyncio.fixture(scope="function")
@@ -252,8 +246,7 @@ async def test_query_me_unauthenticated(gql_client, seeded_db):
         "/graphql/graphql",
         json={"query": "{ me { id } }"},
     )
-    data = resp.json()
-    assert data["data"]["me"] is None
+    assert resp.status_code == 401
 
 
 @pytest.mark.asyncio
@@ -675,11 +668,30 @@ async def test_tenant_isolation_candidate_by_id(gql_client, seeded_db):
 
 
 @pytest.mark.asyncio
-async def test_invalid_token_returns_null_me(gql_client, seeded_db):
+async def test_invalid_token_is_refused(gql_client, seeded_db):
     resp = await gql_client.post(
         "/graphql/graphql",
         json={"query": "{ me { id } }"},
         headers={"Authorization": "Bearer invalid.token.here"},
     )
-    data = resp.json()
-    assert data["data"]["me"] is None
+    assert resp.status_code == 401
+
+
+@pytest.mark.asyncio
+async def test_requests_give_their_connection_back(gql_client, seeded_db, monkeypatch):
+    """Sessions were opened per request and never closed."""
+    closed = []
+    close = AsyncSession.close
+
+    async def _close(self):
+        closed.append(self)
+        await close(self)
+
+    monkeypatch.setattr(AsyncSession, "close", _close)
+    resp = await gql_client.post(
+        "/graphql/graphql",
+        json={"query": "{ jobs { id } candidates { id } }"},
+        headers={"Authorization": f"Bearer {_token(USER_A_ID, TENANT_A)}"},
+    )
+    assert "errors" not in resp.json()
+    assert len(closed) == 1
