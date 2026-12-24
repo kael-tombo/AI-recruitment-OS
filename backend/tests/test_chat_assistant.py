@@ -1,31 +1,13 @@
 """Tests for the Candidate AI Chat Assistant.
 
-Covers:
-1.  CandidateChatAssistant.chat() returns a valid response
-2.  chat() uses fallback for common questions (salary, process, etc.)
-3.  chat() includes candidate context in the LLM prompt
-4.  chat() forwards conversation history to the LLM
-5.  answer_job_question() returns a response with job_id
-6.  answer_job_question() uses fallback for known topics
-7.  help_with_application() returns guidance for known steps
-8.  help_with_application() returns generic guidance for unknown steps
-9.  schedule_interview() returns a confirmation with details
-10. schedule_interview() includes interview_id in the response
-11. HTTP POST /api/v1/chat/candidate returns 200 with tenant_id
-12. HTTP POST /api/v1/chat/candidate/job-questions returns 200
-13. HTTP POST /api/v1/chat/candidate/application-help returns 200
-14. HTTP POST /api/v1/chat/candidate/schedule-interview returns 200
-15. Tenant isolation: tenant A cannot access tenant B's history
-16. Unauthenticated callers get 401
-17. Context awareness: candidate name/status appear in system prompt
-18. Fallback responses cover all common question categories
+A stub stands in for the model, so the tests show what is sent to it.
 """
 from __future__ import annotations
 
 import os
 import sys
+from types import SimpleNamespace
 from typing import AsyncGenerator
-from uuid import uuid4
 
 import pytest
 import pytest_asyncio
@@ -39,7 +21,8 @@ BACKEND_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 if BACKEND_DIR not in sys.path:
     sys.path.insert(0, BACKEND_DIR)
 
-from shared.ai.chat_assistant import CandidateChatAssistant, _match_fallback
+from shared.ai.chat_assistant import CandidateChatAssistant
+from shared.ai.llm_router import LLMUnavailable
 from shared.core.database import get_db_dependency
 from shared.core.security import create_access_token
 
@@ -62,6 +45,20 @@ def _auth(tenant_id: str, sub: str = "user", role: str = "admin") -> dict[str, s
     return {"Authorization": f"Bearer {_make_token(tenant_id, sub, role)}"}
 
 
+class StubModel:
+    """Answers with fixed text and keeps the messages it received."""
+
+    def __init__(self) -> None:
+        self.messages: list[dict[str, str]] = []
+        self.down = False
+
+    async def complete(self, messages, **_kwargs):
+        if self.down:
+            raise LLMUnavailable("no provider")
+        self.messages = messages
+        return SimpleNamespace(content="Model answer", model="stub-1", provider="stub")
+
+
 # ── Fixtures ───────────────────────────────────────────────────────────────────
 
 
@@ -82,7 +79,7 @@ async def engine():
 
 
 @pytest_asyncio.fixture
-async def chat_client(engine) -> AsyncGenerator[AsyncClient, None]:
+async def chat_client(engine, model) -> AsyncGenerator[AsyncClient, None]:
     from apps.chat_assistant.main import router
 
     app = FastAPI()
@@ -106,8 +103,38 @@ async def chat_client(engine) -> AsyncGenerator[AsyncClient, None]:
 
 
 @pytest.fixture
-def assistant() -> CandidateChatAssistant:
-    return CandidateChatAssistant()
+def model(monkeypatch) -> StubModel:
+    from apps.chat_assistant.main import _assistant
+
+    stub = StubModel()
+    monkeypatch.setattr(_assistant, "_router", stub)
+    return stub
+
+
+@pytest.fixture
+def assistant(model) -> CandidateChatAssistant:
+    return CandidateChatAssistant(router=model)
+
+
+@pytest.mark.asyncio
+async def test_questions_about_pay_go_to_the_model(assistant, model):
+    """They used to get a fixed text about pay and benefits, whatever the employer offers."""
+    result = await assistant.chat("cand-1", "What is the salary?", candidate_context={"full_name": "Alice Smith"})
+    assert result["response"] == "Model answer"
+    assert result["fallback"] is False
+    assert "Alice Smith" in model.messages[0]["content"]
+    assert model.messages[-1] == {"role": "user", "content": "What is the salary?"}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("path", "body"), [
+    ("candidate", {"message": "What is the salary?"}),
+    ("candidate/job-questions", {"job_id": "j", "question": "Is it remote?"}),
+])
+async def test_http_no_model_answers_503(chat_client, model, path, body):
+    model.down = True
+    r = await chat_client.post(f"/api/v1/chat/{path}", json={"candidate_id": "c", **body}, headers=_auth("tenant-A"))
+    assert r.status_code == 503
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -128,29 +155,6 @@ async def test_chat_returns_valid_response(assistant):
     assert "message_id" in result
     assert isinstance(result["response"], str)
     assert len(result["response"]) > 0
-
-
-@pytest.mark.asyncio
-async def test_chat_fallback_for_salary_question(assistant):
-    result = await assistant.chat(
-        candidate_id="cand-002",
-        message="What is the salary for this position?",
-        tenant_id="tenant-test",
-    )
-    assert result["fallback"] is True
-    assert result["model"] == "fallback"
-    assert "salary" in result["response"].lower() or "compensation" in result["response"].lower()
-
-
-@pytest.mark.asyncio
-async def test_chat_fallback_for_process_question(assistant):
-    result = await assistant.chat(
-        candidate_id="cand-003",
-        message="What is the hiring process like?",
-        tenant_id="tenant-test",
-    )
-    assert result["fallback"] is True
-    assert "process" in result["response"].lower() or "hiring" in result["response"].lower()
 
 
 @pytest.mark.asyncio
@@ -196,18 +200,6 @@ async def test_answer_job_question_returns_response(assistant):
     assert "response" in result
     assert result["candidate_id"] == "cand-010"
     assert result.get("job_id") == "job-100"
-
-
-@pytest.mark.asyncio
-async def test_answer_job_question_fallback_for_remote(assistant):
-    result = await assistant.answer_job_question(
-        candidate_id="cand-011",
-        job_id="job-101",
-        question="Can I work remote?",
-        tenant_id="tenant-test",
-    )
-    assert result["fallback"] is True
-    assert "remote" in result["response"].lower() or "work" in result["response"].lower()
 
 
 @pytest.mark.asyncio
@@ -265,64 +257,6 @@ async def test_help_with_application_unknown_step(assistant):
     assert "onboarding_paperwork" in result["guidance"] or "recruiter" in result["guidance"].lower()
 
 
-@pytest.mark.asyncio
-async def test_schedule_interview_returns_confirmation(assistant):
-    result = await assistant.schedule_interview(
-        candidate_id="cand-030",
-        interview_id="int-001",
-        tenant_id="tenant-test",
-        interview_context={
-            "scheduled_at": "2026-06-20T14:00:00Z",
-            "location": "Zoom call",
-            "interviewer": "John Recruiter",
-        },
-    )
-    assert result["candidate_id"] == "cand-030"
-    assert result.get("interview_id") == "int-001"
-    assert "confirmed" in result["response"].lower() or "interview" in result["response"].lower()
-    assert result["scheduled_at"] == "2026-06-20T14:00:00Z"
-    assert result["location"] == "Zoom call"
-
-
-@pytest.mark.asyncio
-async def test_schedule_interview_without_context(assistant):
-    result = await assistant.schedule_interview(
-        candidate_id="cand-031",
-        interview_id="int-002",
-        tenant_id="tenant-test",
-    )
-    assert result.get("interview_id") == "int-002"
-    assert "TBD" in result["response"] or "interview" in result["response"].lower()
-
-
-def test_fallback_matches_salary():
-    assert _match_fallback("What about salary?") is not None
-
-
-def test_fallback_matches_process():
-    assert _match_fallback("What is the process?") is not None
-
-
-def test_fallback_matches_benefits():
-    assert _match_fallback("Tell me about benefits") is not None
-
-
-def test_fallback_matches_timeline():
-    assert _match_fallback("What is the timeline?") is not None
-
-
-def test_fallback_matches_none_for_unknown():
-    assert _match_fallback("xyzzy random nonsense") is None
-
-
-def test_fallback_matches_resume():
-    assert _match_fallback("Any tips for my resume?") is not None
-
-
-def test_fallback_matches_interview():
-    assert _match_fallback("How do I prepare for the interview?") is not None
-
-
 # ─────────────────────────────────────────────────────────────────────────────
 # Group 2 — HTTP endpoint integration tests
 # ─────────────────────────────────────────────────────────────────────────────
@@ -378,23 +312,6 @@ async def test_http_application_help_returns_200(chat_client):
     body = r.json()
     assert body["candidate_id"] == "cand-102"
     assert body.get("step") == "resume"
-
-
-@pytest.mark.asyncio
-async def test_http_schedule_interview_returns_200(chat_client):
-    r = await chat_client.post(
-        "/api/v1/chat/candidate/schedule-interview",
-        json={
-            "candidate_id": "cand-103",
-            "interview_id": "int-100",
-            "interview_context": {"scheduled_at": "2026-07-01T10:00:00Z"},
-        },
-        headers=_auth("tenant-A"),
-    )
-    assert r.status_code == 200
-    body = r.json()
-    assert body["candidate_id"] == "cand-103"
-    assert body.get("interview_id") == "int-100"
 
 
 @pytest.mark.asyncio

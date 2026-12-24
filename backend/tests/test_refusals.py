@@ -31,11 +31,16 @@ WITHHELD = [
     "POST /api/v1/billing/subscribe",
     "GET /api/v1/billing/subscription",
     "GET /api/v1/billing/usage",
+    "POST /api/v1/chat/candidate/schedule-interview",
     "POST /api/v1/compliance-automation/audit",
     "GET /api/v1/compliance-automation/status",
     "GET /api/v1/compliance/status",
     "GET /api/v1/innovations/candidate-experience/c1",
     "GET /api/v1/innovations/diversity-report",
+    "POST /api/v1/ws/realtime/rooms",
+    "GET /api/v1/ws/realtime/rooms/r1",
+    "POST /api/v1/ws/realtime/rooms/r1/join",
+    "POST /api/v1/ws/realtime/rooms/r1/leave",
 ]
 
 NOT_FOR_A_RECRUITER = [
