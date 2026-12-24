@@ -46,7 +46,9 @@ Only `verified` and `pilot` may be advertised as available.
 | SEARCH-001 | Search across the workspace's candidates, jobs and interviews (API) | implemented | `search_service`, `test_search.py`; reads the newest 2,000 records of each kind; history in memory. The app's search box uses the list endpoints |
 | OPS-004 | Background job queue | implemented | `test_job_queue.py` with a fake broker; 503 when the broker is down; no run against a real worker |
 | OPS-001 | Health and Prometheus metrics | implemented | `/health`, `/metrics` mounted; `/health` takes about 5 s without Redis |
-| OPS-003 | Live dashboard updates over WebSocket | implemented | Uses the API address; disconnect loop fixed (SEC-18); token still in the URL (SEC-23) |
+| OPS-003 | Live dashboard updates over WebSocket | implemented | Uses the API address; signs in with its first message (SEC-23). No part of the app publishes an event yet, so only an operator broadcast arrives |
+| OPS-005 | Shared editing rooms | blocked | Withheld (501): joining handed out another person's token (SEC-29), and the room socket could never open |
+| AI-008 | Candidate chat and interview coach (API only) | implemented | 503 when no model answers, no prepared text; not run with a real model. Scheduling by chat is withheld (501) |
 | OPS-002 | Backup/restore evidence | implemented | Docs and scripts; no restore test run |
 | WEB-001 | Truthful public landing page | verified (copy) | Rewritten; visual review pending |
 | WEB-002 | Dev-only routes excluded from production | verified | `lib/dev-only.tsx`; `/dev`, `/dashboard/dev/*`, `/graphql/playground` answer 404 in a production build |

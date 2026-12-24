@@ -14,7 +14,6 @@ from __future__ import annotations
 import json
 import re
 from typing import Any
-from urllib.parse import parse_qs
 
 from starlette.types import ASGIApp, Receive, Scope, Send
 
@@ -56,8 +55,8 @@ OPERATOR_ONLY = (
 )
 
 _IDENTITY_HEADERS = frozenset({b"x-tenant-id", b"x-user-id"})
-# These sockets authenticate themselves with their own token types.
-_SELF_AUTHENTICATED_SOCKETS = re.compile(r"/api/v1/ws/(dashboard|realtime/rooms/[^/]+/ws)")
+# These sockets read the access token from their first message.
+_SELF_AUTHENTICATED_SOCKETS = re.compile(r"/api/v1/ws/(dashboard|ws/[^/]+)")
 
 
 def is_public(method: str, path: str, *, production: bool) -> bool:
@@ -119,8 +118,7 @@ class DefaultDenyMiddleware:
         if _SELF_AUTHENTICATED_SOCKETS.fullmatch(scope["path"]):
             await self.app(scope, receive, send)
             return
-        query = parse_qs(scope.get("query_string", b"").decode("latin-1"))
-        claims = _access_claims((query.get("token") or [None])[0] or _bearer(scope))
+        claims = _access_claims(_bearer(scope))
         if claims is None:
             await receive()  # websocket.connect
             await send({"type": "websocket.close", "code": 1008})

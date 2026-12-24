@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import os
 import sys
+from contextlib import contextmanager
 from functools import partial
 from typing import Iterator
 from uuid import uuid4
@@ -28,6 +29,7 @@ from uuid import uuid4
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from starlette.websockets import WebSocketDisconnect
 
 # Ensure the backend directory is importable when pytest is run from the
 # repository root with an explicit `tests/test_realtime.py` path.
@@ -96,13 +98,21 @@ def _bad_token() -> str:
     )
 
 
+@contextmanager
+def _dashboard(client: TestClient, token: str):
+    """A dashboard socket that has signed in with its first message."""
+    with client.websocket_connect("/api/v1/ws/dashboard") as ws:
+        ws.send_json({"action": "auth", "token": token})
+        yield ws
+
+
 # ── 1. JWT-authenticated connection ────────────────────────────────────────
 
 
 class TestDashboardConnectionAuth:
     def test_connection_accepted_with_valid_jwt(self, client: TestClient):
         token = _make_token(user_id="alice", tenant_id="acme")
-        with client.websocket_connect(f"/api/v1/ws/dashboard?token={token}") as ws:
+        with _dashboard(client, token) as ws:
             welcome = ws.receive_json()
         assert welcome["type"] == "connected"
         assert welcome["user_id"] == "alice"
@@ -111,24 +121,34 @@ class TestDashboardConnectionAuth:
         # The broadcaster should have cleaned up the connection on exit.
         assert client.portal.call(broadcaster.connection_count, "alice") == 0
 
-    def test_connection_rejected_without_token(self, client: TestClient):
-        with pytest.raises(Exception):
-            with client.websocket_connect("/api/v1/ws/dashboard") as ws:
+    @pytest.mark.parametrize("first", [
+        {"action": "subscribe", "channel": "candidates"},
+        {"action": "auth"},
+        {"action": "auth", "token": 7},
+        {"action": "auth", "token": "nonsense"},
+    ])
+    def test_nothing_is_sent_before_sign_in(self, client: TestClient, first: dict):
+        with client.websocket_connect("/api/v1/ws/dashboard") as ws:
+            ws.send_json(first)
+            with pytest.raises(WebSocketDisconnect) as closed:
                 ws.receive_json()
+        assert closed.value.code == 1008
 
-    def test_connection_rejected_with_invalid_token(self, client: TestClient):
-        with pytest.raises(Exception):
-            with client.websocket_connect(f"/api/v1/ws/dashboard?token={_bad_token()}") as ws:
-                ws.receive_json()
-
-    def test_connection_rejected_with_refresh_token(self, client: TestClient):
-        # A refresh token must NOT be accepted as an access token.
+    def test_other_tokens_are_refused(self, client: TestClient):
         from shared.core.security import create_refresh_token
 
         refresh = create_refresh_token({"sub": "alice", "tenant_id": "acme"})
-        with pytest.raises(Exception):
-            with client.websocket_connect(f"/api/v1/ws/dashboard?token={refresh}") as ws:
+        no_tenant = create_access_token({"sub": "alice"})
+        for token in (_bad_token(), refresh, no_tenant):
+            with _dashboard(client, token) as ws, pytest.raises(WebSocketDisconnect):
                 ws.receive_json()
+
+    def test_a_token_in_the_url_does_not_sign_in(self, client: TestClient, monkeypatch):
+        monkeypatch.setattr("apps.websocket_service.main.AUTH_TIMEOUT_SECONDS", 0.05)
+        with client.websocket_connect(f"/api/v1/ws/dashboard?token={_make_token()}") as ws:
+            with pytest.raises(WebSocketDisconnect) as closed:
+                ws.receive_json()
+        assert closed.value.code == 1008
 
 
 # ── 2. Pure Broadcaster unit tests (in-process fake WebSockets) ───────────
@@ -272,7 +292,7 @@ class TestBroadcasterBroadcast:
 class TestDashboardSubscription:
     def test_subscribe_then_receive_event(self, client: TestClient):
         token = _make_token(user_id="alice", tenant_id="acme")
-        with client.websocket_connect(f"/api/v1/ws/dashboard?token={token}") as ws:
+        with _dashboard(client, token) as ws:
             welcome = ws.receive_json()
             assert welcome["type"] == "connected"
 
@@ -297,7 +317,7 @@ class TestDashboardSubscription:
 
     def test_unsubscribe_stops_receiving_events(self, client: TestClient):
         token = _make_token(user_id="alice", tenant_id="acme")
-        with client.websocket_connect(f"/api/v1/ws/dashboard?token={token}") as ws:
+        with _dashboard(client, token) as ws:
             ws.receive_json()  # welcome
 
             ws.send_json({"action": "subscribe", "channel": "candidates"})
@@ -313,7 +333,7 @@ class TestDashboardSubscription:
 
     def test_ping_pong_round_trip(self, client: TestClient):
         token = _make_token(user_id="alice", tenant_id="acme")
-        with client.websocket_connect(f"/api/v1/ws/dashboard?token={token}") as ws:
+        with _dashboard(client, token) as ws:
             ws.receive_json()  # welcome
             ws.send_json({"action": "ping"})
             reply = ws.receive_json()
@@ -322,7 +342,7 @@ class TestDashboardSubscription:
 
     def test_unknown_action_returns_error(self, client: TestClient):
         token = _make_token(user_id="alice", tenant_id="acme")
-        with client.websocket_connect(f"/api/v1/ws/dashboard?token={token}") as ws:
+        with _dashboard(client, token) as ws:
             ws.receive_json()  # welcome
             ws.send_json({"action": "fly_to_mars"})
             err = ws.receive_json()
@@ -338,9 +358,9 @@ class TestTenantIsolation:
         token_a = _make_token(user_id="alice", tenant_id="acme")
         token_b = _make_token(user_id="bob", tenant_id="umbrella")
 
-        with client.websocket_connect(f"/api/v1/ws/dashboard?token={token_a}") as ws_a:
+        with _dashboard(client, token_a) as ws_a:
             ws_a.receive_json()  # welcome
-            with client.websocket_connect(f"/api/v1/ws/dashboard?token={token_b}") as ws_b:
+            with _dashboard(client, token_b) as ws_b:
                 ws_b.receive_json()  # welcome
 
                 ws_a.send_json({"action": "subscribe", "channel": "candidates"})

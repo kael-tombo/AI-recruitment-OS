@@ -54,5 +54,25 @@ def test_only_the_operator_reaches_other_tenants(role, method, path):
 
 
 def test_the_cross_tenant_relay_refuses_a_normal_user():
-    with pytest.raises(WebSocketDisconnect), TestClient(main.app).websocket_connect(f"/api/v1/ws/ws/x?token={_token('candidate')}") as ws:
-        ws.receive_json()
+    with TestClient(main.app).websocket_connect("/api/v1/ws/ws/x") as ws:
+        ws.send_json({"action": "auth", "token": _token("candidate")})
+        with pytest.raises(WebSocketDisconnect):
+            ws.receive_json()
+
+
+def test_the_operator_can_use_the_relay():
+    with TestClient(main.app).websocket_connect("/api/v1/ws/ws/x") as ws:
+        ws.send_json({"action": "auth", "token": _token("super_admin")})
+        ws.send_json({"type": "heartbeat"})
+        assert ws.receive_json()["type"] == "heartbeat"
+
+
+def test_nobody_receives_a_token_for_another_person():
+    """Joining a room returned an access token for the user id in the request."""
+    client = TestClient(main.app)
+    headers = {"Authorization": f"Bearer {_token('candidate')}"}
+    rooms = "/api/v1/ws/realtime/rooms"
+    assert client.post(rooms, json={"room_id": "r"}, headers=headers).status_code == 501
+    response = client.post(f"{rooms}/r/join", json={"user_id": "the-admin"}, headers=headers)
+    assert response.status_code == 501
+    assert "token" not in response.json()

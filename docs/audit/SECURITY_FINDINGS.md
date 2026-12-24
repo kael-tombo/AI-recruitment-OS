@@ -28,12 +28,13 @@ Severity is about effect on a real deployment, not on a demo.
 | SEC-20 | The service worker and `Cache-Control` let browsers keep private API answers | High | Fixed: `private, no-cache`, `no-store` for resumes, caching worker removed |
 | SEC-21 | A caller could switch off the password rules with a request field | Medium | Fixed: field removed |
 | SEC-22 | The candidate page showed the signed-in user's own resumes as the candidate's | Medium | Fixed: says that no resume was shared |
-| SEC-23 | The dashboard WebSocket sends the access token in the URL, where proxies and logs can keep it | Medium | Open: use a short-lived single-use ticket |
+| SEC-23 | The dashboard WebSocket sends the access token in the URL, where proxies and logs can keep it | Medium | Fixed: the token is the first message, and a token in the URL is ignored (`test_realtime.py`, `workspace.spec.ts`) |
 | SEC-24 | A new account is active before its email is verified | Medium | Open |
 | SEC-25 | A customer's own admin could grant billing credit and refunds, and older billing routes shared one account between customers | High | Fixed: operator only; older routes 501 |
 | SEC-26 | A damaged resume upload deleted the stored resume | High | Fixed: the file is read first, 422 if unreadable |
 | SEC-27 | One request blocked the whole API while the queue's broker was down; each GraphQL request kept a database connection | High | Fixed: 5 s limit then 503; the session is closed after each request |
 | SEC-28 | The refresh token is kept in localStorage, where an injected script could read it | Medium | Open: use an httpOnly cookie |
+| SEC-29 | Any signed-in user could get an access token for any user id they knew, by joining a collaboration room. The account routes look a user up by id only, so this reached other tenants | Critical | Fixed: rooms withheld (501), code removed, `test_websocket_boundary.py`. Tokens issued before the fix end after 30 minutes. API keys are not covered: check them if this code was ever deployed |
 
 ## What was not tested
 

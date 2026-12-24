@@ -242,7 +242,7 @@ All endpoints require `Authorization: Bearer <token>` unless noted. Requests are
 
 | Method | Path | Description |
 |--------|------|-------------|
-| WS | `/ws/ws/{client_id}` | Real-time collaboration WebSocket |
+| WS | `/ws/ws/{client_id}` | Operator relay; the first message is `{"action": "auth", "token": "..."}` |
 | POST | `/ws/broadcast` | Broadcast message to all connections |
 | GET | `/ws/connections` | List active connections |
 | GET | `/ws/broadcast-log` | Get broadcast log |

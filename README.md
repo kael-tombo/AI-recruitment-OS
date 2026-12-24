@@ -146,7 +146,6 @@ address in the API's `CORS_ORIGINS`.
 - **100+ API endpoints** covering all recruitment workflows
 - **Multi-agent AI system** with LangGraph orchestration
 - **Event-driven architecture** with Kafka
-- **Real-time collaboration** via WebSockets
 - **Async-first** with SQLAlchemy + asyncpg
 
 ### Frontend (Next.js/React)
@@ -331,7 +330,6 @@ Full API reference: [docs/API.md](docs/API.md)
 - Fraud detection and anomaly scoring
 - GDPR/SOC2 compliance automation
 - Intelligent scheduling engine
-- Real-time WebSocket collaboration
 - Event-driven workflow automation
 - Multi-tenant isolation and RBAC
 
@@ -524,7 +522,7 @@ make clean-all             # Remove everything including images
 | Compliance | `/api/v1/compliance` | GDPR/SOC2, audit logging |
 | Billing | `/api/v1/billing` | Subscriptions, invoices, usage |
 | Search | `/api/v1/search` | Vector embeddings, similarity search |
-| WebSocket | `/api/v1/ws` | Real-time collaboration |
+| WebSocket | `/api/v1/ws` | Dashboard connection; signs in with its first message |
 | Resume Analysis | `/api/v1/resume-analysis` | Advanced resume processing |
 | Scheduling | `/api/v1/scheduling` | Interview scheduling engine |
 | Fraud Detection | `/api/v1/fraud` | Anomaly scoring |

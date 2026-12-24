@@ -104,8 +104,8 @@ def echo():
     async def identity(request: Request):
         return {"tenant": request.headers.getlist("x-tenant-id"), "user": request.headers.getlist("x-user-id")}
 
-    @app.websocket("/api/v1/ws/ws/{client_id}")
-    async def socket(websocket: WebSocket, client_id: str):
+    @app.websocket("/private-socket")
+    async def socket(websocket: WebSocket):
         await websocket.accept()
         await websocket.send_text(websocket.headers["x-tenant-id"])
         await websocket.close()
@@ -127,9 +127,10 @@ def test_only_access_tokens_open_the_api(echo):
         assert echo.get("/private", headers={"Authorization": header}).status_code == 401
 
 
-def test_sockets_need_a_token(echo):
-    with pytest.raises(WebSocketDisconnect), echo.websocket_connect("/api/v1/ws/ws/x"):
-        pass
+def test_sockets_need_a_token_and_not_in_the_url(echo):
     token = _auth()["Authorization"].split()[1]
-    with echo.websocket_connect(f"/api/v1/ws/ws/x?token={token}") as ws:
+    for url in ("/private-socket", f"/private-socket?token={token}"):
+        with pytest.raises(WebSocketDisconnect), echo.websocket_connect(url):
+            pass
+    with echo.websocket_connect("/private-socket", headers=_auth()) as ws:
         assert ws.receive_text() == "tenant-a"

@@ -21,8 +21,8 @@ met. Status words: planned, in progress, verified, blocked.
 | 14 | Privacy review of the resume slice and a deletion proof | PP-016 | 1 | G8 | planned |
 | 15 | Design-partner pilot: measure time per application and reviewer agreement | PP-002 | 3, 13 | G8 | planned |
 | 16 | Review existing accounts in tenant `default`: role, and a tenant for each person | PP-016 | owner decision | G1 | planned |
-| 17 | Withhold chat "schedule interview" and the fixed interview-coach questions | PP-016 | none | G3 | planned |
-| 18 | WebSocket ticket instead of the access token in the URL | — | none | G1 | planned |
+| 17 | Withhold chat "schedule interview" and the fixed interview-coach questions | PP-016 | none | G3 | done |
+| 18 | No access token in the WebSocket URL (sent as the first message) | — | none | G1 | done |
 | 19 | Invite an employer account: operator creates the tenant and its first admin | — | 16 | G7 | planned |
 | 20 | HIRE-004: public job list and application intake, with consent and rate limits | PP-004 | 19 | G7 | planned |
 | 21 | Delete one run on the platform side, then close ADR 0013 | PP-016 | platform repository owner | G8 | blocked |

@@ -137,3 +137,26 @@ test('an unfinished screen says so', async ({ page, signedIn }) => {
   }
   await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Assessments' })).toHaveCount(0);
 });
+
+test('live updates sign in without a token in the address, and stay connected', async ({ page, signedIn }) => {
+  const sent: string[] = [];
+  const received: string[] = [];
+  let address = '';
+  page.on('websocket', (socket) => {
+    if (!socket.url().includes('/api/v1/ws/')) return;
+    address = socket.url();
+    socket.on('framesent', ({ payload }) => sent.push(String(payload)));
+    socket.on('framereceived', ({ payload }) => received.push(String(payload)));
+  });
+  await page.clock.install();
+  await page.goto('/dashboard');
+  await expect(page.locator('[data-state="open"]')).toBeAttached();
+  expect(address).not.toContain('token');
+  expect(JSON.parse(sent[0])).toEqual({ action: 'auth', token: signedIn.token });
+
+  // A ping goes out every 25 seconds; without its answer the page drops the connection.
+  await page.clock.runFor(26_000);
+  await expect.poll(() => received.some((frame) => frame.includes('"pong"'))).toBe(true);
+  await page.clock.runFor(12_000);
+  await expect(page.locator('[data-state="open"]')).toBeAttached();
+});

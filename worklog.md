@@ -666,3 +666,35 @@ Limits: no workflow was run on GitHub and no Docker image was built. CI does not
 check the full style rules (5,704 findings in the repository), formatting (382
 files) or mypy. Search history and analytics are kept in memory. Search reads the
 newest 2,000 records of each kind.
+
+## Batch 17 — 2026-12-24 — No token for another person, none in a URL
+
+PR 3 passed CI on GitHub (run 50616007194), images and browser tests included.
+
+- Joining a collaboration room returned an access token for the user id in the
+  request, to any signed-in user. The account routes look a user up by id only,
+  so it reached other tenants. The rooms are withheld (501) and their code
+  removed: the room socket could never open and no screen used it (SEC-29).
+- WebSockets sign in with their first message. A token in the URL is ignored
+  (SEC-23). No ticket store is needed.
+- The page's ping had a form the API did not know, so its answer never came and
+  the page dropped the connection after 35 seconds. Corrected.
+- The chat confirmed interviews that did not exist and gave fixed texts about pay
+  and benefits; the interview coach gave prepared questions. Without a model they
+  now answer 503. Scheduling by chat is withheld.
+
+| Check | Result |
+| --- | --- |
+| Token for another person, before the fix | reproduced: 200 with `sub` of the other user |
+| `pytest`, every file, 8 files per process, CI settings, migrated Postgres 17 | 2728 passed, 1 skipped |
+| `npx playwright test`, desktop and phone, production build, real API and Postgres | 85 passed |
+| `npm run lint`, `npx tsc --noEmit`, `npm run build`, `ruff` (CI rules) | exit 0 |
+
+One group of files was stopped by the computer for lack of memory and was run
+again in full. A first browser run failed (60 tests) because the test API was
+started with a wrong `CORS_ORIGINS`.
+
+Limits: this batch has not run on GitHub. No part of the app publishes live
+events yet, so "Live" means connected only. Chat and coach were not run with a
+real model. API keys made with a stolen token would still be valid; if this code
+was ever deployed, review them.
