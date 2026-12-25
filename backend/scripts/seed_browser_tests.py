@@ -51,15 +51,19 @@ def _workspace(hashed: str) -> tuple[list, dict]:
     interview = Interview(tenant_id=tenant, application_id=application.id, candidate_id=people[0].id,
                           job_id=job.id, interview_type="video", scheduled_at=tomorrow)
     offer = Offer(tenant_id=tenant, candidate_id=people[0].id, job_id=job.id, title=job.title)
-    token, admin_token = (
-        create_access_token({"sub": u.id, "email": u.email, "role": u.role.value, "tenant_id": tenant}, timedelta(hours=4))
-        for u in (user, admin)
+    operator = User(id=f"o-{tenant}", tenant_id=f"operator-{tenant}", email=f"operator.{email}", full_name="Test Operator",
+                    hashed_password=hashed, role=UserRole.SUPER_ADMIN, email_verified=True)
+    token, admin_token, operator_token = (
+        create_access_token({"sub": u.id, "email": u.email, "role": u.role.value, "tenant_id": u.tenant_id}, timedelta(hours=4))
+        for u in (user, admin, operator)
     )
-    return [user, admin, *people, job, application, interview, offer], {
+    return [user, admin, operator, *people, job, application, interview, offer], {
         "email": email,
         "password": PASSWORD,
         "token": token,
         "adminToken": admin_token,
+        "operatorToken": operator_token,
+        "tenantId": tenant,
         "candidateId": people[0].id,
         "jobId": job.id,
     }

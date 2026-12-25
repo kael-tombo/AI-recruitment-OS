@@ -27,6 +27,8 @@ function isActive(route: string, pathname: string) {
   if (route === '/dashboard') return pathname === route;
   // A review is opened from the pipeline and belongs to it.
   if (route === '/dashboard/pipeline' && pathname.startsWith('/dashboard/reviews')) return true;
+  // Workspaces has a menu entry of its own.
+  if (route === '/dashboard/admin' && pathname.startsWith('/dashboard/admin/workspaces')) return false;
   return pathname === route || pathname.startsWith(`${route}/`);
 }
 

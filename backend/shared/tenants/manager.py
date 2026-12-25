@@ -17,7 +17,7 @@ from shared.core.models.tenant import Tenant
 DEFAULT_PLAN_ID = "free"
 _COUNTED = {"users": User, "candidates": Candidate, "jobs": Job}
 # A seat is a staff account that can sign in. Removing a member suspends the account, which frees the seat.
-_SEAT = (User.role != UserRole.CANDIDATE, User.status.in_([UserStatus.ACTIVE, UserStatus.PENDING]))
+SEAT = (User.role != UserRole.CANDIDATE, User.status.in_([UserStatus.ACTIVE, UserStatus.PENDING]))
 
 
 class QuotaExceededError(PermissionError):
@@ -56,7 +56,7 @@ class TenantManager:
         model = _COUNTED[resource]
         count = select(func.count()).select_from(model).where(model.tenant_id == tenant_id)
         if model is User:
-            count = count.where(*_SEAT)
+            count = count.where(*SEAT)
         return (await self._db.execute(count)).scalar_one()
 
     async def get_usage(self, tenant_id: str) -> dict[str, int]:

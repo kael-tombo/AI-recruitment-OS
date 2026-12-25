@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 from datetime import datetime, timezone
 from typing import Any
 
@@ -14,6 +15,8 @@ from shared.tenants.access import claims_suspended
 from shared.core.withheld import withheld
 from shared.realtime.broadcaster import broadcaster
 
+
+logger = logging.getLogger(__name__)
 
 # ── In-Memory Store ─────────────────────────────────────────────────────────────
 
@@ -160,6 +163,25 @@ async def _next_message(websocket: WebSocket) -> dict[str, Any]:
 
 
 AUTH_TIMEOUT_SECONDS = 10.0
+STATUS_CHECK_SECONDS = 30.0
+
+
+async def _close_when_suspended(websocket: WebSocket, claims: dict[str, Any]) -> None:
+    """Ends an open socket soon after its workspace is suspended.
+
+    Each socket asks for itself, so this holds whichever server took the request
+    that suspended the workspace. A status that cannot be read closes it too.
+    """
+    while True:
+        await asyncio.sleep(STATUS_CHECK_SECONDS)
+        try:
+            suspended = await claims_suspended(claims)
+        except Exception:
+            logger.exception("Could not read the workspace status")
+            suspended = True
+        if suspended:
+            await websocket.close(code=status.WS_1008_POLICY_VIOLATION, reason="Authentication required")
+            return
 
 
 async def _sign_in(websocket: WebSocket, *, role: str | None = None) -> dict[str, Any] | None:
@@ -239,6 +261,7 @@ async def dashboard_endpoint(websocket: WebSocket):
     tenant_id: str = claims["tenant_id"]
 
     connection_id = await broadcaster.connect(user_id, websocket, tenant_id=tenant_id)
+    watch = asyncio.create_task(_close_when_suspended(websocket, claims))
 
     try:
         await websocket.send_json(
@@ -277,6 +300,7 @@ async def dashboard_endpoint(websocket: WebSocket):
     except WebSocketDisconnect:
         pass
     finally:
+        watch.cancel()
         await broadcaster.disconnect(user_id, websocket)
 
 

@@ -413,7 +413,7 @@ class APIClient {
   tenants = {
     health: () => this.request<HealthResponse>('/tenants/health'),
     list: (params?: Record<string, string>) =>
-      this.request<PaginatedResponse<TenantTypes.Tenant>>('/tenants/', { params }),
+      this.request<{ data: TenantTypes.Workspace[]; total: number }>('/tenants/', { params }),
     get: (tenantId: string) => this.request<TenantTypes.Tenant>(`/tenants/${tenantId}`),
     create: (data: TenantTypes.TenantCreateRequest) =>
       this.request<TenantTypes.Tenant>('/tenants/', { method: 'POST', body: JSON.stringify(data) }),

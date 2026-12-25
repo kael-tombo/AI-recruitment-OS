@@ -1,6 +1,7 @@
 """A suspended workspace loses access at once, and gets it back when the operator lifts it."""
 from __future__ import annotations
 
+import asyncio
 from types import SimpleNamespace
 
 import pyotp
@@ -147,3 +148,24 @@ async def test_nobody_gets_in_when_the_status_cannot_be_read(app, monkeypatch):
     monkeypatch.setattr(database, "async_session_factory", broken)
     answer = await app.http.get(JOBS, headers=bearer(token("rita")))
     assert answer.status_code == 503 and "database is down" not in answer.text
+
+
+@pytest.mark.parametrize("last", [True, OSError("database is down")])
+async def test_an_open_socket_is_closed_soon_after(monkeypatch, last):
+    answers = [False, False, last]  # the status changes while the socket is open
+    closed = []
+
+    async def status_now(_claims):
+        answer = answers.pop(0)
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    class Socket:
+        async def close(self, code, reason):
+            closed.append((code, len(answers)))
+
+    monkeypatch.setattr(sockets, "STATUS_CHECK_SECONDS", 0)
+    monkeypatch.setattr(sockets, "claims_suspended", status_now)
+    await asyncio.wait_for(sockets._close_when_suspended(Socket(), {"tenant_id": "acme", "role": "recruiter"}), 5)
+    assert closed == [(1008, 0)]

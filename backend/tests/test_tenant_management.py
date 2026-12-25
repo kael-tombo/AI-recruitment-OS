@@ -22,6 +22,7 @@ import pytest
 import pytest_asyncio
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import (
     AsyncSession,
     async_sessionmaker,
@@ -40,6 +41,7 @@ if BACKEND_DIR not in sys.path:
 
 from shared.core.config import Settings
 from shared.core.database import get_db_dependency
+from shared.core.models.compliance import AuditEntry
 from shared.core.models.candidate import Candidate, CandidateStatus
 from shared.core.models.identity import User, UserRole, UserStatus
 from shared.core.models.recruitment import Job, JobStatus
@@ -586,3 +588,32 @@ async def test_unauthenticated_blocked_on_all_current_endpoints(
     ):
         r = await tenants_client.get(path)
         assert r.status_code == 401, f"{path} should require auth"
+
+
+@pytest.mark.asyncio
+async def test_the_operator_lists_customers_and_not_people_who_signed_up_alone(tenants_client: AsyncClient, engine):
+    async with async_sessionmaker(engine, class_=AsyncSession)() as db:
+        for uid, tenant, role, state in (
+            ("a", "older", UserRole.TENANT_ADMIN, UserStatus.ACTIVE),
+            ("b", "older", UserRole.RECRUITER, UserStatus.ACTIVE),
+            ("c", "older", UserRole.RECRUITER, UserStatus.SUSPENDED),
+            ("d", "person_1", UserRole.CANDIDATE, UserStatus.ACTIVE),
+        ):
+            db.add(User(id=uid, tenant_id=tenant, email=f"{uid}@example.com", full_name=uid, role=role, status=state, hashed_password="x"))
+        await db.commit()
+    await _set_plan(engine, "stored", "pro")
+    rows = (await tenants_client.get("/api/v1/tenants/", headers=OPERATOR)).json()["data"]
+    assert [(r["id"], r["plan"], r["members"], r["admin_email"]) for r in rows] == [("older", "free", 2, "a@example.com"), ("stored", "pro", 0, None)]
+    own = (await tenants_client.get("/api/v1/tenants/", headers=_auth("older", "a", "tenant_admin"))).json()["data"]
+    assert [r["id"] for r in own] == ["older"] and "admin_email" not in own[0]
+
+
+@pytest.mark.asyncio
+async def test_what_the_operator_changes_is_in_the_activity_log(tenants_client: AsyncClient, engine):
+    await _set_plan(engine, "tenant-A", "free")
+    for change in ({"plan": "pro"}, {"plan": "pro"}, {"status": "suspended"}, {"status": "active"}, {"name": "Acme"}):
+        assert (await tenants_client.put("/api/v1/tenants/tenant-A", json=change, headers=OPERATOR)).status_code == 200
+    async with async_sessionmaker(engine, class_=AsyncSession)() as db:
+        entries = (await db.execute(select(AuditEntry).order_by(AuditEntry.created_at))).scalars().all()
+    assert [e.action for e in entries] == ["tenant.plan_changed", "tenant.suspended", "tenant.restored"]
+    assert {(e.tenant_id, e.resource_id, e.actor_id) for e in entries} == {("platform", "tenant-A", "root")}

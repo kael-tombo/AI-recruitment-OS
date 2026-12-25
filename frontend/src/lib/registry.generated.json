@@ -589,6 +589,17 @@
       ]
     },
     {
+      "id": "workspaces",
+      "name": {
+        "en": "Workspaces",
+        "fr": "Espaces"
+      },
+      "route": "/dashboard/admin/workspaces",
+      "roles": [
+        "operator"
+      ]
+    },
+    {
       "id": "admin",
       "name": {
         "en": "Administration",

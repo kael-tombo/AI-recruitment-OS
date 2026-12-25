@@ -202,6 +202,7 @@ products:
 # Screens that belong to the account, not to a product.
 workspace:
   - { id: team, name: { en: "Team", fr: "Équipe" }, route: /dashboard/team, roles: [admin] }
+  - { id: workspaces, name: { en: "Workspaces", fr: "Espaces" }, route: /dashboard/admin/workspaces, roles: [operator] }
   - { id: admin, name: { en: "Administration", fr: "Administration" }, route: /dashboard/admin, roles: [admin, operator] }
   - { id: notifications, name: { en: "Notifications", fr: "Notifications" }, route: /dashboard/notifications, roles: [candidate, staff, operator] }
   - { id: settings, name: { en: "Settings", fr: "Paramètres" }, route: /dashboard/settings, roles: [candidate, staff, operator] }

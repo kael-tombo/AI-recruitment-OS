@@ -62,8 +62,7 @@ test('a suspended workspace ends the session, and signing in says why', async ({
   await page.route(/\/api\/v1\/(jobs|auth\/login)/, (route) =>
     route.request().method() === 'OPTIONS' ? route.fallback() : route.fulfill({ ...refusal, headers: { 'access-control-allow-origin': '*' } }),
   );
-  await page.goto('/dashboard/candidates');
-  await page.getByRole('navigation').getByRole('link', { name: 'Jobs' }).first().click();
+  await page.goto('/dashboard/jobs');
   await expect(page).toHaveURL(/\/login/);
   await signIn(page, workspace.email, workspace.password);
   await expect(page.getByText('Your workspace is suspended.')).toBeVisible();

@@ -17,13 +17,15 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from apps.billing_service.plans import get_plan
+from shared.audit import audit
 from shared.auth import require_admin, require_tenant_id
 from shared.auth.dependencies import require_authenticated_user, require_role
 from shared.core.database import get_db_dependency
-from shared.core.models.identity import User
+from shared.core.models.identity import User, UserRole
 from shared.core.models.tenant import Tenant
 from shared.core.withheld import withheld
 from shared.tenants import TenantManager
+from shared.tenants.manager import SEAT
 
 
 class TenantCreateRequest(BaseModel):
@@ -48,6 +50,13 @@ class TenantRead(BaseModel):
     status: str
     created_at: datetime
     updated_at: datetime
+
+
+class WorkspaceRead(TenantRead):
+    """A line in the operator's list."""
+
+    members: int
+    admin_email: str | None
 
 
 class HealthResponse(BaseModel):
@@ -96,13 +105,28 @@ async def _accounts(tenant_id: str, db: AsyncSession) -> int:
 
 
 async def _save(tenant: Tenant, db: AsyncSession) -> TenantRead:
+    """Stores the workspace. The caller commits, so its log entry is stored with it."""
     db.add(tenant)
     try:
-        await db.commit()
+        await db.flush()
     except IntegrityError as exc:
         await db.rollback()
         raise HTTPException(status.HTTP_409_CONFLICT, "This identifier is already used") from exc
     return TenantRead.model_validate(tenant)
+
+
+async def _log(user: dict[str, Any], action: str, tenant_id: str, db: AsyncSession, **details: str) -> None:
+    """In the operator's own activity log: customers do not see who acts for AIROS."""
+    await audit(
+        db,
+        tenant_id=user.get("tenant_id") or "default",
+        action=action,
+        resource_type="tenant",
+        resource_id=tenant_id,
+        actor_id=user["id"],
+        actor_email=user.get("email"),
+        details=details,
+    )
 
 
 async def _update(tenant: Tenant, data: TenantUpdateRequest, user: dict[str, Any], db: AsyncSession) -> TenantRead:
@@ -111,10 +135,17 @@ async def _update(tenant: Tenant, data: TenantUpdateRequest, user: dict[str, Any
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Only the platform operator can change the plan or the status")
     if data.plan is not None:
         _known_plan(data.plan)
+    plan, state = tenant.plan, tenant.status or "active"
     for field, value in changes.items():
         setattr(tenant, field, value)
     tenant.updated_at = datetime.now(timezone.utc).replace(tzinfo=None)
-    return await _save(tenant, db)
+    saved = await _save(tenant, db)
+    if saved.plan != plan:
+        await _log(user, "tenant.plan_changed", saved.id, db, before=plan, after=saved.plan)
+    if saved.status != state:
+        await _log(user, "tenant.restored" if saved.status == "active" else "tenant.suspended", saved.id, db, status=saved.status)
+    await db.commit()
+    return saved
 
 
 @router.get("/health", response_model=HealthResponse, tags=["Tenants"])
@@ -164,13 +195,31 @@ async def get_current_limits(tenant_id: str = Depends(require_tenant_id), db: As
 # ── Any workspace, for the operator; the caller's own by id for everyone else ──
 
 
-@router.get("/", tags=["Tenants"], summary="List tenants")
+async def _customers(db: AsyncSession) -> list[WorkspaceRead]:
+    """Every stored workspace, and every one with staff that is older than the table.
+
+    A person who signed up alone has a private workspace without staff, and is not a customer.
+    """
+    stored = {t.id: t for t in (await db.execute(select(Tenant))).scalars()}
+    members = dict((await db.execute(select(User.tenant_id, func.count()).where(*SEAT).group_by(User.tenant_id))).all())
+    admins = select(User.tenant_id, func.min(User.email)).where(User.role == UserRole.TENANT_ADMIN, *SEAT)
+    emails = dict((await db.execute(admins.group_by(User.tenant_id))).all())
+    found = [stored.get(i) or await TenantManager(db).get_tenant(i) for i in stored.keys() | members.keys()]
+    rows = [
+        WorkspaceRead(**TenantRead.model_validate(t).model_dump(), members=members.get(t.id, 0), admin_email=emails.get(t.id))
+        for t in found
+    ]
+    return sorted(rows, key=lambda row: (row.name.lower(), row.id))
+
+
+@router.get("/", tags=["Tenants"], summary="List workspaces: every customer for the operator, else the caller's own")
 async def list_tenants(scope: str | None = Depends(tenant_scope), db: AsyncSession = _Db):
-    if scope is not None:
-        items = [await TenantManager(db).get_tenant(scope)]
+    items: list[TenantRead]
+    if scope is None:
+        items = [*await _customers(db)]
     else:
-        items = (await db.execute(select(Tenant).order_by(Tenant.created_at.desc()))).scalars().all()
-    return {"data": [TenantRead.model_validate(t) for t in items], "total": len(items)}
+        items = [TenantRead.model_validate(await TenantManager(db).get_tenant(scope))]
+    return {"data": items, "total": len(items)}
 
 
 @router.post("/", tags=["Tenants"], summary="Create tenant")
@@ -181,6 +230,7 @@ async def create_tenant(
 ):
     _known_plan(data.plan)
     tenant = await _save(Tenant(id=f"t_{uuid.uuid4().hex[:12]}", **data.model_dump()), db)
+    await db.commit()
     return {"id": tenant.id, "name": tenant.name, "slug": tenant.slug, "plan": tenant.plan, "created": True}
 
 

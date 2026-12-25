@@ -765,7 +765,7 @@ export const useBillingStore = create<BillingState>((set) => ({
   fetchPlans: async () => {
     set({ isLoading: true });
     try {
-      const data = await api.billing.listPlans();
+      const { data } = await api.billing.listPlans();
       set({ plans: data, isLoading: false });
     } catch {
       set({ isLoading: false });

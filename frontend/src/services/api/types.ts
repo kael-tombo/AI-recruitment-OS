@@ -306,6 +306,16 @@ export namespace TenantTypes {
     branding: Record<string, unknown>;
   }
 
+  /** What the operator sees for each customer. */
+  export interface Workspace {
+    id: string;
+    name: string;
+    plan: string;
+    status: string;
+    members: number;
+    admin_email: string | null;
+  }
+
   export interface TenantCreateRequest {
     name: string;
     slug: string;
@@ -1728,7 +1738,7 @@ export namespace BillingTypes {
     popular: boolean;
   }
 
-  export type PlanListResponse = Plan[];
+  export type PlanListResponse = { data: Plan[]; total: number };
 
   export interface Subscription {
     id: UUID;
