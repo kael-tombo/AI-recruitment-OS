@@ -12,6 +12,7 @@ from shared.core.models.candidate import (
     SeniorityLevel, CandidateStatus,
     CandidateCreate, CandidateRead, CandidateUpdate, CandidateProfileRead, SkillRead,
 )
+from shared.core.models.tenant import Tenant
 from shared.core.models.candidate_activity import (
     CandidateActivity,
     CandidateActivityType,

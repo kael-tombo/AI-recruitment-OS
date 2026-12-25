@@ -22,6 +22,7 @@ from shared.core.database import get_db_dependency
 from shared.core.models.compliance import AuditEntry
 from shared.core.models.identity import APIKey, Session, User, UserRole, UserStatus
 from shared.core.security import hash_password
+from shared.tenants import require_room
 
 # super_admin runs the platform and is never granted from a workspace.
 # A candidate is not a member: their accounts are private.
@@ -173,6 +174,7 @@ async def add_member(data: MemberCreate, caller: dict = Depends(_active_admin), 
     taken = HTTPException(status.HTTP_409_CONFLICT, "An account with this email already exists.")
     if (await db.execute(select(User.id).where(User.email == data.email))).first():
         raise taken
+    await require_room(db, caller["tenant_id"], "users")
     password = _temporary_password()
     user = User(
         tenant_id=caller["tenant_id"],
@@ -209,6 +211,8 @@ async def update_member(
         raise HTTPException(status.HTTP_409_CONFLICT, "Ask another administrator to change your own role or access.")
     if user.status == UserStatus.INACTIVE and data.status:
         raise HTTPException(status.HTTP_409_CONFLICT, "This person closed their account. Only they can open it again.")
+    if user.status == UserStatus.SUSPENDED and new_status == UserStatus.ACTIVE:
+        await require_room(db, user.tenant_id, "users")
 
     if data.full_name and data.full_name != user.full_name:
         user.full_name = data.full_name

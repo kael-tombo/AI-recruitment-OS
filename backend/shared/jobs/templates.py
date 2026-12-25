@@ -29,6 +29,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from shared.core.models.recruitment import Job, JobStatus
+from shared.tenants import require_room
 
 
 # ── Schemas ────────────────────────────────────────────────────────────────────
@@ -250,6 +251,7 @@ async def clone_job(
     if not new_title:
         new_title = f"{source.title} (Copy)"
 
+    await require_room(db, tenant_id, "jobs")
     # Always carry these over — they describe the job itself and are not
     # affected by the ``copy_settings`` flag.
     clone = Job(
@@ -313,6 +315,7 @@ async def create_from_template(
         db, template_id=template_id, tenant_id=tenant_id
     )
 
+    await require_room(db, tenant_id, "jobs")
     new_job = Job(
         tenant_id=template.tenant_id,
         title=request.title.strip(),

@@ -43,6 +43,7 @@ from shared.core.models.tag import (
     TagEntityType,
 )
 from shared.core.rate_limit_deps import job_write_rate
+from shared.tenants import require_room
 from shared.jobs.templates import (
     CloneOptions,
     FromTemplateRequest,
@@ -301,6 +302,7 @@ async def create_job(data: JobCreateRequest, tenant_id: str = Depends(require_te
     except ValueError:
         job_type = JobType.FULL_TIME
 
+    await require_room(db, tenant_id, "jobs")
     job = Job(
         title=data.title,
         description=data.description,

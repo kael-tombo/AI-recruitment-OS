@@ -38,6 +38,7 @@ if BACKEND_DIR not in sys.path:
 
 from shared.core.config import Settings  # noqa: E402
 from shared.core.database import get_db_dependency  # noqa: E402
+from shared.core.models.tenant import Tenant
 from shared.core.models.recruitment import Job, JobStatus, JobType  # noqa: E402
 from shared.core.models.tag import Tag, TagApplication  # noqa: E402
 from shared.core.security import create_access_token  # noqa: E402
@@ -98,6 +99,7 @@ async def engine():
         Job.__table__,
         Tag.__table__,
         TagApplication.__table__,
+        Tenant.__table__,
     ]
     async with eng.begin() as conn:
         await conn.run_sync(SQLModel.metadata.create_all, tables=target_tables)

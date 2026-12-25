@@ -31,6 +31,7 @@ from shared.core.models.recruitment import Application, ApplicationStatus, Job
 from shared.core.models.interview import Interview, InterviewStatus
 from shared.core.models.review import DECISION_REQUIRED, DECISION_STATUSES, status_needs_decision
 from shared.core.times import to_stored_utc
+from shared.tenants import QuotaExceededError, TenantManager
 
 _DECIDED_APPLICATION = {
     ApplicationStatus.OFFER_PENDING,
@@ -42,6 +43,13 @@ _DECIDED_APPLICATION = {
 
 def _decision_required() -> GraphQLError:
     return GraphQLError(DECISION_REQUIRED["message"], extensions={"code": DECISION_REQUIRED["code"]})
+
+
+async def _require_room(db: AsyncSession, tenant_id: str, resource: str) -> None:
+    try:
+        await TenantManager(db).check_quota(tenant_id, resource)
+    except QuotaExceededError as exc:
+        raise GraphQLError(exc.detail["message"], extensions={"code": exc.detail["code"]}) from exc
 
 
 def _parse(kind, value: str):
@@ -160,6 +168,7 @@ class Mutation:
         candidate_status = _parse(CandidateStatus, input.status or "new")
         if candidate_status in DECISION_STATUSES:
             raise _decision_required()
+        await _require_room(db, tenant_id, "candidates")
 
         candidate = Candidate(
             id=str(uuid.uuid4()),
@@ -231,6 +240,7 @@ class Mutation:
         db: AsyncSession = ctx["db"]
         tenant_id: str = ctx["tenant_id"]
 
+        await _require_room(db, tenant_id, "jobs")
         job = Job(
             id=str(uuid.uuid4()),
             tenant_id=tenant_id,
