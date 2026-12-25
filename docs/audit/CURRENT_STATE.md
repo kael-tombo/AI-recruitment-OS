@@ -6,7 +6,7 @@ Date: 2026-12-14. Branch `airos/phase0-baseline-failclosed`.
 
 - Backend: FastAPI. `backend/main.py` mounts 62 routers under `/api/v1/*`.
   `backend/apps/` holds both underscore packages (mounted) and a set of
-  hyphenated duplicates (15 directories, not mounted).
+  hyphenated duplicates (15 directories, not mounted; empty, removed 2026-12-25).
 - Frontend: Next.js 14 App Router, 79 `page.tsx` routes. Public pages under
   `(public)`, the workspace under `dashboard`.
 - Data: PostgreSQL through SQLAlchemy/SQLModel, Redis for rate limiting and

@@ -759,3 +759,69 @@ Limits: two requests at the same moment can pass the limit by one. A workspace
 without a stored plan is on the free one (3 members, 50 candidates, 10 jobs): set
 the plan of existing customers before this is deployed, or they cannot add more.
 What they already have is kept. A suspended workspace still keeps its access.
+
+## Batch 20 — 2026-12-25 — A suspended workspace loses access
+
+Batch 19 ran on GitHub and passed (run 51740467288).
+
+Suspending a workspace only changed a label. The API boundary now reads the status
+on each request, so it holds at once for people already signed in. Sign-in, renewal
+and new sockets refuse too, and the app ends the session and says why. The operator
+is never locked out. If the status cannot be read, the answer is 503.
+
+The owner asked to push everything, so this went up (`1ec08d2`) before the full
+tests ended. They then showed one fault, in a new test and not in the app: it used
+a menu link that is folded away on a phone. The browser tests failed on GitHub too
+(run 51742401525). The fix is in batch 21.
+
+| Check | Result |
+| --- | --- |
+| `pytest`, all 115 files, new migrated database for each group | 2755 passed, 1 skipped |
+| `npx playwright test`, desktop and phone, production build, real API and Postgres | 88 passed, 1 failed (the test described above) |
+
+## Batch 21 — 2026-12-25 — The operator manages workspaces
+
+`/dashboard/admin/workspaces` lists every customer with its admin, members and plan.
+The operator changes the plan, suspends, and gives access back. A workspace older
+than the table is listed too; a person who signed up alone is not. Each change is in
+the operator's activity log.
+
+An open dashboard socket asks for the workspace status every 30 s and closes when it
+is suspended. Each socket asks for itself, so this holds with several servers.
+
+| Check | Result |
+| --- | --- |
+| `pytest`, all 115 files, new migrated database for each group | 2759 passed, 1 skipped, counting the three groups run again (see below) |
+| `npx playwright test`, desktop and phone, production build, real API and Postgres | 93 passed |
+| A real socket against the running API while its workspace is suspended | closed with 1008 after 27 s; the socket of another workspace stayed open |
+| `npm run lint`, `npx tsc --noEmit`, `npm run build`, `ruff` (CI rules) | exit 0 |
+
+The first browser run found a real fault: the screen crashed for the operator,
+because the app's type for the list of plans did not match the API. The type, the
+screen and the shared store are fixed. The new test for open sockets shared one
+database connection between two tasks and failed most of the time; it no longer uses
+one. Its group ran again, and so did two groups whose database already existed.
+
+Limits: the API boundary reads the database once more for each signed-in request.
+The list has no pages. Suspending a workspace does not stop its billing.
+
+## Batch 22 — 2026-12-25 — No invented match, no empty duplicates
+
+Matching a candidate with jobs, or a job with candidates, always answered zero
+matches and compared nothing. The candidate page turned that into a score of 0 and
+"No match: Not a fit for this role", for every person. Both routes are now withheld
+(501). The page no longer asks, and its Score tab and match figures are gone: the
+API never sent a real one. The browser tests now fail if a screen they visit calls a
+withheld route.
+
+The 15 hyphenated service directories each held one empty file. They are removed.
+The audit called them near-duplicates with logic; that was wrong and is corrected.
+
+The checks are those of batch 21, run once on the final code of both batches. An
+earlier full run was stopped at group 14 of 20 because the code changed. One test
+had failed in that group (`test_refusals.py` or `test_regions.py`, the name was not
+kept) while the computer was out of memory. The group passed when run again.
+
+Limits: other API answers are still invented (enrichment status, interview feedback
+score, compliance report). No open screen calls them; they are backlog item 25. The
+old score card component is still in the code, and no screen uses it.

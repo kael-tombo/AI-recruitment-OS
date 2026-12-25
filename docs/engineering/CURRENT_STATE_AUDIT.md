@@ -36,7 +36,8 @@
    `resume-service`/`resume_service`, `tenant-service`/`tenant_service`,
    `vector-search-service`/`vector_search_service`,
    `workflow-engine`/`workflow_engine`. Only the underscore variants are mounted.
-   Hyphenated duplicates are dead code and a maintenance hazard.
+   Correction, 2026-12-25: the hyphenated directories were not near-duplicates.
+   Each held one empty `__init__.py`. They have been removed.
 2. **Two migration trees** (`backend/alembic`, `backend/migrations`) plus
    `alembic.ini` at the repository root. One authority must be chosen.
 3. **In-memory state in production paths.** `backend/apps/ppe_service/main.py`
@@ -124,7 +125,7 @@ real blocker for "baseline tests pass" and is recorded as B-001.
 | WEB-001 | Truthful public landing page and metadata | P0 | Done (needs visual review) |
 | B-001 | Reproducible Python 3.12 environment and full-suite baseline | P0 | Blocked on environment |
 | ASSESS-002 | Durable, versioned assessment sessions and hidden tests | P0 | Not started |
-| SEC-011 | Choose one migration tree; remove duplicate service packages | P1 | Not started |
+| SEC-011 | Choose one migration tree; remove duplicate service packages | P1 | Packages removed; migration tree not started |
 | WEB-002 | Remove `dev/*` and GraphQL playground from production builds | P1 | Not started |
 | CAREER-001 | Private career workspace (profile, CV import, corrections) | P1 | Not started |
 

@@ -161,7 +161,7 @@ All 25 routers are loaded via `include_router_safe()` (lines 191-215):
 2. **Duplicate Directory Naming**
    - `apps/ai-orchestrator/` and `apps/ai_orchestrator/` exist (hyphenated and underscored variants)
    - Same pattern for other services (analytics-service/analytics_service, etc.)
-   - **Impact:** Potential confusion; only underscore versions are loaded
+   - **Resolved 2026-12-25:** the hyphenated ones were empty and have been removed
 
 3. **Missing `__init__.py` Files**
    - Not all service directories may have `__init__.py` (not verified due to importlib usage)

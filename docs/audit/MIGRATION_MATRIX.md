@@ -16,7 +16,7 @@ MIGRATE, ADAPT, EXTEND, REPLACE, DISABLE, REMOVE.
 | Coding assessment | in-process executor disabled | MIGRATE | same runner | one execution boundary, not two |
 | Analytics legacy endpoints | withheld | REPLACE | measured queries over real tables | no real source now |
 | AI orchestrator agents | fixed examples, withheld | REMOVE or MIGRATE | gateway workflows | one agent path only |
-| Hyphenated duplicate services | 15 directories | REMOVE | underscore packages | debt D-02 |
+| Hyphenated duplicate services | none (15 empty directories removed 2026-12-25) | REMOVED | underscore packages | debt D-02 |
 | Root `alembic/` tree | removed | KEEP removed | `backend/alembic` | one migration tree |
 | In-memory stores | 25+ services | MIGRATE | tables | debt D-01 |
 | Mock Stripe | mock mode | ADAPT | live provider, approved | no paid action without approval |

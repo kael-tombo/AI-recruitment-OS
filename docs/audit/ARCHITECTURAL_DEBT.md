@@ -5,7 +5,7 @@ Ordered by what blocks the next story.
 | ID | Debt | Effect | Direction |
 | --- | --- | --- | --- |
 | D-01 | 25+ services keep records in module-level dicts | restart loses state; no second worker | convert to tables, as done for assessment sessions |
-| D-02 | 15 hyphenated duplicate service directories | two copies of some logic; unclear owner | retire one at a time after callers move |
+| D-02 | 15 hyphenated duplicate service directories | each held one empty `__init__.py`, no logic | done: removed 2026-12-25 |
 | D-03 | Frontend calls old endpoints that now answer 501 | empty screens, no explanation | show the unavailable state and label it |
 | D-04 | No isolated code runner | Assess cannot produce a result | separate execution service, not the API host |
 | D-05 | No rubric versioning | a score could not be explained | schema before any runner |
