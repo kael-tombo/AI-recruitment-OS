@@ -698,3 +698,39 @@ Limits: this batch has not run on GitHub. No part of the app publishes live
 events yet, so "Live" means connected only. Chat and coach were not run with a
 real model. API keys made with a stolen token would still be valid; if this code
 was ever deployed, review them.
+
+## Batch 18 — 2026-12-25 — Plans and tickets are stored, and the calendar stops inventing
+
+- A customer's own admin could move the workspace to any plan, or suspend it. The
+  plan was kept in memory, so a restart put every customer back on the free plan
+  and its limit of 50 candidates. Both are now operator only and stored (SEC-30).
+- `/tenants/current` always answered 404: the routes were mounted under a doubled
+  path. Corrected. Its billing summary used an invented overage price and an
+  invented storage figure; both are removed.
+- Deleting a workspace is operator only, and refused while it has accounts.
+- Support tickets are stored in tables. Only support staff can assign one.
+- The calendar invented meetings (12 for 8 people without a calendar).
+  Interviewer availability did too, and shared one list between customers
+  (SEC-31). All withheld (501), as are workspace settings and branding: nothing
+  read them, so switching "AI" off had no effect.
+- AI copilot: a question sent before the conversation list arrived disappeared
+  from the screen (found in batch 13). Fixed, with a test that delays the list.
+
+| Check | Result |
+| --- | --- |
+| Plan change by a customer admin, before the fix | reproduced: 200, `enterprise` |
+| Migration 0007 on Postgres 17: up, down, up | done; `alembic check` reports only an older `users.email` index |
+| `pytest`, all 113 files, new migrated database for each group | 2737 passed, 1 skipped, counting the two files below after their fix |
+| `npx playwright test`, before the copilot fix | 84 passed, 1 failed (the copilot fault) |
+| The new copilot test on the old build | failed, as it should |
+| `npx playwright test`, desktop and phone, new production build, real API and Postgres | 87 passed |
+| `npm run lint`, `npx tsc --noEmit`, `npm run build`, `ruff` (CI rules) | exit 0 |
+
+Four tests failed in the first full run. Three in `test_features.py` relied on rows
+left by other files and now create their own; one used a database mock without a
+count. Local runs need a Redis on port 6379, as in CI: without one each
+connection attempt waits 2 to 4 s.
+
+Limits: a suspended workspace keeps its access, and only adding one candidate
+checks the plan limit (imports, GraphQL and members do not). Tickets have no
+screen and nobody is notified. This batch has not run on GitHub.

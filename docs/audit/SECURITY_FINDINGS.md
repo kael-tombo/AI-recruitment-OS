@@ -35,6 +35,8 @@ Severity is about effect on a real deployment, not on a demo.
 | SEC-27 | One request blocked the whole API while the queue's broker was down; each GraphQL request kept a database connection | High | Fixed: 5 s limit then 503; the session is closed after each request |
 | SEC-28 | The refresh token is kept in localStorage, where an injected script could read it | Medium | Open: use an httpOnly cookie |
 | SEC-29 | Any signed-in user could get an access token for any user id they knew, by joining a collaboration room. The account routes look a user up by id only, so this reached other tenants | Critical | Fixed: rooms withheld (501), code removed, `test_websocket_boundary.py`. Tokens issued before the fix end after 30 minutes. API keys are not covered: check them if this code was ever deployed |
+| SEC-30 | A customer's own admin could move the workspace to any plan, which lifts its limits, or suspend it. The plan was kept in memory, so a restart put every customer back on the free plan | High | Fixed: `tenants` table, plan and status operator only (`test_tenant_management.py`) |
+| SEC-31 | Interviewer availability was one list for all customers: any signed-in user could read and replace it by id | Medium | Fixed: withheld (501) |
 
 ## What was not tested
 

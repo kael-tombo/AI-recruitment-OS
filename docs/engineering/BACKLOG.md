@@ -13,7 +13,7 @@ met. Status words: planned, in progress, verified, blocked.
 | 6 | Isolated assessment runner as a separate service (container, no network, limits) | PP-006 | infra approval | G6 | blocked |
 | 7 | Versioned rubrics and hidden tests, referenced by result | PP-006 | 6 | G6 | blocked |
 | 8 | Candidate-visible unavailable state on every screen that calls a withheld route | PP-016 | none | G5 | in progress |
-| 9 | Persist calendar, support and tenant stores to tables | PP-011 | none | G4 | planned |
+| 9 | Persist support and tenant stores to tables; withhold the invented calendar | PP-011 | none | G4 | done |
 | 10 | Retire the 15 hyphenated duplicate service directories | — | 9 | G0 | planned |
 | 11 | Remove dev routes from the production build | — | none | G1 | verified |
 | 12 | Interview evidence: consented transcription and evidence-linked summary | PP-012 | 1 | G7 | planned |
@@ -25,6 +25,8 @@ met. Status words: planned, in progress, verified, blocked.
 | 18 | No access token in the WebSocket URL (sent as the first message) | — | none | G1 | done |
 | 19 | Invite an employer account: operator creates the tenant and its first admin | — | 16 | G7 | planned |
 | 20 | HIRE-004: public job list and application intake, with consent and rate limits | PP-004 | 19 | G7 | planned |
+| 22 | Apply the plan limit to imports, GraphQL and members, not only to one candidate at a time | — | 9 | G4 | planned |
+| 23 | Make a suspended workspace lose access; the status has no effect today | — | 9 | G4 | planned |
 | 21 | Delete one run on the platform side, then close ADR 0013 | PP-016 | platform repository owner | G8 | blocked |
 
 ## Rules

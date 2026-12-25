@@ -49,6 +49,9 @@ Only `verified` and `pilot` may be advertised as available.
 | OPS-003 | Live dashboard updates over WebSocket | implemented | Uses the API address; signs in with its first message (SEC-23). No part of the app publishes an event yet, so only an operator broadcast arrives |
 | OPS-005 | Shared editing rooms | blocked | Withheld (501): joining handed out another person's token (SEC-29), and the room socket could never open |
 | AI-008 | Candidate chat and interview coach (API only) | implemented | 503 when no model answers, no prepared text; not run with a real model. Scheduling by chat is withheld (501) |
+| TENANT-001 | Workspace record: name, plan, status, usage, limits | implemented | `tenants` table, migration 0007, `test_tenant_management.py`. Plan and status are operator only. The status has no effect yet, and only adding one candidate checks the plan limit. Settings and branding withheld (501) |
+| SUPPORT-001 | Support tickets (API only) | implemented | Tables, migration 0007, `test_support.py`. No screen, and nobody is notified |
+| CALENDAR-001 | Google and Outlook calendars, interviewer availability | planned | Withheld (501): the meetings were invented |
 | OPS-002 | Backup/restore evidence | implemented | Docs and scripts; no restore test run |
 | WEB-001 | Truthful public landing page | verified (copy) | Rewritten; visual review pending |
 | WEB-002 | Dev-only routes excluded from production | verified | `lib/dev-only.tsx`; `/dev`, `/dashboard/dev/*`, `/graphql/playground` answer 404 in a production build |
