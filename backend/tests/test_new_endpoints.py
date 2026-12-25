@@ -157,28 +157,24 @@ async def test_search_clear_recent(client: AsyncClient):
 # ────────────────────────────────────────────────────────────────────────────
 
 
-@pytest.mark.asyncio
-async def test_calendar_connection_is_withheld(client: AsyncClient):
-    """It used to report a connection to Google that did not exist."""
-    for path in ("connect/google", "callback/google?code=x&state=invalid"):
-        assert (await client.get(f"/api/v1/calendar/{path}")).status_code == 501
+CALENDAR = [
+    "GET connect/google",
+    "GET callback/google?code=x&state=invalid",
+    "GET connections",
+    "DELETE disconnect/google",
+    "GET events",
+    "POST interviews/i1/sync",
+    "DELETE interviews/i1/sync",
+    "GET availability?duration=30",
+]
 
 
 @pytest.mark.asyncio
-async def test_calendar_events_requires_connection(client: AsyncClient):
-    headers = {"X-User-ID": "cal-no-connect"}
-    resp = await client.get("/api/v1/calendar/events", headers=headers)
-    assert resp.status_code == 403
-
-
-@pytest.mark.asyncio
-async def test_calendar_availability(client: AsyncClient):
-    headers = {"X-User-ID": "cal-avail-1"}
-    resp = await client.get("/api/v1/calendar/availability?duration=30", headers=headers)
-    assert resp.status_code == 200
-    body = resp.json()
-    assert "slots" in body
-    assert "busy" in body
+@pytest.mark.parametrize("route", CALENDAR)
+async def test_the_calendar_is_withheld(client: AsyncClient, route: str):
+    """It reported a connection that did not exist and invented meetings."""
+    method, path = route.split()
+    assert (await client.request(method, f"/api/v1/calendar/{path}")).status_code == 501
 
 
 # ────────────────────────────────────────────────────────────────────────────

@@ -478,10 +478,12 @@ class TestSchedulingEndpoints:
 
 
     @pytest.mark.asyncio
-    async def test_get_availability(self, client: AsyncClient):
+    async def test_availability_is_withheld(self, client: AsyncClient):
+        # It returned the same invented meetings for any id, and kept one list for all customers.
         r = await client.get("/api/v1/scheduling/availability/int1")
-        assert r.status_code == 200
-        assert "available_slots" in r.json()
+        assert r.status_code == 501
+        r = await client.post("/api/v1/scheduling/availability", json={"interviewer_id": "int1"})
+        assert r.status_code == 501
 
 
 # ============================================================================

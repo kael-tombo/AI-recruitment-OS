@@ -1,11 +1,9 @@
 """Intelligent Scheduling Service — AI-powered interview scheduling."""
 from __future__ import annotations
 
-import uuid
-from datetime import datetime, timezone
 from typing import Any
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter
 from pydantic import BaseModel, Field
 from shared.core.withheld import withheld
 
@@ -13,12 +11,6 @@ _WITHHELD_CAPABILITY = "schedule_optimization"
 _WITHHELD_REASON = (
     "Suggested times ignored every calendar. Withheld until real availability is used."
 )
-
-
-# ── In-Memory Store ─────────────────────────────────────────────────────────────
-
-_schedules: dict[str, dict[str, Any]] = {}
-_availability: dict[str, dict[str, Any]] = {}
 
 
 # ── Request Models ──────────────────────────────────────────────────────────────
@@ -71,26 +63,9 @@ async def optimize_schedule(data: OptimizeRequest):
 
 @router.get("/availability/{interviewer_id}", tags=["Scheduling"], summary="Get interviewer availability")
 async def get_availability(interviewer_id: str):
-    if interviewer_id in _availability:
-        return _availability[interviewer_id]
-    return {
-        "interviewer_id": interviewer_id,
-        "available_slots": [
-            {"date": "2025-01-22", "times": ["09:00", "10:00", "14:00", "15:00"]},
-            {"date": "2025-01-23", "times": ["10:00", "11:00", "13:00"]},
-        ],
-        "busy_slots": [
-            {"date": "2025-01-22", "time": "11:00", "event": "Team standup"},
-            {"date": "2025-01-23", "time": "09:00", "event": "1:1 meeting"},
-        ],
-    }
+    withheld(_WITHHELD_CAPABILITY, _WITHHELD_REASON)
 
 
 @router.post("/availability", tags=["Scheduling"], summary="Set interviewer availability")
 async def set_availability(data: AvailabilitySetRequest):
-    _availability[data.interviewer_id] = {
-        "interviewer_id": data.interviewer_id,
-        "available_slots": data.available_slots,
-        "busy_slots": data.busy_slots,
-    }
-    return {"interviewer_id": data.interviewer_id, "updated": True}
+    withheld(_WITHHELD_CAPABILITY, _WITHHELD_REASON)
