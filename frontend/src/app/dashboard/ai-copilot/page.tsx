@@ -394,11 +394,14 @@ export default function AICopilotPage() {
         messages: [],
         syncedAt: new Date().toISOString(),
       }));
-      setConversations(mapped);
+      // The person may have started or opened a conversation while the list was loading.
+      setConversations((prev) => {
+        const opened = prev.filter((c) => loadedRef.current.has(c.id));
+        return [...opened, ...mapped.filter((c) => !opened.some((o) => o.id === c.id))];
+      });
       setApiAvailable(true);
     } catch {
       setApiAvailable(false);
-      setConversations([]);
     } finally {
       setConversationsLoading(false);
     }
