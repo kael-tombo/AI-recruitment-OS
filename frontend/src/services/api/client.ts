@@ -140,6 +140,17 @@ class APIClient {
     return renewal;
   }
 
+  private endSession() {
+    this.setToken(null);
+    unauthorizedHandlers.forEach((h) => {
+      try {
+        h();
+      } catch {
+        /* noop */
+      }
+    });
+  }
+
   getToken(): string | null {
     if (!this.token) this.token = typeof window !== 'undefined' ? localStorage.getItem('airos_token') : null;
     return this.token;
@@ -188,14 +199,7 @@ class APIClient {
     // Refused with a token made a moment ago: this answer is about the request
     // (a wrong current password, say), not about the session.
     if (response.status === 401 && !renewed) {
-      this.setToken(null);
-      unauthorizedHandlers.forEach((h) => {
-        try {
-          h();
-        } catch {
-          /* noop */
-        }
-      });
+      this.endSession();
       let detail = '';
       try {
         detail = (await response.json())?.detail || '';
@@ -222,6 +226,8 @@ class APIClient {
       } catch {
         /* noop */
       }
+      // Every screen would fail the same way. The sign-in page says why.
+      if (code === 'workspace_suspended' && token) this.endSession();
       const fallback = response.status === 429 ? 'Too many requests. Wait a minute, then try again.' : `API error: ${response.status}`;
       const message = typeof detail === 'string' && detail ? detail : fallback;
       throw new APIError(message, response.status, code, capability);

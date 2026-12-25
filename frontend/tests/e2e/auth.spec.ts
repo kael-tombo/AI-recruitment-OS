@@ -52,3 +52,19 @@ test('an empty or malformed form is not sent', async ({ page }) => {
   expect(await page.getByLabel('Email').evaluate((input: HTMLInputElement) => input.validity.typeMismatch)).toBe(true);
   expect(sent).toBe(0);
 });
+
+test('a suspended workspace ends the session, and signing in says why', async ({ page, workspace, signedIn }) => {
+  void signedIn;
+  // The answer of the API, pinned in backend/tests/test_suspended_workspace.py.
+  const refusal = { status: 403, json: { detail: { code: 'workspace_suspended', message: 'This workspace is suspended. Contact AIROS support.' } } };
+  await page.goto('/dashboard/jobs');
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+  await page.route(/\/api\/v1\/(jobs|auth\/login)/, (route) =>
+    route.request().method() === 'OPTIONS' ? route.fallback() : route.fulfill({ ...refusal, headers: { 'access-control-allow-origin': '*' } }),
+  );
+  await page.goto('/dashboard/candidates');
+  await page.getByRole('navigation').getByRole('link', { name: 'Jobs' }).first().click();
+  await expect(page).toHaveURL(/\/login/);
+  await signIn(page, workspace.email, workspace.password);
+  await expect(page.getByText('Your workspace is suspended.')).toBeVisible();
+});

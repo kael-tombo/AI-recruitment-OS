@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field
 
 from shared.auth.dependencies import require_role
 from shared.core.security import decode_token
+from shared.tenants.access import claims_suspended
 from shared.core.withheld import withheld
 from shared.realtime.broadcaster import broadcaster
 
@@ -178,7 +179,7 @@ async def _sign_in(websocket: WebSocket, *, role: str | None = None) -> dict[str
     token = message.get("token")
     claims = decode_token(token) if message.get("action") == "auth" and isinstance(token, str) else None
     if claims and claims.get("type") == "access" and claims.get("sub") and claims.get("tenant_id"):
-        if role is None or claims.get("role") == role:
+        if (role is None or claims.get("role") == role) and not await claims_suspended(claims):
             return claims
     await websocket.close(code=status.WS_1008_POLICY_VIOLATION, reason="Authentication required")
     return None

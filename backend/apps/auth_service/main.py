@@ -35,6 +35,7 @@ from jose import JWTError, jwt
 from shared.core.config import get_settings
 from shared.core.database import get_db_dependency
 from shared.auth.personal_tenant import new_personal_tenant_id
+from shared.tenants.access import SUSPENDED, is_suspended
 from shared.core.models.identity import User, UserRole, UserStatus, Session, APIKey
 from shared.core.security import (
     hash_password,
@@ -541,6 +542,8 @@ async def login(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Account is deactivated",
         )
+    if await is_suspended(db, user.tenant_id, user.role.value):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=SUSPENDED)
 
     # Reset failed attempts on success
     record_successful_login(user)
@@ -636,6 +639,9 @@ async def refresh(data: RefreshRequest, db: AsyncSession = Depends(get_db_depend
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="User not found or inactive",
         )
+    # 401 ends the session in the browser; signing in again then says why.
+    if await is_suspended(db, user.tenant_id, user.role.value):
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=SUSPENDED["message"])
 
     refresh_hash = hashlib.sha256(data.refresh_token.encode()).hexdigest()
     session_result = await db.execute(
@@ -721,6 +727,9 @@ async def refresh_rotation(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="User not found or inactive",
         )
+    # 401 ends the session in the browser; signing in again then says why.
+    if await is_suspended(db, user.tenant_id, user.role.value):
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=SUSPENDED["message"])
 
     refresh_hash = hashlib.sha256(data.refresh_token.encode()).hexdigest()
     session_result = await db.execute(
@@ -1948,6 +1957,8 @@ async def login_2fa(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="User not found or inactive",
         )
+    if await is_suspended(db, user.tenant_id, user.role.value):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=SUSPENDED)
     if not user.totp_enabled or not user.totp_secret:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,

@@ -110,7 +110,11 @@ def echo():
         await websocket.send_text(websocket.headers["x-tenant-id"])
         await websocket.close()
 
-    app.add_middleware(DefaultDenyMiddleware)
+
+    async def never(_claims) -> bool:  # suspension has its own tests
+        return False
+
+    app.add_middleware(DefaultDenyMiddleware, suspended=never)
     return TestClient(app)
 
 

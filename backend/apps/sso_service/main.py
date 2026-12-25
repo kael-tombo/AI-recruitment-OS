@@ -51,6 +51,7 @@ from shared.auth.dependencies import (
 )
 from shared.core.config import get_settings
 from shared.core.database import get_db_dependency
+from shared.tenants.access import SUSPENDED, is_suspended
 from shared.core.models.identity import Credential, User, UserRole, UserStatus
 from shared.core.security import (
     create_access_token,
@@ -624,6 +625,9 @@ async def provider_callback(
     if user.status != UserStatus.ACTIVE or user.deactivated_at is not None:
         await db.rollback()
         raise HTTPException(status_code=403, detail="This account is switched off")
+    if await is_suspended(db, user.tenant_id, user.role.value):
+        await db.rollback()
+        raise HTTPException(status_code=403, detail=SUSPENDED)
 
     # 3) Persist the access / refresh tokens on the credential (best-effort).
     expires_at: datetime | None = None

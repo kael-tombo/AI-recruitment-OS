@@ -15,8 +15,10 @@ import pytest
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine, async_sessionmaker
+from sqlalchemy.pool import NullPool
 from sqlmodel import SQLModel
 
+from shared.core import database
 from shared.core.config import Settings, get_settings
 from shared.core.models.identity import User, UserRole, UserStatus
 from shared.core.models.candidate import Candidate, CandidateStatus
@@ -29,6 +31,15 @@ def pytest_collection_modifyitems(items):
     for item in items:
         if pytest_asyncio.is_async_test(item):
             item.add_marker(pytest.mark.asyncio(loop_scope="session"), append=False)
+
+
+@pytest.fixture(autouse=True)
+def _connections_per_loop(request, monkeypatch):
+    """TestClient opens a new event loop for each request, and a pooled connection belongs to one loop."""
+    if pytest_asyncio.is_async_test(request.node):
+        return
+    engine = create_async_engine(database.settings.DATABASE_URL, poolclass=NullPool)
+    monkeypatch.setattr(database, "async_session_factory", async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=False))
 
 
 def _auth_headers(tenant_id: str = "default", role: str = "recruiter") -> dict[str, str]:

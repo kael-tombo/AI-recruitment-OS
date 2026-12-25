@@ -63,7 +63,12 @@ export function Failure({ message }: { message: Text | null }) {
 
 const UNREACHABLE: Text = { en: 'AIROS cannot be reached right now. Try again in a moment.', fr: 'AIROS est injoignable pour le moment. Réessayez dans un instant.' };
 
+const SUSPENDED: Text = { en: 'Your workspace is suspended. Write to us to open it again.', fr: 'Votre espace de travail est suspendu. Écrivez-nous pour le rouvrir.' };
+
 /** Picks the message for an API status; anything unexpected is our fault, not the visitor's. */
-export const failureFor = (cause: unknown, known: Record<number, Text>): Text => known[(cause as { status?: number })?.status ?? 0] ?? UNREACHABLE;
+export const failureFor = (cause: unknown, known: Record<number, Text>): Text => {
+  const { status = 0, code } = (cause ?? {}) as { status?: number; code?: string };
+  return code === 'workspace_suspended' ? SUSPENDED : (known[status] ?? UNREACHABLE);
+};
 
 export const TOO_MANY: Text = { en: 'Too many attempts. Wait a minute and try again.', fr: 'Trop de tentatives. Patientez une minute puis réessayez.' };
