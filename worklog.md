@@ -734,3 +734,28 @@ connection attempt waits 2 to 4 s.
 Limits: a suspended workspace keeps its access, and only adding one candidate
 checks the plan limit (imports, GraphQL and members do not). Tickets have no
 screen and nobody is notified. This batch has not run on GitHub.
+
+## Batch 19 — 2026-12-25 — The plan limit holds for every way to add
+
+Batch 18 ran on GitHub and passed, migration 0007 and images included (run
+51732857955).
+
+Only adding one candidate checked the plan. Imports, GraphQL, members, new jobs,
+cloned jobs and jobs from a template did not. All of them now use one check and
+answer 402 with a sentence the app shows. A CSV file fills the room that is left
+and names each row it left out.
+
+A seat is a staff account that can sign in. Removed members and candidates do not
+take one, so removing a member frees the seat, and giving access back needs one.
+
+| Check | Result |
+| --- | --- |
+| `pytest tests/test_plan_limits.py`: each way to add, at the limit and without one | 10 passed |
+| `pytest`, all 114 files in one clean run, new migrated database for each group | 2747 passed, 1 skipped |
+| `npx playwright test`, desktop and phone, production build, real API and Postgres | 87 passed |
+| `ruff` (CI rules) | exit 0 |
+
+Limits: two requests at the same moment can pass the limit by one. A workspace
+without a stored plan is on the free one (3 members, 50 candidates, 10 jobs): set
+the plan of existing customers before this is deployed, or they cannot add more.
+What they already have is kept. A suspended workspace still keeps its access.

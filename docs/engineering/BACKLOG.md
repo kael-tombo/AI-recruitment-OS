@@ -25,7 +25,7 @@ met. Status words: planned, in progress, verified, blocked.
 | 18 | No access token in the WebSocket URL (sent as the first message) | — | none | G1 | done |
 | 19 | Invite an employer account: operator creates the tenant and its first admin | — | 16 | G7 | planned |
 | 20 | HIRE-004: public job list and application intake, with consent and rate limits | PP-004 | 19 | G7 | planned |
-| 22 | Apply the plan limit to imports, GraphQL and members, not only to one candidate at a time | — | 9 | G4 | planned |
+| 22 | Apply the plan limit to imports, GraphQL and members, not only to one candidate at a time | — | 9 | G4 | done |
 | 23 | Make a suspended workspace lose access; the status has no effect today | — | 9 | G4 | planned |
 | 21 | Delete one run on the platform side, then close ADR 0013 | PP-016 | platform repository owner | G8 | blocked |
 
