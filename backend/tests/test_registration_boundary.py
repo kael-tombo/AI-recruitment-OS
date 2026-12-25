@@ -14,9 +14,9 @@ from sqlmodel import SQLModel
 import main
 from apps.auth_service.main import _rate_limit_auth_dep, auth_rate_limiter
 from apps.sso_service.main import _find_or_create_user
-from apps.tenant_service import main as tenants
 from shared.core.database import get_db_dependency
 from shared.core.models.identity import User
+from shared.core.models.tenant import Tenant
 from shared.core.security import create_access_token
 
 PASSWORD = "Str0ng!Passw0rd-x"
@@ -79,12 +79,17 @@ async def test_the_password_rules_cannot_be_switched_off_by_the_caller(app):
     assert (await app.http.post("/api/v1/auth/register", json=body)).status_code == 422
 
 
-@pytest.mark.parametrize(("role", "tenant", "seen"), [("tenant_admin", "default", []), ("candidate", "t_a", ["t_a"]), ("super_admin", "x", ["t_a", "t_b"])])
-async def test_only_the_platform_operator_sees_every_tenant(app, monkeypatch, role, tenant, seen):
-    monkeypatch.setattr(tenants, "_tenants", {i: {"id": i} for i in ("t_a", "t_b")})
+@pytest.mark.parametrize(
+    ("role", "tenant", "seen"),
+    [("tenant_admin", "default", ["default"]), ("candidate", "t_a", ["t_a"]), ("super_admin", "x", ["t_a", "t_b"])],
+)
+async def test_only_the_platform_operator_sees_every_tenant(app, role, tenant, seen):
+    async with app.sessions() as session:
+        session.add_all([Tenant(id=i, name=i, slug=i) for i in ("t_a", "t_b")])
+        await session.commit()
     headers = _bearer(create_access_token({"sub": "u", "role": role, "tenant_id": tenant}))
     listed = (await app.http.get("/api/v1/tenants/", headers=headers)).json()
-    assert [t["id"] for t in listed["data"]] == seen
+    assert sorted(t["id"] for t in listed["data"]) == seen
     other = await app.http.get("/api/v1/tenants/t_b", headers=headers)
     assert other.status_code == (200 if role == "super_admin" else 404)
 

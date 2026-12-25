@@ -37,6 +37,19 @@ async def client() -> AsyncGenerator[AsyncClient, None]:
         yield ac
 
 
+async def _new_candidate(client: AsyncClient) -> str:
+    body = {"email": f"{uuid4().hex}@example.com", "full_name": "Listed Person"}
+    created = await client.post("/api/v1/candidates/", json=body)
+    assert created.status_code == 200, created.text
+    return created.json()["id"]
+
+
+async def _new_job(client: AsyncClient) -> str:
+    created = await client.post("/api/v1/jobs/", json={"title": "Listed job", "description": "A job to list"})
+    assert created.status_code == 200, created.text
+    return created.json()["id"]
+
+
 # ---------------------------------------------------------------------------
 # Health & Root
 # ---------------------------------------------------------------------------
@@ -90,6 +103,7 @@ async def test_auth_logout(client: AsyncClient):
 
 @pytest.mark.asyncio
 async def test_list_candidates(client: AsyncClient):
+    await _new_candidate(client)
     resp = await client.get("/api/v1/candidates/")
     assert resp.status_code == 200
     body = resp.json()
@@ -107,6 +121,7 @@ async def test_list_candidates(client: AsyncClient):
 
 @pytest.mark.asyncio
 async def test_list_jobs(client: AsyncClient):
+    await _new_job(client)
     resp = await client.get("/api/v1/jobs/")
     assert resp.status_code == 200
     body = resp.json()
@@ -119,6 +134,14 @@ async def test_list_jobs(client: AsyncClient):
 
 @pytest.mark.asyncio
 async def test_list_interviews(client: AsyncClient):
+    created = await client.post("/api/v1/interviews/", json={
+        "candidate_id": await _new_candidate(client),
+        "job_id": await _new_job(client),
+        "interview_type": "technical",
+        "title": "First talk",
+        "scheduled_at": "2030-01-15T10:00:00Z",
+    })
+    assert created.status_code == 200, created.text
     resp = await client.get("/api/v1/interviews/")
     assert resp.status_code == 200
     body = resp.json()

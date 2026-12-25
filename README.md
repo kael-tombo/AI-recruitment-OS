@@ -199,11 +199,9 @@ address in the API's `CORS_ORIGINS`.
 ### Tenants
 - `POST /api/v1/tenants/` — Create tenant
 - `GET /api/v1/tenants/{id}` — Get tenant
-- `PUT /api/v1/tenants/{id}` — Update tenant
-- `GET /api/v1/tenants/{id}/settings` — Get settings
-- `PUT /api/v1/tenants/{id}/settings` — Update settings
-- `GET /api/v1/tenants/{id}/branding` — Get branding
-- `PUT /api/v1/tenants/{id}/branding` — Update branding
+- `PUT /api/v1/tenants/{id}` — Rename a tenant; the plan and the status are operator only
+- `GET /api/v1/tenants/current` — The caller's own tenant, also `/usage` and `/limits`
+- `/settings` and `/branding` answer 501: nothing reads them
 
 ### Users
 - `GET /api/v1/users/` — List users

@@ -262,6 +262,7 @@ class TestCandidateEndpoints:
 
         mock_existing = MagicMock()
         mock_existing.scalar_one_or_none.return_value = None
+        mock_existing.scalar_one.return_value = 0  # candidates counted for the plan limit
 
         mock_session = AsyncMock()
         mock_session.execute = AsyncMock(return_value=mock_existing)

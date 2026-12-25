@@ -251,73 +251,19 @@ PUT /api/v1/tenants/{tenant_id}
 }
 ```
 
-### Get Tenant Settings
+A customer's admin can change `name`. `plan` and `status` are for the platform
+operator; anyone else gets `403`.
 
-```
-GET /api/v1/tenants/{tenant_id}/settings
-```
+### Current Tenant
 
-**Response `200`:**
+`GET /api/v1/tenants/current`, `PUT /api/v1/tenants/current`,
+`GET /api/v1/tenants/current/usage` and `GET /api/v1/tenants/current/limits` use
+the tenant of the access token. A limit of `-1` means no limit.
 
-```json
-{
-  "tenant_id": "tenant_123",
-  "settings": {
-    "notifications": true,
-    "ai_enabled": true,
-    "max_users": 100
-  }
-}
-```
+### Settings and Branding
 
-### Update Tenant Settings
-
-```
-PUT /api/v1/tenants/{tenant_id}/settings
-```
-
-**Response `200`:**
-
-```json
-{
-  "tenant_id": "tenant_123",
-  "settings_updated": true
-}
-```
-
-### Get Tenant Branding
-
-```
-GET /api/v1/tenants/{tenant_id}/branding
-```
-
-**Response `200`:**
-
-```json
-{
-  "tenant_id": "tenant_123",
-  "branding": {
-    "primary_color": "#3b82f6",
-    "logo_url": "/logo.svg",
-    "company_name": "Acme Corp"
-  }
-}
-```
-
-### Update Tenant Branding
-
-```
-PUT /api/v1/tenants/{tenant_id}/branding
-```
-
-**Response `200`:**
-
-```json
-{
-  "tenant_id": "tenant_123",
-  "branding_updated": true
-}
-```
+`/api/v1/tenants/{tenant_id}/settings` and `/branding` answer `501`: nothing in
+AIROS reads these values.
 
 ---
 

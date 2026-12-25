@@ -1,30 +1,30 @@
-"""Tenant Service — Multi-tenant organization management, settings, branding, and usage tracking."""
+"""Workspaces: name, plan, status, usage and limits.
+
+A customer's admin can rename the workspace. The plan and the status decide what
+the customer may use, so only the platform operator changes them.
+"""
 from __future__ import annotations
 
+import math
 import uuid
 from datetime import datetime, timezone
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from apps.billing_service.plans import get_plan
 from shared.auth import require_admin, require_tenant_id
 from shared.auth.dependencies import require_authenticated_user, require_role
 from shared.core.database import get_db_dependency
+from shared.core.models.identity import User
+from shared.core.models.tenant import Tenant
 from shared.core.withheld import withheld
-from shared.tenants import QuotaExceededError, TenantManager
+from shared.tenants import TenantManager
 
-
-# ── In-Memory Store ─────────────────────────────────────────────────────────────
-
-_tenants: dict[str, dict[str, Any]] = {}
-_tenant_settings: dict[str, dict[str, Any]] = {}
-_tenant_branding: dict[str, dict[str, Any]] = {}
-
-
-# ── Request Models ──────────────────────────────────────────────────────────────
 
 class TenantCreateRequest(BaseModel):
     name: str = Field(..., min_length=1, max_length=255, description="Organization name")
@@ -33,43 +33,34 @@ class TenantCreateRequest(BaseModel):
 
 
 class TenantUpdateRequest(BaseModel):
-    name: str | None = Field(None, description="Organization name")
-    plan: str | None = Field(None, description="Subscription plan")
-    status: str | None = Field(None, description="active | suspended | deleted")
-
-
-class CurrentTenantUpdateRequest(BaseModel):
     name: str | None = Field(None, min_length=1, max_length=255, description="Organization name")
-    plan: str | None = Field(None, description="Subscription plan (free | starter | pro | enterprise)")
-    status: str | None = Field(None, description="active | suspended | deleted")
+    plan: str | None = Field(None, description="Subscription plan. Operator only")
+    status: Literal["active", "suspended", "deleted"] | None = Field(None, description="Operator only")
 
 
-class TenantSettingsUpdateRequest(BaseModel):
-    notifications: bool | None = Field(None, description="Enable notifications")
-    ai_enabled: bool | None = Field(None, description="Enable AI features")
-    max_users: int | None = Field(None, ge=1, description="Maximum user seats")
-    default_language: str | None = Field(None, description="Default UI language")
-    timezone: str | None = Field(None, description="Tenant timezone")
+class TenantRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
 
+    id: str
+    name: str
+    slug: str
+    plan: str
+    status: str
+    created_at: datetime
+    updated_at: datetime
 
-class BrandingUpdateRequest(BaseModel):
-    primary_color: str | None = Field(None, description="Primary brand color (hex)")
-    logo_url: str | None = Field(None, description="Logo image URL")
-    company_name: str | None = Field(None, description="Display company name")
-    favicon_url: str | None = Field(None, description="Favicon image URL")
-    custom_css: str | None = Field(None, description="Custom CSS overrides")
-
-
-# ── Response Models ─────────────────────────────────────────────────────────────
 
 class HealthResponse(BaseModel):
     status: str = "healthy"
     service: str = "tenant"
 
 
-# ── Router ──────────────────────────────────────────────────────────────────────
-
 router = APIRouter()
+_Db = Depends(get_db_dependency)
+
+
+def _is_operator(user: dict[str, Any]) -> bool:
+    return user.get("role") == "super_admin"
 
 
 def tenant_scope(
@@ -77,7 +68,53 @@ def tenant_scope(
     tenant_id: str = Depends(require_tenant_id),
 ) -> str | None:
     """The only tenant the caller may touch, or None for the platform operator."""
-    return None if user.get("role") == "super_admin" else tenant_id
+    return None if _is_operator(user) else tenant_id
+
+
+def _known_plan(plan: str) -> None:
+    if not get_plan(plan):
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, f"Unknown plan '{plan}'")
+
+
+async def _visible(tenant_id: str, scope: str | None, db: AsyncSession) -> Tenant:
+    """The caller's own workspace, or any stored one for the operator. 404 for anyone else."""
+    if scope is not None:
+        if tenant_id != scope:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "Tenant not found")
+        return await TenantManager(db).get_tenant(tenant_id)
+    tenant = await db.get(Tenant, tenant_id)
+    if tenant is None:
+        # An account can be older than the table. The operator must still be able to set its plan.
+        if await _accounts(tenant_id, db) == 0:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "Tenant not found")
+        tenant = await TenantManager(db).get_tenant(tenant_id)
+    return tenant
+
+
+async def _accounts(tenant_id: str, db: AsyncSession) -> int:
+    return (await db.execute(select(func.count()).select_from(User).where(User.tenant_id == tenant_id))).scalar_one()
+
+
+async def _save(tenant: Tenant, db: AsyncSession) -> TenantRead:
+    db.add(tenant)
+    try:
+        await db.commit()
+    except IntegrityError as exc:
+        await db.rollback()
+        raise HTTPException(status.HTTP_409_CONFLICT, "This identifier is already used") from exc
+    return TenantRead.model_validate(tenant)
+
+
+async def _update(tenant: Tenant, data: TenantUpdateRequest, user: dict[str, Any], db: AsyncSession) -> TenantRead:
+    changes = data.model_dump(exclude_none=True)
+    if not _is_operator(user) and changes.keys() & {"plan", "status"}:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Only the platform operator can change the plan or the status")
+    if data.plan is not None:
+        _known_plan(data.plan)
+    for field, value in changes.items():
+        setattr(tenant, field, value)
+    tenant.updated_at = datetime.now(timezone.utc).replace(tzinfo=None)
+    return await _save(tenant, db)
 
 
 @router.get("/health", response_model=HealthResponse, tags=["Tenants"])
@@ -85,324 +122,138 @@ async def health():
     return HealthResponse()
 
 
-@router.get("/", tags=["Tenants"], summary="List tenants")
-async def list_tenants(
-    caller_tenant_id: str | None = Depends(tenant_scope),
+# ── The caller's own workspace. Declared before /{tenant_id}, which would match "current". ──
+
+
+@router.get("/current", response_model=TenantRead, tags=["Tenants"], summary="Get current tenant")
+async def get_current_tenant(tenant_id: str = Depends(require_tenant_id), db: AsyncSession = _Db):
+    return await TenantManager(db).get_tenant(tenant_id)
+
+
+@router.put("/current", response_model=TenantRead, tags=["Tenants"], summary="Update current tenant (admin only)")
+async def update_current_tenant(
+    data: TenantUpdateRequest,
+    tenant_id: str = Depends(require_tenant_id),
+    admin: dict = Depends(require_admin),
+    db: AsyncSession = _Db,
 ):
-    items = list(_tenants.values())
-    if caller_tenant_id is not None:
-        items = [t for t in items if t["id"] == caller_tenant_id]
-    return {"data": items, "total": len(items)}
+    return await _update(await TenantManager(db).get_tenant(tenant_id), data, admin, db)
+
+
+@router.get("/current/usage", tags=["Tenants"], summary="Count the workspace's users, candidates and jobs")
+async def get_current_usage(tenant_id: str = Depends(require_tenant_id), db: AsyncSession = _Db):
+    return {"tenant_id": tenant_id, **await TenantManager(db).get_usage(tenant_id)}
+
+
+@router.get("/current/limits", tags=["Tenants"], summary="Plan limits, usage and what is left (-1: no limit)")
+async def get_current_limits(tenant_id: str = Depends(require_tenant_id), db: AsyncSession = _Db):
+    manager = TenantManager(db)
+    plan = await manager.get_plan(tenant_id)
+    limits = await manager.get_limits(tenant_id)
+    usage = await manager.get_usage(tenant_id)
+    return {
+        "tenant_id": tenant_id,
+        "plan_id": plan["id"],
+        "plan_name": plan["name"],
+        "limits": {r: -1 if math.isinf(limit) else limit for r, limit in limits.items()},
+        "usage": usage,
+        "remaining": {r: -1 if math.isinf(limit) else max(0, limit - usage[r]) for r, limit in limits.items()},
+    }
+
+
+# ── Any workspace, for the operator; the caller's own by id for everyone else ──
+
+
+@router.get("/", tags=["Tenants"], summary="List tenants")
+async def list_tenants(scope: str | None = Depends(tenant_scope), db: AsyncSession = _Db):
+    if scope is not None:
+        items = [await TenantManager(db).get_tenant(scope)]
+    else:
+        items = (await db.execute(select(Tenant).order_by(Tenant.created_at.desc()))).scalars().all()
+    return {"data": [TenantRead.model_validate(t) for t in items], "total": len(items)}
 
 
 @router.post("/", tags=["Tenants"], summary="Create tenant")
 async def create_tenant(
     data: TenantCreateRequest,
     _operator: dict = Depends(require_role("super_admin")),
+    db: AsyncSession = _Db,
 ):
-    tenant_id = f"t_{uuid.uuid4().hex[:12]}"
-    now = datetime.now(timezone.utc).isoformat()
-    tenant = {
-        "id": tenant_id, "name": data.name, "slug": data.slug, "plan": data.plan,
-        "status": "active", "created_at": now, "updated_at": now,
-    }
-    _tenants[tenant_id] = tenant
-    _tenant_settings[tenant_id] = {
-        "tenant_id": tenant_id,
-        "settings": {"notifications": True, "ai_enabled": True, "max_users": 100, "default_language": "en", "timezone": "UTC"},
-    }
-    _tenant_branding[tenant_id] = {
-        "tenant_id": tenant_id,
-        "branding": {"primary_color": "#3b82f6", "logo_url": "/logo.svg", "company_name": data.name},
-    }
-    return {"id": tenant_id, "name": data.name, "slug": data.slug, "plan": data.plan, "created": True}
+    _known_plan(data.plan)
+    tenant = await _save(Tenant(id=f"t_{uuid.uuid4().hex[:12]}", **data.model_dump()), db)
+    return {"id": tenant.id, "name": tenant.name, "slug": tenant.slug, "plan": tenant.plan, "created": True}
 
 
-@router.get("/{tenant_id}", tags=["Tenants"], summary="Get tenant details")
-async def get_tenant(
-    tenant_id: str,
-    caller_tenant_id: str | None = Depends(tenant_scope),
-):
-    if tenant_id not in _tenants:
-        raise HTTPException(status_code=404, detail="Tenant not found")
-    if caller_tenant_id is not None and tenant_id != caller_tenant_id:
-        raise HTTPException(status_code=404, detail="Tenant not found")
-    return _tenants[tenant_id]
+@router.get("/{tenant_id}", response_model=TenantRead, tags=["Tenants"], summary="Get tenant details")
+async def get_tenant(tenant_id: str, scope: str | None = Depends(tenant_scope), db: AsyncSession = _Db):
+    return await _visible(tenant_id, scope, db)
 
 
 @router.put("/{tenant_id}", tags=["Tenants"], summary="Update tenant")
 async def update_tenant(
     tenant_id: str,
     data: TenantUpdateRequest,
-    caller_tenant_id: str | None = Depends(tenant_scope),
-    _admin: dict = Depends(require_admin),
+    scope: str | None = Depends(tenant_scope),
+    admin: dict = Depends(require_admin),
+    db: AsyncSession = _Db,
 ):
-    if tenant_id not in _tenants:
-        raise HTTPException(status_code=404, detail="Tenant not found")
-    if caller_tenant_id is not None and tenant_id != caller_tenant_id:
-        raise HTTPException(status_code=404, detail="Tenant not found")
-    now = datetime.now(timezone.utc).isoformat()
-    if data.name is not None:
-        _tenants[tenant_id]["name"] = data.name
-    if data.plan is not None:
-        _tenants[tenant_id]["plan"] = data.plan
-    if data.status is not None:
-        _tenants[tenant_id]["status"] = data.status
-    _tenants[tenant_id]["updated_at"] = now
+    await _update(await _visible(tenant_id, scope, db), data, admin, db)
     return {"id": tenant_id, "updated": True}
 
 
-@router.delete("/{tenant_id}", tags=["Tenants"], summary="Delete tenant")
+@router.delete("/{tenant_id}", tags=["Tenants"], summary="Delete an empty tenant")
 async def delete_tenant(
     tenant_id: str,
-    caller_tenant_id: str | None = Depends(tenant_scope),
-    _admin: dict = Depends(require_admin),
+    _operator: dict = Depends(require_role("super_admin")),
+    db: AsyncSession = _Db,
 ):
-    if tenant_id not in _tenants:
-        raise HTTPException(status_code=404, detail="Tenant not found")
-    if caller_tenant_id is not None and tenant_id != caller_tenant_id:
-        raise HTTPException(status_code=404, detail="Tenant not found")
-    del _tenants[tenant_id]
-    _tenant_settings.pop(tenant_id, None)
-    _tenant_branding.pop(tenant_id, None)
+    """Refused while accounts exist: this removes the record, not the customer's data."""
+    if await _accounts(tenant_id, db):
+        raise HTTPException(status.HTTP_409_CONFLICT, "This workspace still has accounts")
+    tenant = await db.get(Tenant, tenant_id)
+    if tenant is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Tenant not found")
+    await db.delete(tenant)
+    await db.commit()
     return {"id": tenant_id, "deleted": True}
 
 
-@router.get("/{tenant_id}/settings", tags=["Tenants"], summary="Get tenant settings")
-async def get_tenant_settings(
-    tenant_id: str,
-    caller_tenant_id: str | None = Depends(tenant_scope),
-):
-    if tenant_id not in _tenant_settings:
-        raise HTTPException(status_code=404, detail="Tenant not found")
-    if caller_tenant_id is not None and tenant_id != caller_tenant_id:
-        raise HTTPException(status_code=404, detail="Tenant not found")
-    return _tenant_settings[tenant_id]
+# ── Withheld ──
 
 
-@router.put("/{tenant_id}/settings", tags=["Tenants"], summary="Update tenant settings")
-async def update_tenant_settings(
-    tenant_id: str,
-    data: TenantSettingsUpdateRequest,
-    caller_tenant_id: str | None = Depends(tenant_scope),
-    _admin: dict = Depends(require_admin),
-):
-    if tenant_id not in _tenant_settings:
-        raise HTTPException(status_code=404, detail="Tenant not found")
-    if caller_tenant_id is not None and tenant_id != caller_tenant_id:
-        raise HTTPException(status_code=404, detail="Tenant not found")
-    settings = _tenant_settings[tenant_id]["settings"]
-    if data.notifications is not None:
-        settings["notifications"] = data.notifications
-    if data.ai_enabled is not None:
-        settings["ai_enabled"] = data.ai_enabled
-    if data.max_users is not None:
-        settings["max_users"] = data.max_users
-    if data.default_language is not None:
-        settings["default_language"] = data.default_language
-    if data.timezone is not None:
-        settings["timezone"] = data.timezone
-    return _tenant_settings[tenant_id]
+def _own(tenant_id: str, scope: str | None = Depends(tenant_scope)) -> None:
+    if scope is not None and tenant_id != scope:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Tenant not found")
 
 
-@router.get("/{tenant_id}/branding", tags=["Tenants"], summary="Get tenant branding")
-async def get_branding(
-    tenant_id: str,
-    caller_tenant_id: str | None = Depends(tenant_scope),
-):
-    if tenant_id not in _tenant_branding:
-        raise HTTPException(status_code=404, detail="Tenant not found")
-    if caller_tenant_id is not None and tenant_id != caller_tenant_id:
-        raise HTTPException(status_code=404, detail="Tenant not found")
-    return _tenant_branding[tenant_id]
+_SETTINGS_REASON = "No part of AIROS reads these settings, so changing one had no effect."
 
 
-@router.put("/{tenant_id}/branding", tags=["Tenants"], summary="Update tenant branding")
-async def update_branding(
-    tenant_id: str,
-    data: BrandingUpdateRequest,
-    caller_tenant_id: str | None = Depends(tenant_scope),
-    _admin: dict = Depends(require_admin),
-):
-    if tenant_id not in _tenant_branding:
-        raise HTTPException(status_code=404, detail="Tenant not found")
-    if caller_tenant_id is not None and tenant_id != caller_tenant_id:
-        raise HTTPException(status_code=404, detail="Tenant not found")
-    branding = _tenant_branding[tenant_id]["branding"]
-    if data.primary_color is not None:
-        branding["primary_color"] = data.primary_color
-    if data.logo_url is not None:
-        branding["logo_url"] = data.logo_url
-    if data.company_name is not None:
-        branding["company_name"] = data.company_name
-    if data.favicon_url is not None:
-        branding["favicon_url"] = data.favicon_url
-    if data.custom_css is not None:
-        branding["custom_css"] = data.custom_css
-    return _tenant_branding[tenant_id]
+@router.get("/{tenant_id}/settings", dependencies=[Depends(_own)], tags=["Tenants"], summary="Get tenant settings")
+async def get_tenant_settings(tenant_id: str):
+    withheld("tenant_settings", _SETTINGS_REASON)
 
 
-@router.get("/{tenant_id}/usage", tags=["Tenants"], summary="Get tenant usage")
-async def get_tenant_usage(
-    tenant_id: str,
-    caller_tenant_id: str | None = Depends(tenant_scope),
-):
-    if caller_tenant_id is not None and tenant_id != caller_tenant_id:
-        raise HTTPException(status_code=404, detail="Tenant not found")
+@router.put("/{tenant_id}/settings", dependencies=[Depends(require_admin), Depends(_own)], tags=["Tenants"], summary="Update tenant settings")
+async def update_tenant_settings(tenant_id: str):
+    withheld("tenant_settings", _SETTINGS_REASON)
+
+
+@router.get("/{tenant_id}/branding", dependencies=[Depends(_own)], tags=["Tenants"], summary="Get tenant branding")
+async def get_branding(tenant_id: str):
+    withheld("tenant_branding", _SETTINGS_REASON)
+
+
+@router.put("/{tenant_id}/branding", dependencies=[Depends(require_admin), Depends(_own)], tags=["Tenants"], summary="Update tenant branding")
+async def update_branding(tenant_id: str):
+    withheld("tenant_branding", _SETTINGS_REASON)
+
+
+@router.get("/{tenant_id}/usage", dependencies=[Depends(_own)], tags=["Tenants"], summary="Get tenant usage")
+async def get_tenant_usage(tenant_id: str):
     withheld("tenant_usage", "Usage by tenant id is not measured. Use /tenants/current/usage.")
 
 
-@router.get("/{tenant_id}/usage/history", tags=["Tenants"], summary="Get tenant usage history")
-async def get_tenant_usage_history(
-    tenant_id: str,
-    caller_tenant_id: str | None = Depends(tenant_scope),
-):
-    if caller_tenant_id is not None and tenant_id != caller_tenant_id:
-        raise HTTPException(status_code=404, detail="Tenant not found")
+@router.get("/{tenant_id}/usage/history", dependencies=[Depends(_own)], tags=["Tenants"], summary="Get tenant usage history")
+async def get_tenant_usage_history(tenant_id: str):
     withheld("tenant_usage_history", "AIROS does not record usage over time yet.")
-
-
-# ── /api/v1/tenants/current — convenience router scoped to the caller ────────
-#
-# These endpoints do not require a tenant id path parameter: they implicitly
-# use the tenant id extracted from the caller's bearer token via
-# ``require_tenant_id``.  This matches the spec in the task brief and gives
-# the frontend a stable contract for "my tenant" operations.
-#
-
-
-v1_current = APIRouter(prefix="/api/v1/tenants/current", tags=["Tenants — Current"])
-
-
-def _build_manager(db: AsyncSession | None = None) -> TenantManager:
-    """Helper that constructs a TenantManager bound to the caller's DB session."""
-    return TenantManager(db=db)
-
-
-@v1_current.get("", summary="Get current tenant")
-async def get_current_tenant(
-    tenant_id: str = Depends(require_tenant_id),
-):
-    """Return the caller's tenant record.  Auto-creates a default record on
-    first access so newly onboarded tenants always have something to look
-    at without a separate provisioning call.
-    """
-    manager = _build_manager()
-    record = manager.get_or_create_tenant(tenant_id)
-    return record
-
-
-@v1_current.put("", summary="Update current tenant (admin only)")
-async def update_current_tenant(
-    payload: CurrentTenantUpdateRequest,
-    tenant_id: str = Depends(require_tenant_id),
-    _admin: dict = Depends(require_admin),
-):
-    """Update mutable fields on the caller's tenant.  Requires admin role."""
-    manager = _build_manager()
-    if payload.plan is not None:
-        if not get_plan(plan_id := payload.plan):
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail=f"Unknown plan '{plan_id}'",
-            )
-    if payload.status is not None and payload.status not in {"active", "suspended", "deleted"}:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="status must be one of: active, suspended, deleted",
-        )
-    update_fields = payload.model_dump(exclude_unset=True)
-    record = manager.update_tenant(tenant_id, **update_fields)
-    return {"id": record["id"], "updated": True, "tenant": record}
-
-
-@v1_current.get("/usage", summary="Get current tenant usage")
-async def get_current_usage(
-    db: AsyncSession = Depends(get_db_dependency),
-    tenant_id: str = Depends(require_tenant_id),
-):
-    """Return live resource usage for the caller's tenant.
-
-    Counts rows in the ``users``, ``candidates``, and ``jobs`` tables
-    scoped to the caller's tenant.  Storage is approximated from the
-    candidate count (configurable per ``TenantManager``).
-    """
-    manager = _build_manager(db=db)
-    usage = await manager.get_usage(tenant_id)
-    return usage
-
-
-@v1_current.get("/limits", summary="Get current tenant plan limits vs usage")
-async def get_current_limits(
-    db: AsyncSession = Depends(get_db_dependency),
-    tenant_id: str = Depends(require_tenant_id),
-):
-    """Return plan limits combined with current usage so the UI can render
-    a single progress-bar panel without making two calls.
-    """
-    manager = _build_manager(db=db)
-    limits = manager.get_limits(tenant_id)
-    usage = await manager.get_usage(tenant_id)
-    return {
-        "tenant_id": tenant_id,
-        "plan_id": limits["plan_id"],
-        "plan_name": limits["plan_name"],
-        "limits": {
-            "max_users": _to_wire(limits["max_users"]),
-            "max_candidates": _to_wire(limits["max_candidates"]),
-            "max_jobs": _to_wire(limits["max_jobs"]),
-            "max_storage_mb": _to_wire(limits["max_storage_mb"]),
-        },
-        "unlimited": limits["unlimited"],
-        "usage": {
-            "users": usage["users"],
-            "candidates": usage["candidates"],
-            "jobs": usage["jobs"],
-            "storage_mb": usage["storage_mb"],
-        },
-        "remaining": {
-            "users": _remaining(limits["max_users"], usage["users"]),
-            "candidates": _remaining(limits["max_candidates"], usage["candidates"]),
-            "jobs": _remaining(limits["max_jobs"], usage["jobs"]),
-            "storage_mb": _remaining(limits["max_storage_mb"], usage["storage_mb"]),
-        },
-    }
-
-
-@v1_current.get("/billing", summary="Get current tenant billing summary")
-async def get_current_billing(
-    db: AsyncSession = Depends(get_db_dependency),
-    tenant_id: str = Depends(require_tenant_id),
-):
-    """Return the billing summary for the caller's tenant.
-
-    Combines the plan, current usage, and a deterministic overage
-    calculation.  The endpoint is read-only and never creates invoices.
-    """
-    manager = _build_manager(db=db)
-    summary = await manager.get_billing_summary(tenant_id)
-    return summary
-
-
-# Make the new convenience router addressable both as
-# ``/api/v1/tenants/current`` and ``/tenants/current`` (mounted via the
-# module-level ``router`` below).
-router.include_router(v1_current)
-
-
-def _to_wire(value: float) -> int:
-    """Translate :data:`math.inf` to ``-1`` for JSON-serialisable output."""
-    import math as _math
-
-    if _math.isinf(value):
-        return -1
-    return int(value)
-
-
-def _remaining(limit: float, used: int) -> int:
-    """Return the headroom remaining (``-1`` for unlimited plans)."""
-    import math as _math
-
-    if _math.isinf(limit):
-        return -1
-    return max(0, int(limit) - int(used))
