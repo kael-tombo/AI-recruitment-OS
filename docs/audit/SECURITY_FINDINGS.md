@@ -37,6 +37,7 @@ Severity is about effect on a real deployment, not on a demo.
 | SEC-29 | Any signed-in user could get an access token for any user id they knew, by joining a collaboration room. The account routes look a user up by id only, so this reached other tenants | Critical | Fixed: rooms withheld (501), code removed, `test_websocket_boundary.py`. Tokens issued before the fix end after 30 minutes. API keys are not covered: check them if this code was ever deployed |
 | SEC-30 | A customer's own admin could move the workspace to any plan, which lifts its limits, or suspend it. The plan was kept in memory, so a restart put every customer back on the free plan | High | Fixed: `tenants` table, plan and status operator only (`test_tenant_management.py`) |
 | SEC-31 | Interviewer availability was one list for all customers: any signed-in user could read and replace it by id | Medium | Fixed: withheld (501) |
+| SEC-32 | Suspending a workspace changed a label only: its people kept full access | Medium | Fixed: refused at the boundary on the next request, at sign-in, renewal and on new sockets (`test_suspended_workspace.py`) |
 
 ## What was not tested
 
