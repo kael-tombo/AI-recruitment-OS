@@ -810,24 +810,8 @@ async def enrich_candidate(
 @router.post("/{candidate_id}/match", response_model=MatchCandidateResponse, tags=["Candidates"],
              summary="Match candidate to jobs",
              description="Use AI to find the best matching open positions for a candidate.")
-async def match_candidate_to_jobs(
-    candidate_id: str,
-    db: AsyncSession = Depends(get_db_dependency),
-    tenant_id: str = Depends(require_tenant),
-):
-    result = await db.execute(
-        select(Candidate).where(Candidate.id == candidate_id, Candidate.tenant_id == tenant_id)
-    )
-    candidate = result.scalar_one_or_none()
-    if not candidate:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Candidate not found")
-
-    # Placeholder matching — in production, use vector similarity
-    return MatchCandidateResponse(
-        candidate_id=candidate_id,
-        matches=[],
-        total_matches=0,
-    )
+async def match_candidate_to_jobs(candidate_id: str, _tenant_id: str = Depends(require_tenant)):
+    withheld("candidate_matching", "Nothing was compared: every candidate got zero matches.")
 
 
 @router.get(

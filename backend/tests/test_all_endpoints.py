@@ -441,10 +441,8 @@ class TestCandidateEndpoints:
         client._transport.app.dependency_overrides[get_db_dependency] = override_db
 
         r = await client.post("/api/v1/candidates/c1/match")
-        assert r.status_code == 200
-        body = r.json()
-        assert "matches" in body
-        assert body["candidate_id"] == "c1"
+        assert r.status_code == 501
+        assert r.json()["detail"]["code"] == "capability_withheld"
 
 
 # ============================================================================
@@ -633,10 +631,8 @@ class TestJobEndpoints:
         client._transport.app.dependency_overrides[get_db_dependency] = override_db
 
         r = await client.get("/api/v1/jobs/j1/candidates")
-        assert r.status_code == 200
-        body = r.json()
-        assert "matched_candidates" in body
-        assert body["job_id"] == "j1"
+        assert r.status_code == 501
+        assert r.json()["detail"]["code"] == "capability_withheld"
 
 
 # ============================================================================

@@ -28,6 +28,8 @@ for (const [path, heading] of [...PAGES, ...ADMIN_PAGES]) {
       await page.addInitScript((token) => localStorage.setItem('airos_token', token), signedIn.adminToken);
     }
     page.on('pageerror', (error) => errors.push(error.message));
+    // A screen people can open must not depend on a capability that is withheld.
+    page.on('response', (response) => response.status() === 501 && errors.push(`withheld: ${response.url()}`));
     await page.goto(path.replace(':candidate', signedIn.candidateId).replace(':job', signedIn.jobId));
     await expect(page.getByRole('heading', { level: 1 }).filter({ hasText: heading })).toBeVisible();
     for (const colorScheme of ['light', 'dark'] as const) {

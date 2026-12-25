@@ -214,10 +214,9 @@ class TestFlowCandidatePipeline:
         assert r.status_code == 200
         assert r.json()["status"] == "processing"
 
-        # 7. Match candidate A
+        # 7. Matching is withheld: nothing compares a candidate with a job
         r = await client.post(f"/api/v1/candidates/{candidate_a_id}/match")
-        assert r.status_code == 200
-        assert r.json()["candidate_id"] == candidate_a_id
+        assert r.status_code == 501
 
 
 # ============================================================================
@@ -254,10 +253,9 @@ class TestFlowJobMatching:
         assert detail["id"] == job_id
         assert detail["title"] == "Senior Backend Engineer"
 
-        # 4. Get matched candidates
+        # 4. Matching is withheld: nothing compares a candidate with a job
         r = await client.get(f"/api/v1/jobs/{job_id}/candidates")
-        assert r.status_code == 200
-        assert r.json()["job_id"] == job_id
+        assert r.status_code == 501
 
 
 # ============================================================================

@@ -18,6 +18,8 @@ from shared.core.security import create_access_token
 pytestmark = [pytest.mark.integration]
 
 WITHHELD = [
+    "POST /api/v1/candidates/c1/match",
+    "GET /api/v1/jobs/j1/candidates",
     "GET /api/v1/ai-evaluation/benchmarks",
     "GET /api/v1/analytics/ai-performance",
     "GET /api/v1/analytics/dashboard",
@@ -79,7 +81,6 @@ NO_DEMO_RECORDS = [
     "PUT /api/v1/candidates/c1",
     "POST /api/v1/candidates/c1/enrich",
     "GET /api/v1/candidates/c1/enrichment-status",
-    "POST /api/v1/candidates/c1/match",
     "GET /api/v1/candidates/c1/skills",
     "GET /api/v1/compliance-automation/data-retention",
     "POST /api/v1/compliance-automation/gdpr/export",
@@ -96,7 +97,6 @@ NO_DEMO_RECORDS = [
     "DELETE /api/v1/jobs/j1",
     "GET /api/v1/jobs/j1",
     "PUT /api/v1/jobs/j1",
-    "GET /api/v1/jobs/j1/candidates",
     "GET /api/v1/notifications/n1",
     "POST /api/v1/ppe/sessions/ppe1/complete",
     "GET /api/v1/ppe/sessions/ppe1/evaluation",

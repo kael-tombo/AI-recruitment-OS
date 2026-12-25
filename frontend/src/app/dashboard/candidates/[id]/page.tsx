@@ -16,7 +16,6 @@ import {
   Clock,
   User,
   Award,
-  TrendingUp,
   GraduationCap,
   Globe,
   Send,
@@ -28,7 +27,6 @@ import {
   ChevronDown,
   CheckCircle2,
   AlertCircle,
-  Sparkles,
   LayoutGrid,
   Paperclip,
   Search,
@@ -57,7 +55,6 @@ import {
 import type { Tab, TimelineItem } from '@/components';
 import { InterviewForm, interviewDetails, type InterviewFormValues } from '@/components/forms';
 import { useLocaleStore, translate, translator, interpolate, formatDate, formatRelativeTime } from '@/stores/locale-store';
-import { ScoreCard } from '@/components/candidates/score-card';
 import { OPEN_STATUSES, STATUS_NOTE, statusName } from '@/lib/candidates';
 import { STAGE, daysSince, waiting } from '@/lib/applications';
 import { useText } from '@/hooks/use-text';
@@ -118,12 +115,10 @@ interface CandidateDetail {
   status: string;
   skills: string[];
   experience_years?: number | null;
-  score?: number | null;
   headline?: string | null;
   linkedin?: string | null;
   portfolio?: string | null;
   notes?: string | null;
-  match_scores?: Record<string, number> | null;
   created_at?: string;
   updated_at?: string;
   enrichment?: Record<string, unknown> | null;
@@ -167,17 +162,7 @@ interface NoteItem {
   pinned?: boolean;
 }
 
-interface JobMatch {
-  job_id: string;
-  title: string;
-  company?: string;
-  score: number;
-  matched_skills: string[];
-  missing_skills: string[];
-  rationale?: string;
-}
-
-type TabId = 'overview' | 'resume' | 'timeline' | 'notes' | 'applications' | 'score';
+type TabId = 'overview' | 'resume' | 'timeline' | 'notes' | 'applications';
 
 export default function CandidateDetailPage(props: { params: Promise<{ id: string }> }) {
   const params = use(props.params);
@@ -188,7 +173,6 @@ export default function CandidateDetailPage(props: { params: Promise<{ id: strin
   const [interviews, setInterviews] = useState<InterviewItem[]>([]);
   const [notes, setNotes] = useState<NoteItem[]>([]);
   const [applications, setApplications] = useState<ApplicationTypes.OfCandidate[]>([]);
-  const [matchResults, setMatchResults] = useState<JobMatch[]>([]);
   const [jobs, setJobs] = useState<Array<{ id: string; title: string; company?: string }>>([]);
   const [loading, setLoading] = useState(true);
   const [notFound, setNotFound] = useState(false);
@@ -208,7 +192,7 @@ export default function CandidateDetailPage(props: { params: Promise<{ id: strin
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const saved = window.localStorage.getItem(TAB_STORAGE_KEY) as TabId | null;
-    if (saved && ['overview', 'resume', 'timeline', 'notes', 'applications', 'score'].includes(saved)) {
+    if (saved && ['overview', 'resume', 'timeline', 'notes', 'applications'].includes(saved)) {
       setActiveTab(saved);
     }
   }, []);
@@ -264,39 +248,6 @@ export default function CandidateDetailPage(props: { params: Promise<{ id: strin
     load();
   }, [load]);
 
-  useEffect(() => {
-    if (!candidate) {
-      setMatchResults([]);
-      return;
-    }
-    let cancelled = false;
-    (async () => {
-      try {
-        const res: any = await api.candidates.match(candidate.id);
-        const matches: JobMatch[] = (res?.matches || res?.data?.matches || res?.result?.matches || []) as JobMatch[];
-        if (!cancelled) setMatchResults(Array.isArray(matches) ? matches : []);
-      } catch {
-        if (!cancelled) {
-          if (candidate.match_scores && typeof candidate.match_scores === 'object') {
-            const inferred: JobMatch[] = Object.entries(candidate.match_scores).map(([job, score]) => ({
-              job_id: job,
-              title: job,
-              score: typeof score === 'number' ? (score <= 1 ? score * 100 : score) : 0,
-              matched_skills: [],
-              missing_skills: [],
-            }));
-            setMatchResults(inferred);
-          } else {
-            setMatchResults([]);
-          }
-        }
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [candidate]);
-
   const initials = useMemo(() => {
     if (!candidate?.full_name) return '?';
     return candidate.full_name
@@ -307,18 +258,6 @@ export default function CandidateDetailPage(props: { params: Promise<{ id: strin
       .slice(0, 2)
       .toUpperCase();
   }, [candidate?.full_name]);
-
-  const matchScore = useMemo(() => {
-    if (!candidate) return null;
-    if (typeof candidate.score === 'number') return candidate.score;
-    if (candidate.match_scores && typeof candidate.match_scores === 'object') {
-      const values = Object.values(candidate.match_scores).filter((v) => typeof v === 'number');
-      if (values.length === 0) return null;
-      const max = Math.max(...values);
-      return Math.round(max * 100);
-    }
-    return null;
-  }, [candidate]);
 
   const experienceList = useMemo<Array<{
     company: string;
@@ -601,12 +540,6 @@ export default function CandidateDetailPage(props: { params: Promise<{ id: strin
       icon: <Calendar className="h-3.5 w-3.5" />,
       tone: 'text-emerald-600 dark:text-emerald-300',
     },
-    {
-      label: t('candidateDetail.stats.match', 'Best match'),
-      value: matchScore != null ? `${matchScore}%` : '—',
-      icon: <TrendingUp className="h-3.5 w-3.5" />,
-      tone: 'text-pink-600 dark:text-pink-300',
-    },
   ];
 
   const tabs: Tab[] = [
@@ -633,11 +566,6 @@ export default function CandidateDetailPage(props: { params: Promise<{ id: strin
       label: t('candidateDetail.tabs.applications', 'Applications'),
       icon: <Briefcase className="h-4 w-4" />,
       badge: applications.length > 0 ? <span className="text-[10px] font-bold">{applications.length}</span> : undefined,
-    },
-    {
-      id: 'score',
-      label: t('candidateDetail.tabs.score', 'Score'),
-      icon: <Sparkles className="h-4 w-4" />,
     },
   ];
 
@@ -684,12 +612,6 @@ export default function CandidateDetailPage(props: { params: Promise<{ id: strin
                   onChange={handleStatusChange}
                   disabled={statusUpdating}
                 />
-                {matchScore !== null && (
-                  <Badge variant="info">
-                    <Star className="h-3 w-3 fill-current mr-0.5" aria-hidden="true" />
-                    {t('candidateDetail.matchScore', 'Match')} {matchScore}%
-                  </Badge>
-                )}
                 {experienceYears != null && (
                   <Badge variant="outline">
                     <Briefcase className="h-3 w-3 mr-0.5" aria-hidden="true" />
@@ -805,8 +727,6 @@ export default function CandidateDetailPage(props: { params: Promise<{ id: strin
           experienceList={experienceList}
           educationList={educationList}
           skills={candidate.skills || []}
-          matchScore={matchScore}
-          matchResults={matchResults}
           notes={notes}
           primaryNote={primaryNote}
           onPrimaryNoteSave={handlePrimaryNoteSave}
@@ -849,21 +769,6 @@ export default function CandidateDetailPage(props: { params: Promise<{ id: strin
           t={t}
         />
       )}
-
-      {activeTab === 'score' && (
-        <div className="space-y-6">
-          <ScoreCard
-            candidateId={candidate.id}
-            defaultJobId={
-              candidate.match_scores && typeof candidate.match_scores === 'object'
-                ? Object.keys(candidate.match_scores)[0] || undefined
-                : undefined
-            }
-          />
-          <ScoreBreakdownTab matches={matchResults} t={t} />
-        </div>
-      )}
-
 
       {(createdDate || lastUpdated) && (
         <Card>
@@ -1033,8 +938,6 @@ function OverviewTab({
   experienceList,
   educationList,
   skills,
-  matchScore,
-  matchResults,
   notes,
   primaryNote,
   onPrimaryNoteSave,
@@ -1052,8 +955,6 @@ function OverviewTab({
   }>;
   educationList: Array<{ degree?: string; school?: string; year?: string }>;
   skills: string[];
-  matchScore: number | null;
-  matchResults: JobMatch[];
   notes: NoteItem[];
   primaryNote: string;
   onPrimaryNoteSave: (text: string) => Promise<void>;
@@ -1205,44 +1106,6 @@ function OverviewTab({
 
       <aside className="space-y-6">
         <ContactCard candidate={candidate} fullName={fullName} t={t} />
-
-        {matchScore !== null && (
-          <Card>
-            <CardContent className="p-6">
-              <div className="flex items-center gap-2 mb-3">
-                <TrendingUp className="h-4 w-4 text-gray-500 dark:text-gray-400" aria-hidden="true" />
-                <h2 className="text-sm font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400">
-                  {t('candidateDetail.matchScore', 'Match')}
-                </h2>
-              </div>
-              <div className="flex items-baseline gap-2">
-                <span className="text-4xl font-bold text-gray-900 dark:text-white">{matchScore}</span>
-                <span className="text-lg text-gray-500 dark:text-gray-400">/ 100</span>
-              </div>
-              <div
-                className="mt-3 w-full bg-gray-200 dark:bg-surface-800 rounded-full h-2 overflow-hidden"
-                aria-hidden="true"
-              >
-                <div
-                  className="h-full bg-gradient-to-r from-blue-500 to-purple-500 rounded-full transition-all"
-                  style={{ width: `${Math.min(100, Math.max(0, matchScore))}%` }}
-                />
-              </div>
-              {matchResults.length > 0 && (
-                <ul className="mt-4 space-y-2">
-                  {matchResults.slice(0, 5).map((m) => (
-                    <li key={m.job_id} className="flex items-center justify-between text-xs gap-2">
-                      <span className="text-gray-600 dark:text-gray-400 truncate">{m.title}</span>
-                      <span className="font-semibold text-gray-900 dark:text-white shrink-0">
-                        {Math.round(m.score)}%
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </CardContent>
-          </Card>
-        )}
 
         {notes.length > 0 && (
           <Card>
@@ -1665,106 +1528,6 @@ function ApplicationsTab({
         </li>
       ))}
     </ul>
-  );
-}
-
-function ScoreBreakdownTab({ matches, t }: { matches: JobMatch[]; t: (k: string, fb?: string) => string }) {
-  if (matches.length === 0) {
-    return (
-      <Card>
-        <CardContent className="p-6">
-          <EmptyState
-            icon={<Sparkles className="h-12 w-12" />}
-            title={t('candidateDetail.scoreTab.empty', 'No match scores yet.')}
-            description={t('candidateDetail.scoreTab.subtitle', 'How this candidate matches against every open job.')}
-          />
-        </CardContent>
-      </Card>
-    );
-  }
-  const sorted = [...matches].sort((a, b) => b.score - a.score);
-  return (
-    <div className="space-y-3">
-      {sorted.map((m) => (
-        <Card key={m.job_id}>
-          <CardContent className="p-4 sm:p-5">
-            <div className="flex flex-wrap items-start gap-4">
-              <div className="h-12 w-12 rounded-full bg-gradient-to-br from-blue-500 to-purple-500 flex items-center justify-center text-white font-bold shrink-0">
-                {Math.round(m.score)}
-              </div>
-              <div className="flex-1 min-w-0">
-                <div className="flex flex-wrap items-baseline gap-2">
-                  <p className="text-sm font-semibold text-gray-900 dark:text-white truncate">{m.title}</p>
-                  {m.company && <p className="text-xs text-gray-500 dark:text-gray-400">{m.company}</p>}
-                </div>
-                <div className="mt-2 w-full bg-gray-200 dark:bg-surface-800 rounded-full h-1.5 overflow-hidden" aria-hidden="true">
-                  <div
-                    className={`h-full rounded-full transition-all ${
-                      m.score >= 75
-                        ? 'bg-emerald-500'
-                        : m.score >= 50
-                          ? 'bg-blue-500'
-                          : m.score >= 25
-                            ? 'bg-amber-500'
-                            : 'bg-red-500'
-                    }`}
-                    style={{ width: `${Math.min(100, Math.max(0, m.score))}%` }}
-                  />
-                </div>
-                {m.rationale && (
-                  <p className="mt-2 text-xs text-gray-600 dark:text-gray-400">{m.rationale}</p>
-                )}
-                {(m.matched_skills.length > 0 || m.missing_skills.length > 0) && (
-                  <div className="mt-2 grid grid-cols-1 sm:grid-cols-2 gap-2">
-                    {m.matched_skills.length > 0 && (
-                      <div>
-                        <p className="text-[10px] font-semibold uppercase text-emerald-700 dark:text-success-300 mb-1">
-                          {t('candidateDetail.scoreTab.matchedSkills', 'Matched skills')}
-                        </p>
-                        <div className="flex flex-wrap gap-1">
-                          {m.matched_skills.slice(0, 8).map((s) => (
-                            <span
-                              key={s}
-                              className="rounded-full bg-emerald-100 text-emerald-700 dark:bg-success-500/20 dark:text-success-300 px-2 py-0.5 text-[10px] font-medium"
-                            >
-                              {s}
-                            </span>
-                          ))}
-                        </div>
-                      </div>
-                    )}
-                    {m.missing_skills.length > 0 && (
-                      <div>
-                        <p className="text-[10px] font-semibold uppercase text-amber-700 dark:text-warning-300 mb-1">
-                          {t('candidateDetail.scoreTab.missingSkills', 'Missing skills')}
-                        </p>
-                        <div className="flex flex-wrap gap-1">
-                          {m.missing_skills.slice(0, 8).map((s) => (
-                            <span
-                              key={s}
-                              className="rounded-full bg-amber-100 text-amber-700 dark:bg-warning-500/20 dark:text-warning-300 px-2 py-0.5 text-[10px] font-medium"
-                            >
-                              {s}
-                            </span>
-                          ))}
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                )}
-              </div>
-              <Link
-                href={`/dashboard/jobs/${m.job_id}`}
-                className="text-blue-600 dark:text-brand-400 hover:underline text-xs inline-flex items-center gap-1"
-              >
-                {t('candidateDetail.applications.viewJob', 'View job')}
-                <ExternalLink className="h-3 w-3" aria-hidden="true" />
-              </Link>
-            </div>
-          </CardContent>
-        </Card>
-      ))}
-    </div>
   );
 }
 

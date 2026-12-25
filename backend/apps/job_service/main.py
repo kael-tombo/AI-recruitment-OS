@@ -43,6 +43,7 @@ from shared.core.models.tag import (
     TagEntityType,
 )
 from shared.core.rate_limit_deps import job_write_rate
+from shared.core.withheld import withheld
 from shared.tenants import require_room
 from shared.jobs.templates import (
     CloneOptions,
@@ -404,18 +405,8 @@ async def delete_job(job_id: str, tenant_id: str = Depends(require_tenant_id), d
 @router.get("/{job_id}/candidates", response_model=MatchedCandidatesResponse, tags=["Jobs"],
             summary="Get matched candidates for job",
             description="Retrieve AI-ranked candidates matched to this job posting.")
-async def get_matched_candidates(job_id: str, tenant_id: str = Depends(require_tenant_id), db: AsyncSession = Depends(get_db_dependency)):
-    result = await db.execute(select(Job).where(Job.id == job_id, Job.tenant_id == tenant_id))
-    job = result.scalar_one_or_none()
-    if not job:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Job not found")
-
-    # Placeholder matching — in production, use vector similarity from embeddings
-    return MatchedCandidatesResponse(
-        job_id=job_id,
-        matched_candidates=[],
-        total_matches=0,
-    )
+async def get_matched_candidates(job_id: str, _tenant_id: str = Depends(require_tenant_id)):
+    withheld("candidate_matching", "Nothing was compared: every job got zero matches.")
 
 
 class PipelineStage(BaseModel):
