@@ -243,8 +243,8 @@ export default function TeamPage() {
           description={
             asking.action === 'remove'
               ? text({
-                  en: 'They can no longer sign in. A page they have open stops working within 30 minutes. Their notes and decisions stay. You can give access back later.',
-                  fr: 'Cette personne ne pourra plus se connecter. Une page déjà ouverte cesse de fonctionner d’ici 30 minutes. Ses notes et décisions restent. Vous pourrez rendre l’accès plus tard.',
+                  en: 'They can no longer sign in. A page they have open stops working at once. Their notes and decisions stay. You can give access back later.',
+                  fr: 'Cette personne ne pourra plus se connecter. Une page déjà ouverte cesse aussitôt de fonctionner. Ses notes et décisions restent. Vous pourrez rendre l’accès plus tard.',
                 })
               : text({
                   en: 'Their current password stops working at once, and they are signed out everywhere within 30 minutes.',

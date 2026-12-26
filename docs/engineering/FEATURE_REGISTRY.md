@@ -16,7 +16,7 @@ Only `verified` and `pilot` may be advertised as available.
 | ID | Capability | Status | Evidence / blocker |
 | --- | --- | --- | --- |
 | IDENTITY-001 | Email/password auth, JWT, MFA, API keys | implemented | Sign-up creates a candidate in a private tenant (`test_registration_boundary.py`); TOTP sign-in codes exercised in the browser (`workspace.spec.ts`); API keys open no route and are not offered. The web app renews an expired session |
-| IDENTITY-004 | Workspace members: add, change role, remove and restore access | implemented | `users` table, `tests/test_members.py`, `workspace.spec.ts`. The admin passes on a first password; no email is sent. A role change or removal can take 30 minutes to reach an open session |
+| IDENTITY-004 | Workspace members: add, change role, remove and restore access | implemented | `users` table, `tests/test_members.py`, `workspace.spec.ts`. The admin passes on a first password; no email is sent. A removed person is refused at their next request (`test_suspended_workspace.py`). A role change can take 30 minutes to reach an open session |
 | IDENTITY-002 | OAuth SSO service | implemented | `apps/sso_service`, mock mode in tests; live providers unconfigured |
 | IDENTITY-003 | Legacy `/auth/sso/{provider}` token endpoint | deprecated | Returned unvalidated placeholder tokens; now 501 |
 | HIRE-001 | Employer requisitions, candidates, applications | implemented | Dashboard routes; not verified |

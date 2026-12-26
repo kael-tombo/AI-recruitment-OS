@@ -11,7 +11,7 @@ from pydantic import BaseModel, Field
 
 from shared.auth.dependencies import require_role
 from shared.core.security import decode_token
-from shared.tenants.access import claims_suspended
+from shared.tenants.access import why_refused
 from shared.core.withheld import withheld
 from shared.realtime.broadcaster import broadcaster
 
@@ -166,20 +166,20 @@ AUTH_TIMEOUT_SECONDS = 10.0
 STATUS_CHECK_SECONDS = 30.0
 
 
-async def _close_when_suspended(websocket: WebSocket, claims: dict[str, Any]) -> None:
-    """Ends an open socket soon after its workspace is suspended.
+async def _close_when_refused(websocket: WebSocket, claims: dict[str, Any]) -> None:
+    """Ends an open socket soon after its account ends or its workspace is suspended.
 
     Each socket asks for itself, so this holds whichever server took the request
-    that suspended the workspace. A status that cannot be read closes it too.
+    that changed it. A status that cannot be read closes it too.
     """
     while True:
         await asyncio.sleep(STATUS_CHECK_SECONDS)
         try:
-            suspended = await claims_suspended(claims)
+            refused = await why_refused(claims)
         except Exception:
-            logger.exception("Could not read the workspace status")
-            suspended = True
-        if suspended:
+            logger.exception("Could not read the account and workspace status")
+            refused = True
+        if refused:
             await websocket.close(code=status.WS_1008_POLICY_VIOLATION, reason="Authentication required")
             return
 
@@ -201,7 +201,7 @@ async def _sign_in(websocket: WebSocket, *, role: str | None = None) -> dict[str
     token = message.get("token")
     claims = decode_token(token) if message.get("action") == "auth" and isinstance(token, str) else None
     if claims and claims.get("type") == "access" and claims.get("sub") and claims.get("tenant_id"):
-        if (role is None or claims.get("role") == role) and not await claims_suspended(claims):
+        if (role is None or claims.get("role") == role) and not await why_refused(claims):
             return claims
     await websocket.close(code=status.WS_1008_POLICY_VIOLATION, reason="Authentication required")
     return None
@@ -261,7 +261,7 @@ async def dashboard_endpoint(websocket: WebSocket):
     tenant_id: str = claims["tenant_id"]
 
     connection_id = await broadcaster.connect(user_id, websocket, tenant_id=tenant_id)
-    watch = asyncio.create_task(_close_when_suspended(websocket, claims))
+    watch = asyncio.create_task(_close_when_refused(websocket, claims))
 
     try:
         await websocket.send_json(

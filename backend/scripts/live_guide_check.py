@@ -30,6 +30,7 @@ from apps.brain_service.main import optional_brain_client
 from shared.brain import BrainClient, BrainConfig
 from shared.brain.config import get_brain_config
 from shared.core.database import async_session_factory, get_db_dependency
+from shared.core.models.identity import User
 from shared.core.models.interview_guide import InterviewGuide
 from shared.core.models.recruitment import Job
 from shared.core.security import create_access_token
@@ -76,6 +77,8 @@ async def run_checks(connection: dict[str, str], database: Path, check: Checks) 
     overrides[route.dependencies[0].dependency] = lambda: None  # the rate limit needs Redis and has its own tests
     overrides.update({get_db_dependency: db, optional_brain_client: brain, get_brain_config: lambda: config})
     async with sessions() as session:
+        # The API boundary refuses a token whose account does not exist.
+        session.add(User(id="live-user", tenant_id="live-tenant", email="live@example.com", full_name="Live Check", hashed_password="!"))
         session.add(Job(id="live-job", tenant_id="live-tenant", title="Backend engineer", description=DESCRIPTION,
                         required_skills=json.dumps(CRITERIA)))
         await session.commit()

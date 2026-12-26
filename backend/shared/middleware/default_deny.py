@@ -9,8 +9,9 @@ It also owns identity headers. Several services read ``X-Tenant-ID`` and
 ``X-User-ID`` straight from the request. Those values are replaced with the ones
 in the verified token, so a caller cannot name another tenant or user.
 
-Last, it refuses people whose workspace is suspended, also when they signed in
-before. The sign-in flows stay reachable, so they can still sign out.
+Last, it refuses people whose account is erased or switched off, or whose workspace
+is suspended, also when they signed in before. The sign-in flows stay reachable, so
+they can still sign out.
 """
 from __future__ import annotations
 
@@ -23,7 +24,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from shared.core.security import decode_token
-from shared.tenants.access import SUSPENDED, claims_suspended
+from shared.tenants.access import why_refused
 
 logger = logging.getLogger(__name__)
 
@@ -105,11 +106,11 @@ class DefaultDenyMiddleware:
         app: ASGIApp,
         *,
         production: bool = False,
-        suspended: Callable[[dict[str, Any]], Awaitable[bool]] = claims_suspended,
+        refusal: Callable[[dict[str, Any]], Awaitable[tuple[int, str | dict[str, str]] | None]] = why_refused,
     ) -> None:
         self.app = app
         self.production = production
-        self.suspended = suspended
+        self.refusal = refusal
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] == "websocket":
@@ -127,13 +128,13 @@ class DefaultDenyMiddleware:
             return
         if claims is not None and not public:
             try:
-                suspended = await self.suspended(claims)
+                refused = await self.refusal(claims)
             except (SQLAlchemyError, OSError):
-                logger.exception("Could not read the workspace status")
+                logger.exception("Could not read the account and workspace status")
                 await _refuse(send, 503, "The service is not available. Try again in a moment.")
                 return
-            if suspended:
-                await _refuse(send, 403, SUSPENDED)
+            if refused:
+                await _refuse(send, *refused)
                 return
         if path.startswith(OPERATOR_ONLY) and not path.endswith("/health"):
             if claims is None or claims.get("role") != "super_admin":
@@ -146,7 +147,7 @@ class DefaultDenyMiddleware:
             await self.app(scope, receive, send)
             return
         claims = _access_claims(_bearer(scope))
-        if claims is None or await self.suspended(claims):
+        if claims is None or await self.refusal(claims):
             await receive()  # websocket.connect
             await send({"type": "websocket.close", "code": 1008})
             return

@@ -33,6 +33,22 @@ def pytest_collection_modifyitems(items):
             item.add_marker(pytest.mark.asyncio(loop_scope="session"), append=False)
 
 
+def pytest_configure(config):
+    config.addinivalue_line("markers", "real_accounts: ask the database whether the account of a token still exists")
+
+
+@pytest.fixture(autouse=True)
+def _accounts_of_test_tokens_exist(request, monkeypatch):
+    """Most tests sign tokens for people who are not in the database. Tests of that rule are marked."""
+    from shared.tenants import access
+
+    async def never_ended(_db, _user_id):
+        return False
+
+    if request.node.get_closest_marker("real_accounts") is None:
+        monkeypatch.setattr(access, "account_ended", never_ended)
+
+
 @pytest.fixture(autouse=True)
 def _connections_per_loop(request, monkeypatch):
     """TestClient opens a new event loop for each request, and a pooled connection belongs to one loop."""

@@ -162,8 +162,11 @@ test('live updates sign in without a token in the address, and stay connected', 
   await expect(page.locator('[data-state="open"]')).toBeAttached();
 });
 
-test('a person takes a copy of their data, then erases their account', async ({ page, workspace }) => {
+test('a person takes a copy of their data, then erases their account on every device', async ({ page, workspace, browser }) => {
   const email = `person.${workspace.email}`;
+  const elsewhere = await browser.newPage();
+  await signIn(elsewhere, email, workspace.password);
+  await elsewhere.waitForURL('**/dashboard');
   await signIn(page, email, workspace.password);
   await page.waitForURL('**/dashboard');
   await page.goto('/dashboard/settings');
@@ -182,6 +185,11 @@ test('a person takes a copy of their data, then erases their account', async ({ 
   await page.getByRole('button', { name: 'Erase everything' }).click();
   await expect(page.getByText('Your account and its data are erased.')).toBeVisible();
   expect(await page.evaluate(() => localStorage.getItem('airos_token'))).toBeNull();
+
+  // The other device still holds a token that is valid for 30 minutes.
+  await elsewhere.goto('/dashboard/my-resume').catch(() => undefined);
+  await elsewhere.waitForURL('**/login?*');
+  await elsewhere.close();
 
   await signIn(page, email, workspace.password);
   await expect(page.getByText('That email and password do not match.')).toBeVisible();

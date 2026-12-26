@@ -116,7 +116,7 @@ def echo():
     async def never(_claims) -> bool:  # suspension has its own tests
         return False
 
-    app.add_middleware(DefaultDenyMiddleware, suspended=never)
+    app.add_middleware(DefaultDenyMiddleware, refusal=never)
     return TestClient(app)
 
 

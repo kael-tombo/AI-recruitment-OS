@@ -1,4 +1,4 @@
-"""A suspended workspace loses access at once, and gets it back when the operator lifts it."""
+"""A suspended workspace, and an account that is erased or switched off, lose access at once."""
 from __future__ import annotations
 
 import asyncio
@@ -18,9 +18,11 @@ from apps.auth_service.main import _rate_limit_auth_dep, auth_rate_limiter
 from apps.websocket_service import main as sockets
 from shared.core import database
 from shared.core.database import get_db_dependency
-from shared.core.models.identity import User, UserRole
+from shared.core.models.identity import User, UserRole, UserStatus
 from shared.core.security import create_access_token, hash_password
-from shared.tenants.access import SUSPENDED
+from shared.tenants.access import ACCOUNT_ENDED, SUSPENDED
+
+pytestmark = pytest.mark.real_accounts
 
 PASSWORD = "Str0ng!Passw0rd-x"
 JOBS = "/api/v1/jobs/"
@@ -46,6 +48,8 @@ async def app(monkeypatch):
     async with sessions() as db:
         for name, tenant in (("rita", "acme"), ("sam", "other")):
             db.add(User(id=name, tenant_id=tenant, email=f"{name}@example.com", full_name=name, role=UserRole.RECRUITER, hashed_password=hash_password(PASSWORD)))
+        db.add(User(id="root", tenant_id="acme", email="root@example.com", full_name="root", role=UserRole.SUPER_ADMIN, hashed_password="x"))
+        db.add(User(id="lanto", tenant_id="home", email="lanto@example.com", full_name="lanto", role=UserRole.CANDIDATE, hashed_password=hash_password(PASSWORD)))
         await db.commit()
 
     async def db():
@@ -166,6 +170,38 @@ async def test_an_open_socket_is_closed_soon_after(monkeypatch, last):
             closed.append((code, len(answers)))
 
     monkeypatch.setattr(sockets, "STATUS_CHECK_SECONDS", 0)
-    monkeypatch.setattr(sockets, "claims_suspended", status_now)
-    await asyncio.wait_for(sockets._close_when_suspended(Socket(), {"tenant_id": "acme", "role": "recruiter"}), 5)
+    monkeypatch.setattr(sockets, "why_refused", status_now)
+    await asyncio.wait_for(sockets._close_when_refused(Socket(), {"tenant_id": "acme", "role": "recruiter"}), 5)
     assert closed == [(1008, 0)]
+
+
+async def test_an_erased_account_loses_access_on_every_device_at_once(app):
+    here, elsewhere = [(await login(app, "lanto")).json() for _ in range(2)]
+    notifications = "/api/v1/notifications/"
+    assert (await app.http.get(notifications, headers=bearer(elsewhere["access_token"]))).status_code == 200
+    erased = await app.http.post("/api/v1/auth/me/erase", json={"password": PASSWORD}, headers=bearer(here["access_token"]))
+    assert erased.status_code == 200, erased.text
+
+    for method, path in (("GET", notifications), ("POST", "/api/v1/resumes/"), ("POST", "/graphql/graphql")):
+        refused = await app.http.request(method, path, headers=bearer(elsewhere["access_token"]))
+        assert (refused.status_code, refused.json()["detail"]) == (401, ACCOUNT_ENDED), path
+    renewed = await app.http.post("/api/v1/auth/refresh", json={"refresh_token": elsewhere["refresh_token"]})
+    assert renewed.status_code == 401
+    assert (await app.http.get(JOBS, headers=bearer(token("sam", tenant="other")))).status_code == 200
+
+
+@pytest.mark.parametrize("status", [UserStatus.SUSPENDED, UserStatus.INACTIVE])
+async def test_a_removed_member_is_refused_until_their_access_is_back(app, status):
+    async def change(to: UserStatus) -> int:
+        async with app.sessions() as db:
+            (await db.get(User, "rita")).status = to
+            await db.commit()
+        return (await app.http.get(JOBS, headers=bearer(token("rita")))).status_code
+
+    assert await change(status) == 401
+    assert await change(UserStatus.ACTIVE) == 200
+
+
+async def test_a_token_for_nobody_opens_nothing(app):
+    for role in ("recruiter", "super_admin"):
+        assert (await app.http.get(JOBS, headers=bearer(token("ghost", role)))).status_code == 401

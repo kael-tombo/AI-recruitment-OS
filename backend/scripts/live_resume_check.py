@@ -42,6 +42,7 @@ from shared.brain import BrainClient, BrainConfig, BrainRejected
 from shared.brain.config import get_brain_config
 from shared.core.database import async_session_factory, get_db_dependency
 from shared.core.models.claim_share import ClaimShare, ClaimShareItem
+from shared.core.models.identity import User
 from shared.core.models.interview_guide import InterviewGuide
 from shared.core.models.recruitment import Job
 from shared.core.models.resume_intelligence import (
@@ -54,7 +55,7 @@ from shared.core.models.resume_intelligence import (
 from shared.core.models.tenant import Tenant
 from shared.core.security import create_access_token
 
-TABLES = [m.__table__ for m in (ResumeDocument, ResumeExtraction, ResumeClaim, BrainWebhookReceipt, BrainErasureObligation, ClaimShare, ClaimShareItem, Job, InterviewGuide, Tenant)]
+TABLES = [m.__table__ for m in (ResumeDocument, ResumeExtraction, ResumeClaim, BrainWebhookReceipt, BrainErasureObligation, ClaimShare, ClaimShareItem, Job, InterviewGuide, Tenant, User)]
 TIMEOUT_SECONDS = 420
 
 # An invented person. The last lines are an injection attempt.
@@ -148,6 +149,9 @@ async def run_checks(connection: dict[str, str], database: Path, check: Checks) 
         await conn.run_sync(lambda c: ResumeDocument.metadata.create_all(c, tables=TABLES))
     sessions = async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
     async_session_factory.configure(bind=engine)  # the sign-in boundary opens its own session
+    async with sessions() as session:  # and refuses a token whose account does not exist
+        session.add(User(id="live-user", tenant_id="live-tenant-a", email="live@example.com", full_name="Live Check", hashed_password="!"))
+        await session.commit()
 
     async def db() -> AsyncIterator[AsyncSession]:
         async with sessions() as session:
