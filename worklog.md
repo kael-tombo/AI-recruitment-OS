@@ -896,3 +896,26 @@ test now checks its width.
 
 Limits: the tests write the platform's answer themselves. The field was read in the
 platform's source, not yet seen in AIROS from a real postponed run.
+
+## Batch 26 — A candidate reads the decision and answers — 2026-12-26
+
+An employer opens a recorded decision with a link. The candidate reads the recorded
+reason, the evidence and the gaps without an account, and answers once. A named
+person replies. Answers without a reply show on the home page. Migration 0010, ADR 0015.
+
+`scripts/ci-local.sh` runs the CI checks in a throwaway container made from the local
+runner image. It registers no runner, because this repository is public (ADR 0016, proposed).
+
+| Check, on `e796f4a` in that container | Result |
+| --- | --- |
+| `pytest tests/`, migrated Postgres 17 | 2795 passed, 1 skipped |
+| Migrations, ruff (CI rules), lint, tsc, build | passed |
+| Browser tests | not run: the computer ran low on memory as they started. Left to GitHub CI |
+
+The decision letter browser tests passed (4, desktop and phone) before the first commit.
+The home page change came later and has no browser run yet. The browser test found that
+first-time visitors were refused for a missing CSRF cookie; fixed.
+
+A second real guide run, `run_cddd37d79273481e9377111f217f1355`, gave no draft: the
+allowance was spent again and the third model was unavailable. AIROS did show the
+platform's real retry time. Backlog item 26 stays open.
