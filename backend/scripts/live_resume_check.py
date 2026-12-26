@@ -40,7 +40,7 @@ import main
 from apps.brain_service.main import optional_brain_client
 from shared.brain import BrainClient, BrainConfig, BrainRejected
 from shared.brain.config import get_brain_config
-from shared.core.database import get_db_dependency
+from shared.core.database import async_session_factory, get_db_dependency
 from shared.core.models.claim_share import ClaimShare, ClaimShareItem
 from shared.core.models.interview_guide import InterviewGuide
 from shared.core.models.recruitment import Job
@@ -51,9 +51,10 @@ from shared.core.models.resume_intelligence import (
     ResumeDocument,
     ResumeExtraction,
 )
+from shared.core.models.tenant import Tenant
 from shared.core.security import create_access_token
 
-TABLES = [m.__table__ for m in (ResumeDocument, ResumeExtraction, ResumeClaim, BrainWebhookReceipt, BrainErasureObligation, ClaimShare, ClaimShareItem, Job, InterviewGuide)]
+TABLES = [m.__table__ for m in (ResumeDocument, ResumeExtraction, ResumeClaim, BrainWebhookReceipt, BrainErasureObligation, ClaimShare, ClaimShareItem, Job, InterviewGuide, Tenant)]
 TIMEOUT_SECONDS = 420
 
 # An invented person. The last lines are an injection attempt.
@@ -146,6 +147,7 @@ async def run_checks(connection: dict[str, str], database: Path, check: Checks) 
     async with engine.begin() as conn:
         await conn.run_sync(lambda c: ResumeDocument.metadata.create_all(c, tables=TABLES))
     sessions = async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
+    async_session_factory.configure(bind=engine)  # the sign-in boundary opens its own session
 
     async def db() -> AsyncIterator[AsyncSession]:
         async with sessions() as session:

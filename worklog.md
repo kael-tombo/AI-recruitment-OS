@@ -861,3 +861,17 @@ Limits: no real model has drafted a guide; the tests use a stand-in, and the bro
 tests cover only a guide written by hand. Production refuses AI drafts until the owner approves
 (ADR 0013). The word rules miss things. A shared claim is not verified by anyone.
 Nobody outside the project has used either feature.
+
+### First attempt at a real guide draft — 2026-12-26
+
+`scripts/live_guide_check.py` sends one invented job through the real app to a
+throwaway CENTRAL-BRAIN. Run `run_ab9dbaedb9ef4740b09faf352aac6ccb` reached the
+platform and tried three routes. No draft was made: the OpenCode allowance was spent
+for two of them, and the third model was unavailable. Backlog item 26 stays open.
+
+It showed a gap: the platform put the run off for 70 minutes, and AIROS still said
+only "running". The platform reports when it will try again; AIROS does not read it.
+
+The first try stopped before any AI call, because the sign-in boundary could not reach the
+database. `live_resume_check.py` had the same fault. Both scripts are changed; the
+resume script was not run again.
