@@ -361,8 +361,8 @@
         "fr": "Les mêmes questions et critères pour toutes les personnes qui postulent."
       },
       "note": {
-        "en": "Scheduling and interview guides exist. Transcripts and evidence summaries are not built.",
-        "fr": "La planification et les guides d'entretien existent. Les transcriptions et synthèses ne sont pas construites."
+        "en": "Scheduling, interview guides and written transcripts that the candidate agreed to exist. AIROS does not record interviews or summarize them.",
+        "fr": "La planification, les guides d'entretien et les transcriptions écrites acceptées par la personne existent. AIROS n'enregistre pas les entretiens et ne les résume pas."
       },
       "features": [
         {
@@ -392,7 +392,7 @@
             "en": "Consented transcripts",
             "fr": "Transcriptions avec consentement"
           },
-          "status": "planned"
+          "status": "in_development"
         }
       ]
     },

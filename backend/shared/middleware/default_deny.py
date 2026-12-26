@@ -47,6 +47,7 @@ PUBLIC_ROUTES: tuple[tuple[frozenset[str], re.Pattern[str], str], ...] = (
     (_POST, re.compile(r"/api/v1/billing/webhook"), "verified by the Stripe signature"),
     (_POST, re.compile(r"/api/v1/contact"), "public contact form; rate limited, operators read it"),
     (_POST, re.compile(r"/api/v1/decision-letters/(open|answer)"), "a candidate reads a decision about them with a secret code; rate limited"),
+    (_POST, re.compile(r"/api/v1/interview-transcripts/(open|answer)"), "a candidate agrees to a transcript with a secret code; rate limited"),
     (_POST, re.compile(r"/api/v1/brain/webhook"), "verified by the CENTRAL-BRAIN signature"),
 )
 _DOCS = re.compile(r"/(docs|redoc|openapi\.json)(/.*)?")

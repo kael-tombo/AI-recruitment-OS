@@ -177,12 +177,6 @@ async def test_interview_feedback_requires_auth(interview_client: AsyncClient):
 
 
 @pytest.mark.asyncio
-async def test_interview_transcript_requires_auth(interview_client: AsyncClient):
-    resp = await interview_client.get("/interviews/i1/transcript")
-    assert resp.status_code == 401
-
-
-@pytest.mark.asyncio
 async def test_interview_analytics_requires_auth(interview_client: AsyncClient):
     resp = await interview_client.get("/interviews/i1/analytics")
     assert resp.status_code == 401

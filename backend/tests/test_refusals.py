@@ -102,7 +102,6 @@ NO_DEMO_RECORDS = [
     "GET /api/v1/interviews/i1/analytics",
     "POST /api/v1/interviews/i1/complete",
     "POST /api/v1/interviews/i1/start",
-    "GET /api/v1/interviews/i1/transcript",
     "DELETE /api/v1/jobs/j1",
     "GET /api/v1/jobs/j1",
     "PUT /api/v1/jobs/j1",

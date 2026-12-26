@@ -81,7 +81,8 @@ Stakeholder: recruiter. Answer: one workspace, integrations. Partly exists
 
 ### PP-012 Unstructured interview evaluation
 Stakeholder: interviewer, candidate. Answer: structured frameworks, consented
-transcription, evidence-linked summaries. Not built. Validation plan: two
+transcription, evidence-linked summaries. Built: guides, transcripts added with the
+candidate's consent, quoted evidence. Not built: speech to text, summaries. Validation plan: two
 interviewers score the same recording and compare.
 
 ### PP-013 Invisible internal capabilities

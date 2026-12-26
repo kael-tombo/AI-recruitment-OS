@@ -70,7 +70,8 @@ export function Criterion({ reviewId, name, questions, evidence, onChange }: Pro
       <ul className="space-y-5 pt-3 empty:hidden">
         {evidence.map((item) => (
           <li key={item.id}>
-            <blockquote className="max-w-2xl whitespace-pre-wrap break-words font-voice text-xl leading-snug">{item.excerpt}</blockquote>
+            <blockquote className="max-w-2xl whitespace-pre-wrap break-words font-voice text-xl leading-snug">{item.quote ?? item.excerpt}</blockquote>
+            {item.quote && <p className="mt-1.5 max-w-2xl whitespace-pre-wrap break-words">{item.excerpt}</p>}
             <p className="mt-1.5 flex flex-wrap items-center gap-x-3 text-[0.95rem] text-site-muted">
               {!item.supports && <strong className="font-semibold text-site-text">{text({ en: 'Speaks against', fr: 'Va à l’encontre' })}</strong>}
               <span>

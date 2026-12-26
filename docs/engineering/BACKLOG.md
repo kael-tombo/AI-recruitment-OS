@@ -16,7 +16,7 @@ met. Status words: planned, in progress, verified, blocked.
 | 9 | Persist support and tenant stores to tables; withhold the invented calendar | PP-011 | none | G4 | done |
 | 10 | Retire the 15 hyphenated duplicate service directories | — | 9 | G0 | done |
 | 11 | Remove dev routes from the production build | — | none | G1 | verified |
-| 12 | Interview evidence: consented transcription and evidence-linked summary | PP-012 | 1 | G7 | planned |
+| 12 | Interview evidence: consented transcript, and evidence that quotes it | PP-012 | none | G7 | done, not tested with people |
 | 13 | Opportunity ingestion with source, freshness and duplicate rules | PP-004 | none | G7 | planned |
 | 14 | Privacy review of the resume slice and a deletion proof | PP-016 | 1 | G8 | done in code: `PRIVACY_REVIEW.md`, `tests/test_candidate_erasure.py`. Not read by a lawyer; its open gaps stay open |
 | 15 | Design-partner pilot: measure time per application and reviewer agreement | PP-002 | 3, 13 | G8 | planned |
@@ -33,6 +33,7 @@ met. Status words: planned, in progress, verified, blocked.
 | 27 | Show a candidate the decision, its reason and its evidence, and let them answer (HIRE-005) | PP-005, PP-016 | none: a link needs no account | G7 | done, not tested with people |
 | 28 | Export everything AIROS keeps about a candidate, not only the record and the profile | PP-016 | 14 | G8 | done, API only |
 | 29 | A person erases their own account from a screen, and can take a copy first | PP-016 | 14 | G8 | done, not tested with people |
+| 30 | Turn interview speech into text, and draft a summary with AI | PP-012 | 21, and the owner chooses a speech service | G7 | planned |
 | 21 | Delete one run on the platform side, then close ADR 0013 | PP-016 | platform repository owner | G8 | blocked |
 
 ## Rules

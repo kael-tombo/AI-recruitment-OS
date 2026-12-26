@@ -6,7 +6,7 @@ export default function robots(): MetadataRoute.Robots {
       {
         userAgent: '*',
         allow: '/',
-        disallow: ['/api/', '/dashboard/', '/decision'],
+        disallow: ['/api/', '/dashboard/', '/decision', '/interview-transcript'],
       },
     ],
     sitemap: 'https://airos.io/sitemap.xml',

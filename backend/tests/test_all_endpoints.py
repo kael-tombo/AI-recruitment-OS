@@ -667,14 +667,6 @@ class TestInterviewEndpoints:
         assert r.status_code == 501
 
     @pytest.mark.asyncio
-    async def test_get_transcript(self, client: AsyncClient):
-        r = await client.get("/api/v1/interviews/i1/transcript")
-        assert r.status_code == 200
-        body = r.json()
-        assert "transcript" in body
-        assert "total_messages" in body
-
-    @pytest.mark.asyncio
     async def test_get_interview_analytics(self, client: AsyncClient):
         r = await client.get("/api/v1/interviews/i1/analytics")
         assert r.status_code == 200

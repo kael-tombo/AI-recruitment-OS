@@ -1021,3 +1021,28 @@ Limits: the share of real skills that get a name is not measured. In a try with 
 words, AWS, Leadership and Teamwork had none, and "Spark" found another language with the
 same name. The names are not shared with employers and not used for matching. The page is in
 English only. Redis was not running locally.
+
+## Batch 32 — A transcript that the candidate agreed to, and evidence that quotes it — 2026-12-27
+
+Backlog 12. The candidate says yes or no through a one-time link, without an account. Only
+after a yes can a person add a written transcript. Evidence can quote it, and the quote
+must be in it. Withdrawing deletes the text and every quote, also after a decision. ADR 0018.
+
+Removed: the "Add notes" button, which did nothing, and `GET /interviews/{id}/transcript`,
+which always gave an empty text. Speech to text and an AI summary are backlog 30.
+
+| Check | Result |
+| --- | --- |
+| Migration 0012 up, down and up again, Postgres 17 | passed |
+| Full `pytest` suite, migrated Postgres 17, three groups | 2837 passed, 1 skipped, 1 failed: the list of reviewed public routes did not have the two new ones |
+| `test_default_deny.py` after adding them, with the transcript tests | 17 passed |
+| `npx playwright test`, desktop and phone, production build | 120 passed |
+| `tsc`, `npm run build`, lint of `src` (no errors), ruff (CI rules) | passed |
+| The candidate's page and the interview page, in screenshots | read, no defect seen |
+
+An earlier browser run had one failure in the decision letter test: it clicked the last link
+with the candidate's name, which can be another application. The test now looks in the right
+section. The first try at the full `pytest` suite was stopped because memory ran out.
+
+Limits: not tested with people. Whoever holds the link can answer. Nobody has reviewed the
+consent wording as a lawyer. There is no time limit on a transcript.

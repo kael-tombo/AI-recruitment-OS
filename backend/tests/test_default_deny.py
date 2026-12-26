@@ -28,6 +28,8 @@ EXPECTED_PUBLIC = {
     "POST /api/v1/contact",
     "POST /api/v1/decision-letters/open",
     "POST /api/v1/decision-letters/answer",
+    "POST /api/v1/interview-transcripts/open",
+    "POST /api/v1/interview-transcripts/answer",
     "POST /api/v1/brain/webhook",
 }
 

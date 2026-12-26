@@ -86,6 +86,7 @@ def _workspace(hashed: str) -> tuple[list, list, dict]:
         "tenantId": tenant,
         "candidateId": people[0].id,
         "jobId": job.id,
+        "interviewId": interview.id,
     }
 
 

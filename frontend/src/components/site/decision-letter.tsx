@@ -5,6 +5,7 @@ import { Failure, Field, FIELD, PRIMARY, Rows } from '@/components/app/ui';
 import { useText } from '@/hooks/use-text';
 import { SOURCE } from '@/lib/applications';
 import type { Text } from '@/lib/registry';
+import { codeInAddress, explain, NO_CODE } from '@/lib/secret-link';
 import { api } from '@/services/api/client';
 import type { ApplicationTypes, LetterTypes } from '@/services/api/types';
 import { useLocaleStore } from '@/stores/locale-choice';
@@ -18,25 +19,6 @@ const OUTCOME: Record<ApplicationTypes.Stage, Text> = {
   screening: { en: 'Your application was opened again.', fr: 'Votre candidature a été rouverte.' },
   interview: { en: 'Your application was opened again.', fr: 'Votre candidature a été rouverte.' },
 };
-
-const NO_CODE: Text = {
-  en: 'This page needs the full link that the employer sent you. Part of it may be missing.',
-  fr: 'Cette page a besoin du lien complet envoyé par l’employeur. Il en manque peut-être une partie.',
-};
-const NOTHING: Text = {
-  en: 'This link does not open anything. It may have expired. Ask the employer for a new one.',
-  fr: 'Ce lien n’ouvre rien. Il a peut-être expiré. Demandez-en un nouveau à l’employeur.',
-};
-const TOO_MANY: Text = { en: 'Too many tries. Wait a minute and try again.', fr: 'Trop d’essais. Patientez une minute puis réessayez.' };
-const OTHER: Text = { en: 'This did not work. Try again in a moment.', fr: 'Cela n’a pas fonctionné. Réessayez dans un instant.' };
-
-const explain = (error: unknown): Text => {
-  const status = (error as { status?: number })?.status;
-  return status === 404 ? NOTHING : status === 429 ? TOO_MANY : OTHER;
-};
-
-/** The part after # never reaches a server as part of the address. */
-const codeInAddress = () => window.location.hash.slice(1);
 
 export function DecisionLetterView() {
   const text = useText();

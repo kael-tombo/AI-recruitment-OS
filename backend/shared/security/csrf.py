@@ -32,6 +32,8 @@ class CSRFMiddleware(BaseHTTPMiddleware):
             "/api/v1/contact",
             "/api/v1/decision-letters/open",
             "/api/v1/decision-letters/answer",
+            "/api/v1/interview-transcripts/open",
+            "/api/v1/interview-transcripts/answer",
         ]
 
     async def dispatch(self, request: Request, call_next):
