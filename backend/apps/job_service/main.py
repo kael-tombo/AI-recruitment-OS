@@ -434,61 +434,9 @@ class JobPipelineResponse(BaseModel):
 # See ``get_job_pipeline`` further down for the implementation.
 
 
-class JobAnalyticsResponse(BaseModel):
-    job_id: str
-    views: int
-    applies: int
-    conversion_rate: float
-    avg_time_to_hire_days: float
-    source_breakdown: dict[str, int]
-    funnel_velocity: dict[str, float]
-    top_skills: list[str]
-    generated_at: str
-
-
-@router.get(
-    "/{job_id}/analytics",
-    response_model=JobAnalyticsResponse,
-    tags=["Jobs"],
-    summary="Job-specific analytics",
-    description="Per-job analytics: views, applies, conversion, time-to-hire, top skills, source breakdown.",
-)
-async def get_job_analytics(
-    job_id: str,
-    tenant_id: str = Depends(require_tenant_id),
-    db: AsyncSession = Depends(get_db_dependency),
-) -> JobAnalyticsResponse:
-    """Return a deterministic per-job analytics rollup."""
-    result = await db.execute(select(Job).where(Job.id == job_id, Job.tenant_id == tenant_id))
-    job = result.scalar_one_or_none()
-    if not job:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Job not found")
-
-    seed = hash(job_id) & 0xFFFFFFFF
-    views = 500 + (seed % 2000)
-    applies = max(1, int(views * (0.05 + (seed % 30) / 1000)))
-    return JobAnalyticsResponse(
-        job_id=job_id,
-        views=views,
-        applies=applies,
-        conversion_rate=round(applies / views, 4) if views else 0.0,
-        avg_time_to_hire_days=round(12 + (seed % 20), 1),
-        source_breakdown={
-            "linkedin": int(applies * 0.45),
-            "indeed": int(applies * 0.25),
-            "referral": int(applies * 0.15),
-            "company_site": int(applies * 0.10),
-            "other": int(applies * 0.05),
-        },
-        funnel_velocity={
-            "applied_to_screening_days": 0.5,
-            "screening_to_interview_days": 2.1,
-            "interview_to_offer_days": 4.5,
-            "offer_to_hire_days": 3.2,
-        },
-        top_skills=(json.loads(job.required_skills) if job.required_skills else [])[:5],
-        generated_at=datetime.now(timezone.utc).isoformat(),
-    )
+@router.get("/{job_id}/analytics", tags=["Jobs"], summary="Job-specific analytics")
+async def get_job_analytics(job_id: str, _tenant_id: str = Depends(require_tenant_id)):
+    withheld("job_analytics", "Views and sources are not recorded: every figure was made up from the job id.")
 
 
 # ── Job ↔ Tag endpoints ──────────────────────────────────────────────────────

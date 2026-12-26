@@ -193,14 +193,6 @@ class CandidateDeleteResponse(BaseModel):
     deleted: bool = True
 
 
-class EnrichmentTaskResponse(BaseModel):
-    candidate_id: str
-    task_id: str
-    status: str = "processing"
-    enrichment_fields: list[str]
-    estimated_completion: str
-
-
 class JobMatch(BaseModel):
     job_id: str
     title: str
@@ -783,28 +775,9 @@ async def delete_candidate(
     return CandidateDeleteResponse(id=candidate_id, deleted=True)
 
 
-@router.post("/{candidate_id}/enrich", response_model=EnrichmentTaskResponse, tags=["Candidates"],
-             summary="AI candidate enrichment",
-             description="Trigger AI-powered enrichment to extract skills, seniority, and generate a profile summary.")
-async def enrich_candidate(
-    candidate_id: str,
-    db: AsyncSession = Depends(get_db_dependency),
-    tenant_id: str = Depends(require_tenant),
-):
-    result = await db.execute(
-        select(Candidate).where(Candidate.id == candidate_id, Candidate.tenant_id == tenant_id)
-    )
-    candidate = result.scalar_one_or_none()
-    if not candidate:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Candidate not found")
-
-    return EnrichmentTaskResponse(
-        candidate_id=candidate_id,
-        task_id=f"task_{candidate_id[:8]}",
-        status="processing",
-        enrichment_fields=["skills", "seniority", "summary", "domains"],
-        estimated_completion="2025-01-20T10:02:00Z",
-    )
+@router.post("/{candidate_id}/enrich", tags=["Candidates"], summary="AI candidate enrichment")
+async def enrich_candidate(candidate_id: str, _tenant_id: str = Depends(require_tenant)):
+    withheld("candidate_enrichment", "No task was started: the answer said \"processing\" and nothing ran.")
 
 
 @router.post("/{candidate_id}/match", response_model=MatchCandidateResponse, tags=["Candidates"],

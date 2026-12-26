@@ -149,7 +149,7 @@ async def detect_bias(data: BiasDetectionRequest):
     if education_score > 0:
         suggestions.append("Focus on skills and experience rather than specific institutions")
     if not suggestions:
-        suggestions.append("No significant bias detected. Continue using inclusive language.")
+        suggestions.append("None of the listed phrases was found. This is a word list, not proof that the text is fair.")
 
     improved_text = text
     for phrase, replacement in GENDER_BIAS_PATTERNS.items():
@@ -176,7 +176,6 @@ async def detect_bias(data: BiasDetectionRequest):
         "suggestions": suggestions,
         "improved_text": improved_text,
         "total_findings": total_findings,
-        "confidence": 0.92,
     }
 
 

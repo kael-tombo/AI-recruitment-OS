@@ -16,6 +16,7 @@ from shared.core.names import candidate_and_job_names
 from shared.core.times import to_stored_utc
 from shared.core.rate_limit_deps import interview_write_rate
 from shared.core.security import require_tenant
+from shared.core.withheld import withheld
 from shared.webhooks import safe_dispatch_event
 
 router = APIRouter()
@@ -312,23 +313,11 @@ async def complete_interview(
 
 
 @router.post("/{interview_id}/feedback")
-async def submit_feedback(
-    interview_id: str,
-    tenant_id: str = Depends(require_tenant_id),
-    user: dict = Depends(require_authenticated_user),
-    db: AsyncSession = Depends(get_db_dependency),
-):
-    result = await db.execute(
-        select(Interview).where(
-            Interview.id == interview_id,
-            Interview.tenant_id == tenant_id,
-        )
+async def submit_feedback(interview_id: str, _tenant_id: str = Depends(require_tenant_id)):
+    withheld(
+        "interview_feedback",
+        "Feedback was not saved, and the score was always 8.2. Write what you saw as evidence in the application review.",
     )
-    interview = result.scalar_one_or_none()
-    if not interview:
-        raise HTTPException(404, "Interview not found")
-
-    return {"id": interview_id, "feedback_submitted": True, "overall_score": 8.2}
 
 
 @router.get("/{interview_id}/transcript")

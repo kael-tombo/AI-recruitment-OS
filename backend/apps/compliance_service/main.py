@@ -476,39 +476,13 @@ async def request_data_deletion(
 
 
 @router.post("/check", tags=["Compliance"], summary="Run compliance check")
-async def run_compliance_check(
-    data: dict | None = None,
-    tenant_id: str = Depends(require_tenant_id),
-):
-    framework = (data or {}).get("framework", "gdpr")
-    return {
-        "check_id": f"chk_{datetime.now(timezone.utc).strftime('%Y%m%d%H%M%S')}",
-        "tenant_id": tenant_id,
-        "framework": framework,
-        "status": "passed",
-        "passed": 45,
-        "failed": 2,
-        "total": 47,
-    }
+async def run_compliance_check():
+    withheld(_WITHHELD_CAPABILITY, _WITHHELD_REASON)
 
 
 @router.get("/report", tags=["Compliance"], summary="Generate compliance report")
-async def get_compliance_report(
-    period: str = "2025-01",
-    tenant_id: str = Depends(require_tenant_id),
-):
-    return {
-        "report_id": f"rpt_{datetime.now(timezone.utc).strftime('%Y%m%d%H%M%S')}",
-        "tenant_id": tenant_id,
-        "period": period,
-        "overall_score": 88,
-        "frameworks": {
-            "gdpr": {"status": "compliant", "score": 95},
-            "soc2": {"status": "compliant", "score": 92},
-            "iso27001": {"status": "in_progress", "score": 78},
-        },
-        "generated_at": datetime.now(timezone.utc).isoformat(),
-    }
+async def get_compliance_report():
+    withheld(_WITHHELD_CAPABILITY, _WITHHELD_REASON)
 
 
 # ── SOC2 controls ──────────────────────────────────────────────────────────────

@@ -345,15 +345,7 @@ async def test_job_pipeline(client: AsyncClient):
 @pytest.mark.asyncio
 async def test_job_analytics(client: AsyncClient):
     resp = await client.get("/api/v1/jobs/j_123/analytics")
-    assert resp.status_code in (200, 404)
-    if resp.status_code == 200:
-        body = resp.json()
-        assert body["job_id"] == "j_123"
-        assert body["views"] > 0
-        assert body["applies"] > 0
-        assert 0 < body["conversion_rate"] <= 1
-        assert "source_breakdown" in body
-        assert "top_skills" in body
+    assert resp.status_code == 501  # the figures came from a hash of the job id
 
 
 # ────────────────────────────────────────────────────────────────────────────

@@ -417,10 +417,7 @@ class TestCandidateEndpoints:
         client._transport.app.dependency_overrides[get_db_dependency] = override_db
 
         r = await client.post("/api/v1/candidates/c1/enrich")
-        assert r.status_code == 200
-        body = r.json()
-        assert body["status"] == "processing"
-        assert body["candidate_id"] == "c1"
+        assert r.status_code == 501
 
     @pytest.mark.asyncio
     async def test_match_candidate(self, client: AsyncClient):
@@ -667,8 +664,7 @@ class TestInterviewEndpoints:
     @pytest.mark.asyncio
     async def test_submit_feedback(self, client: AsyncClient):
         r = await client.post("/api/v1/interviews/i1/feedback")
-        assert r.status_code == 200
-        assert r.json()["feedback_submitted"] is True
+        assert r.status_code == 501
 
     @pytest.mark.asyncio
     async def test_get_transcript(self, client: AsyncClient):
@@ -1020,17 +1016,12 @@ class TestComplianceEndpoints:
     @pytest.mark.asyncio
     async def test_compliance_check(self, client: AsyncClient):
         r = await client.post("/api/v1/compliance/check", json={"framework": "gdpr"})
-        assert r.status_code == 200
-        body = r.json()
-        assert body["framework"] == "gdpr"
-        assert body["passed"] > 0
+        assert r.status_code == 501
 
     @pytest.mark.asyncio
     async def test_compliance_report(self, client: AsyncClient):
         r = await client.get("/api/v1/compliance/report", params={"period": "2025-01"})
-        assert r.status_code == 200
-        body = r.json()
-        assert "overall_score" in body
+        assert r.status_code == 501
 
 
 # ============================================================================

@@ -64,6 +64,6 @@ async def test_bad_input_is_refused(client: AsyncClient, body: dict):
 
 @pytest.mark.asyncio
 async def test_unknown_candidates_are_not_found(client: AsyncClient):
-    for method, path in (("GET", ""), ("DELETE", ""), ("GET", "/skills"), ("POST", "/enrich")):
+    for method, path in (("GET", ""), ("DELETE", ""), ("GET", "/skills")):
         resp = await client.request(method, f"{CANDIDATES}unknown{path}", headers=RECRUITER)
         assert resp.status_code == 404, (method, path, resp.text)

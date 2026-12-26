@@ -209,10 +209,9 @@ class TestFlowCandidatePipeline:
         assert r.status_code == 200
         assert r.json()["updated"] is True
 
-        # 6. Enrich candidate A
+        # 6. Enrichment is withheld: no task ever ran
         r = await client.post(f"/api/v1/candidates/{candidate_a_id}/enrich")
-        assert r.status_code == 200
-        assert r.json()["status"] == "processing"
+        assert r.status_code == 501
 
         # 7. Matching is withheld: nothing compares a candidate with a job
         r = await client.post(f"/api/v1/candidates/{candidate_a_id}/match")
