@@ -186,7 +186,8 @@ async def run_checks(connection: dict[str, str], database: Path, check: Checks) 
             if event.type in {"attempt.started", "attempt.retrying", "step.deferred"}:
                 print(f"      {event.type} {json.dumps(event.data)}")
         models = [f"{e.data.get('runtime')} · {e.data.get('model')}" for e in events if e.type == "attempt.started"]
-        check("a real model ran", bool(models) and "fake" not in " ".join(models), f"{run_id}: {', '.join(models)}")
+        wrote = extraction["status"] == "succeeded" and "fake" not in " ".join(models)
+        check("a real model did the reading", wrote, f"{run_id}, tried: {', '.join(models)}")
         print(f"      tokens in={extraction['input_tokens']} out={extraction['output_tokens']} cost={extraction['cost_usd']}")
         if extraction["status"] != "succeeded":
             return

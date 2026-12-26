@@ -109,7 +109,8 @@ async def run_checks(connection: dict[str, str], database: Path, check: Checks) 
             return
         events = await client.list_events(row.brain_run_id)
         models = [f"{e.data.get('runtime')} · {e.data.get('model')}" for e in events if e.type == "attempt.started"]
-        check("a real model ran", bool(models) and "fake" not in " ".join(models), f"{row.brain_run_id}: {', '.join(models)}")
+        wrote = draft["status"] == "succeeded" and "fake" not in " ".join(models)
+        check("a real model wrote the draft", wrote, f"{row.brain_run_id}, tried: {', '.join(models)}")
         print(f"      tokens in={row.input_tokens} out={row.output_tokens} cost={row.cost_usd}")
         for event in events:
             if event.type in {"attempt.retrying", "attempt.failed", "step.deferred", "run.failed"}:
