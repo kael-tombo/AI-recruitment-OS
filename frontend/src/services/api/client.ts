@@ -330,6 +330,10 @@ class APIClient {
         body: JSON.stringify(data),
       }),
     getMe: () => this.request<AuthTypes.MeResponse>('/auth/me'),
+    /** Candidates only: an employer's workspace manages the accounts of its staff. */
+    exportMyData: () => this.request<Record<string, unknown>>('/auth/me/export'),
+    eraseMyAccount: (password: string) =>
+      this.request<MessageResponse>('/auth/me/erase', { method: 'POST', body: JSON.stringify({ password }) }),
     updateMyProfile: (data: AuthTypes.ProfileUpdateRequest) =>
       this.request<AuthTypes.MeResponse>('/auth/me', {
         method: 'PUT',

@@ -17,26 +17,6 @@ _WITHHELD_REASON = (
 
 # ── In-Memory Store ─────────────────────────────────────────────────────────────
 
-_compliance_status: dict[str, Any] = {
-    "overall_status": "compliant",
-    "frameworks": {
-        "gdpr": {"status": "compliant", "last_audit": "2025-01-01", "next_audit": "2025-07-01", "score": 95},
-        "soc2": {"status": "compliant", "last_audit": "2025-01-01", "next_audit": "2025-12-01", "score": 92},
-        "iso27001": {"status": "in_progress", "last_audit": None, "next_audit": "2025-06-01", "score": 78},
-    },
-    "action_items": [
-        {"priority": "high", "description": "Complete ISO27001 certification", "deadline": "2025-06-01"},
-        {"priority": "medium", "description": "Update privacy policy for new features", "deadline": "2025-02-01"},
-    ],
-}
-
-_retention_policies: list[dict[str, Any]] = [
-    {"data_type": "candidate_resumes", "retention_days": 365, "auto_delete": True},
-    {"data_type": "interview_transcripts", "retention_days": 730, "auto_delete": True},
-    {"data_type": "audit_logs", "retention_days": 2555, "auto_delete": False},
-    {"data_type": "analytics_data", "retention_days": 1095, "auto_delete": False},
-]
-
 _audits: dict[str, dict[str, Any]] = {}
 _gdpr_exports: dict[str, dict[str, Any]] = {}
 

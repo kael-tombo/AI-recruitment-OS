@@ -1,4 +1,5 @@
 import { createHmac } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import type { Page } from '@playwright/test';
 import { expect, test } from '../utils/workspace';
 
@@ -159,4 +160,36 @@ test('live updates sign in without a token in the address, and stay connected', 
   await expect.poll(() => received.some((frame) => frame.includes('"pong"'))).toBe(true);
   await page.clock.runFor(12_000);
   await expect(page.locator('[data-state="open"]')).toBeAttached();
+});
+
+test('a person takes a copy of their data, then erases their account', async ({ page, workspace }) => {
+  const email = `person.${workspace.email}`;
+  await signIn(page, email, workspace.password);
+  await page.waitForURL('**/dashboard');
+  await page.goto('/dashboard/settings');
+
+  const download = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Download my data' }).click();
+  const copy = JSON.parse(readFileSync(await (await download).path(), 'utf8'));
+  expect(copy.user.email).toBe(email);
+  expect(copy.resumes[0].file_name).toBe('test-resume.txt');
+
+  await page.getByRole('button', { name: 'Erase my account' }).click();
+  await page.getByLabel('Your password, to erase the account').fill('wrong');
+  await page.getByRole('button', { name: 'Erase everything' }).click();
+  await expect(page.getByText('Current password is incorrect')).toBeVisible();
+  await page.getByLabel('Your password, to erase the account').fill(workspace.password);
+  await page.getByRole('button', { name: 'Erase everything' }).click();
+  await expect(page.getByText('Your account and its data are erased.')).toBeVisible();
+  expect(await page.evaluate(() => localStorage.getItem('airos_token'))).toBeNull();
+
+  await signIn(page, email, workspace.password);
+  await expect(page.getByText('That email and password do not match.')).toBeVisible();
+});
+
+test('staff are not offered to erase an account that their employer manages', async ({ page, signedIn }) => {
+  expect(signedIn.token).toBeTruthy();
+  await page.goto('/dashboard/settings');
+  await expect(page.getByLabel('Full name')).toHaveValue('Test Recruiter');
+  await expect(page.getByRole('heading', { name: 'Your data' })).toHaveCount(0);
 });

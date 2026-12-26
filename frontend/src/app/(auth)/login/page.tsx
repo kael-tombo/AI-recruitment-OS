@@ -109,6 +109,11 @@ function LoginForm() {
           {text({ en: 'Your password is changed. Sign in with the new one.', fr: 'Votre mot de passe est changé. Connectez-vous avec le nouveau.' })}
         </p>
       )}
+      {params.get('account') === 'erased' && (
+        <p role="status" className="mt-3 text-site-muted">
+          {text({ en: 'Your account and its data are erased.', fr: 'Votre compte et ses données sont effacés.' })}
+        </p>
+      )}
       <form key="password" onSubmit={submit} className="mt-8 space-y-6">
         <Field id="email" type="email" label={text({ en: 'Email', fr: 'E-mail' })} required autoComplete="email" />
         <Field id="password" type="password" label={text({ en: 'Password', fr: 'Mot de passe' })} required autoComplete="current-password" />

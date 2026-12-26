@@ -131,14 +131,10 @@ async def test_health(app_and_client):
 
 
 @pytest.mark.asyncio
-async def test_policies_and_retention(app_and_client):
+async def test_policies_and_retention_are_withheld_because_nothing_applies_them(app_and_client):
     _, c = app_and_client
-    r = await c.get("/policies")
-    assert r.status_code == 200
-    assert r.json()["total"] >= 3
-    r = await c.get("/retention")
-    assert r.status_code == 200
-    assert "policies" in r.json()
+    assert (await c.get("/policies")).status_code == 501
+    assert (await c.get("/retention")).status_code == 501
 
 
 @pytest.mark.asyncio
@@ -240,6 +236,9 @@ async def test_gdpr_export_returns_real_data(app_and_client, tenant_with_user):
     assert payload["profile"]["years_experience"] == 8
     assert payload["export_metadata"]["format"] == "json"
     assert payload["export_metadata"]["exported_by"] == "u1"
+    assert payload["export_metadata"]["left_out"]
+    csv = await c.post("/data-export", headers=headers, json={"candidate_id": "c1", "format": "csv"})
+    assert csv.status_code == 422  # it used to answer "csv" and give JSON
 
 
 @pytest.mark.asyncio

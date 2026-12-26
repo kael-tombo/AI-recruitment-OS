@@ -941,3 +941,41 @@ named that table.
 
 Limits: copies in CENTRAL-BRAIN, backups, sent email and webhook receivers are not
 reached. Nothing has a time limit. Erasing also removes the decision record.
+
+## Batch 28 — A complete export of a candidate — 2026-12-26
+
+Backlog 28. The export now reads the rows that erasure deletes, from one shared list,
+and says what it leaves out. It no longer accepts csv or pdf, which gave JSON anyway.
+
+| Check | Result |
+| --- | --- |
+| `test_candidate_erasure.py`, `test_compliance.py`, SQLite | 20 passed |
+| Postgres, full suite, browser tests | not run locally: Docker was down |
+
+Limits: no screen, and the export is written for a computer. Free text can still name another person.
+
+## Batch 29 — A person takes a copy and erases their account — 2026-12-26
+
+In Settings, a candidate downloads their data and erases their account with their
+password. Staff cannot: their employer's workspace manages the account. Erasing now
+also removes assessment sessions and support tickets, which stayed before. The invented
+policy and retention answers of the compliance API are withheld (501). Two outdated
+sentences on the public trust page are corrected.
+
+| Check | Result |
+| --- | --- |
+| Batch 28: erasure, export and GDPR tests, migrated Postgres 17, before this change | 58 passed |
+| Refusal, compliance, GDPR and sharing tests, same Postgres | 173 passed |
+| `test_own_account.py`, `test_candidate_erasure.py`, compliance, SQLite | 29 passed |
+| Sign-up, sharing and support tests (27), and all of `test_all_endpoints.py` (76), SQLite | passed |
+| `tsc`, eslint on the changed files, ruff (CI rules) | passed |
+| Full `pytest` suite, migrated Postgres 17, three parallel groups | 2810 passed, 1 skipped, 3 failed: two old tests expected the invented policies, and the new account-table test filled tables that no migration creates |
+| The three files with failures, corrected, run whole | passed |
+| Lint, `npm run build`, ruff (CI rules) | passed |
+| `npx playwright test`, desktop and phone, production build | 110 passed, 2 failed: the new test expected other words for a refused sign-in |
+| `workspace.spec.ts` after correcting those words | 18 passed |
+
+Redis was not running for these checks; Docker did not answer. GitHub CI has it.
+
+Limits: not tested with people. An open session elsewhere works for up to 30
+minutes after erasure. An SSO account has no password to confirm with.

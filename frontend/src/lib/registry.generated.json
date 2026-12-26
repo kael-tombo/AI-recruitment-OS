@@ -567,6 +567,14 @@
           "status": "in_development"
         },
         {
+          "id": "own-data",
+          "name": {
+            "en": "Download your data and erase your account",
+            "fr": "Télécharger vos données et effacer votre compte"
+          },
+          "status": "in_development"
+        },
+        {
           "id": "rights",
           "name": {
             "en": "Data rights requests",

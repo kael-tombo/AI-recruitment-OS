@@ -1,6 +1,7 @@
-"""Erase everything a workspace holds about one candidate.
+"""Everything a workspace holds about one candidate: where it is, and how to erase it.
 
-Every path that removes a candidate goes through :func:`erase_candidate`.
+Every path that removes a candidate goes through :func:`erase_candidate`. The export
+(``shared/gdpr/candidate_export.py``) reads the same rows, from :func:`rows_about`.
 ``tests/test_candidate_erasure.py`` fills every table, erases, then searches the
 whole database: a new table that points at a candidate fails it until it is
 added here.
@@ -49,22 +50,22 @@ _OF_THE_CANDIDATE: tuple[Any, ...] = (
 )
 
 
-async def erase_candidate(db: AsyncSession, candidate: Candidate) -> None:
-    """Erase the candidate, everything written about them, and their file. Does not commit.
+def rows_about(candidate_id: str, tenant_id: str) -> tuple[tuple[Any, Any], ...]:
+    """Every (model, condition) that leads to the candidate, rows before the rows they hang from.
 
-    The audit trail keeps that something happened and who did it, without the details.
+    Applications, with their evidence, decisions and letters, are not in the list:
+    ``shared/core/models/review.py`` owns them.
     """
-    id_, tenant_id = candidate.id, candidate.tenant_id
 
     def mine(model: Any) -> Any:
-        return select(model.id).where(model.candidate_id == id_, model.tenant_id == tenant_id)
-
-    await erase_applications(db, tenant_id, Application.candidate_id == id_)
+        return select(model.id).where(model.candidate_id == candidate_id, model.tenant_id == tenant_id)
 
     interviews, sessions = mine(Interview), mine(CodingSession)
     rooms = select(VideoRoom.id).where(VideoRoom.interview_id.in_(interviews), VideoRoom.tenant_id == tenant_id)
     interview_sessions = select(InterviewSession.id).where(InterviewSession.interview_id.in_(interviews))
-    for model, condition in (
+    # The body of an event holds the name and the email address.
+    names_them = cast(WebhookDelivery.payload, String).contains(f'"{candidate_id}"', autoescape=True)
+    return (
         (InterviewQuestion, InterviewQuestion.session_id.in_(interview_sessions)),
         (InterviewSession, InterviewSession.interview_id.in_(interviews)),
         (InterviewFeedback, InterviewFeedback.interview_id.in_(interviews)),
@@ -77,14 +78,21 @@ async def erase_candidate(db: AsyncSession, candidate: Candidate) -> None:
         (Message, Message.conversation_id.in_(mine(Conversation))),
         (ExecutionResult, ExecutionResult.session_id.in_(sessions)),
         (CodeSnapshot, CodeSnapshot.session_id.in_(sessions)),
-        (EmailSequenceEnrollment, EmailSequenceEnrollment.candidate_id == id_),
-        (TagApplication, (TagApplication.entity_type == "candidate") & (TagApplication.entity_id == id_)),
-        # The body of an event holds the name and the email address.
-        (WebhookDelivery, (WebhookDelivery.tenant_id == tenant_id) & cast(WebhookDelivery.payload, String).contains(f'"{id_}"', autoescape=True)),
-    ):
-        await db.execute(delete(model).where(condition).execution_options(synchronize_session=False))
-    for model in _OF_THE_CANDIDATE:
-        condition = (model.candidate_id == id_) & (model.tenant_id == tenant_id)
+        (EmailSequenceEnrollment, EmailSequenceEnrollment.candidate_id == candidate_id),
+        (TagApplication, (TagApplication.entity_type == "candidate") & (TagApplication.entity_id == candidate_id)),
+        (WebhookDelivery, (WebhookDelivery.tenant_id == tenant_id) & names_them),
+        *((model, (model.candidate_id == candidate_id) & (model.tenant_id == tenant_id)) for model in _OF_THE_CANDIDATE),
+    )
+
+
+async def erase_candidate(db: AsyncSession, candidate: Candidate) -> None:
+    """Erase the candidate, everything written about them, and their file. Does not commit.
+
+    The audit trail keeps that something happened and who did it, without the details.
+    """
+    id_, tenant_id = candidate.id, candidate.tenant_id
+    await erase_applications(db, tenant_id, Application.candidate_id == id_)
+    for model, condition in rows_about(id_, tenant_id):
         await db.execute(delete(model).where(condition).execution_options(synchronize_session=False))
 
     for model, nothing in ((AuditEntry, "{}"), (AuditLog, {})):
