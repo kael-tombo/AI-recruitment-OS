@@ -1,65 +1,35 @@
-import { test, expect } from '@playwright/test';
-import { loginAsDemo } from './pages/auth.helper';
+import { expect, test } from '../utils/workspace';
 
-test.describe('AI Copilot page', () => {
-  test.beforeEach(async ({ page }) => {
-    await loginAsDemo(page);
+test('a question can be written and sent', async ({ page, signedIn }) => {
+  void signedIn;
+  await page.goto('/dashboard/ai-copilot');
+  const input = page.getByLabel('Ask the copilot');
+  const send = page.getByRole('button', { name: 'Send message' });
+  await expect(page.locator('[data-tour="copilot-prompts"]').getByRole('button').first()).toBeVisible();
+  await expect(send).toBeDisabled();
+  await input.fill('Who is waiting for an answer?');
+  await send.click();
+  await expect(page.getByRole('log', { name: 'Conversation' })).toContainText('Who is waiting for an answer?');
+});
+
+test('a question sent before the conversation list arrives stays on the screen', async ({ page, signedIn }) => {
+  void signedIn;
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  await page.route(/\/ai\/conversations(\?.*)?$/, async (route) => {
+    if (route.request().method() !== 'GET') return route.fallback();
+    const response = await route.fetch(); // answered before the question exists, delivered after it
+    await held;
+    await route.fulfill({ response });
   });
-
-  test('AI Copilot page loads with title and chat region', async ({ page }) => {
-    await page.goto('/dashboard/ai-copilot');
-    await expect(page.getByRole('heading', { name: /ai copilot/i, level: 1 })).toBeVisible({ timeout: 15_000 });
-    await expect(page.getByLabel(/ask the copilot/i)).toBeVisible({ timeout: 15_000 });
-    await expect(page.getByRole('log', { name: /conversation/i })).toBeVisible();
-  });
-
-  test('welcome message is shown on first visit', async ({ page }) => {
-    await page.goto('/dashboard/ai-copilot');
-    const conversation = page.getByRole('log', { name: /conversation/i });
-    await expect(conversation).toBeVisible({ timeout: 15_000 });
-    await expect(conversation).toContainText(/recruiting copilot|hello/i, { timeout: 10_000 });
-  });
-
-  test('message input accepts text and is typeable', async ({ page }) => {
-    await page.goto('/dashboard/ai-copilot');
-    const input = page.getByLabel(/ask the copilot/i);
-    await expect(input).toBeVisible({ timeout: 15_000 });
-    await input.waitFor({ state: 'visible' });
-
-    await input.fill('How many candidates are in my pipeline?');
-    await expect(input).toHaveValue('How many candidates are in my pipeline?');
-  });
-
-  test('typing in the input enables the send button', async ({ page }) => {
-    await page.goto('/dashboard/ai-copilot');
-    const input = page.getByLabel(/ask the copilot/i);
-    const sendButton = page.getByRole('button', { name: /send message/i });
-    await expect(input).toBeVisible({ timeout: 15_000 });
-
-    await expect(sendButton).toBeDisabled();
-    await input.fill('Tell me about my top candidates');
-    await expect(sendButton).toBeEnabled();
-  });
-
-  test('suggested prompt chips render and are clickable', async ({ page }) => {
-    await page.goto('/dashboard/ai-copilot');
-    const prompts = page.locator('[data-tour="copilot-prompts"]');
-    await expect(prompts).toBeVisible({ timeout: 15_000 });
-    const firstPrompt = prompts.getByRole('button').first();
-    await expect(firstPrompt).toBeVisible();
-  });
-
-  test('sending a message adds the user message to the conversation', async ({ page }) => {
-    await page.goto('/dashboard/ai-copilot');
-    const input = page.getByLabel(/ask the copilot/i);
-    const sendButton = page.getByRole('button', { name: /send message/i });
-    await expect(input).toBeVisible({ timeout: 15_000 });
-
-    const message = `Test question ${Date.now()}`;
-    await input.fill(message);
-    await sendButton.click();
-
-    const conversation = page.getByRole('log', { name: /conversation/i });
-    await expect(conversation).toContainText(message, { timeout: 10_000 });
-  });
+  await page.goto('/dashboard/ai-copilot');
+  await page.getByLabel('Ask the copilot').fill('Is anyone waiting?');
+  await page.getByRole('button', { name: 'Send message' }).click();
+  const log = page.getByRole('log', { name: 'Conversation' });
+  await expect(log).toContainText('Is anyone waiting?');
+  const list = page.waitForResponse((r) => /\/ai\/conversations(\?.*)?$/.test(r.url()) && r.request().method() === 'GET');
+  release();
+  await list;
+  await page.waitForTimeout(500); // time for a late list to replace the screen, if it would
+  await expect(log).toContainText('Is anyone waiting?');
 });

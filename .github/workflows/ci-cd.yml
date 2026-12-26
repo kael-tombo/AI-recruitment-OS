@@ -107,11 +107,11 @@ jobs:
         include:
           - name: backend
             context: ./backend
-            dockerfile: ./docker/backend/Dockerfile
+            dockerfile: ./backend/Dockerfile
             image: airos-api
           - name: frontend
             context: ./frontend
-            dockerfile: ./docker/frontend/Dockerfile
+            dockerfile: ./frontend/Dockerfile
             image: airos-frontend
     steps:
       - uses: actions/checkout@v4

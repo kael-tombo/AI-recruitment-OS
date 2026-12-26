@@ -115,7 +115,7 @@ export default function AdminBillingPage() {
           api.billing.listMyInvoices().catch(() => ({ data: [] })),
           api.billing.listMyPaymentMethods().catch(() => []),
           tenantId ? api.tenants.get(tenantId) : Promise.resolve(null),
-          tenantId ? api.tenants.getUsage(tenantId) : Promise.resolve(null),
+          tenantId ? api.tenants.getUsage() : Promise.resolve(null),
         ];
         const [plansR, subR, invR, pmsR, tenantR, usageR] = await Promise.allSettled(tasks);
 
@@ -163,8 +163,6 @@ export default function AdminBillingPage() {
   const planLimits = currentPlan?.limits || {};
   const candidatesLimit = Number(planLimits.candidates || 500);
   const jobsLimit = Number(planLimits.jobs || 50);
-  const interviewsLimit = Number(planLimits.interviews || 200);
-  const storageLimitMb = Number(planLimits.storage_mb || 5120);
 
   const handleChangePlan = useCallback(
     async (planId: string) => {
@@ -363,8 +361,6 @@ export default function AdminBillingPage() {
             usage={usage}
             candidatesLimit={candidatesLimit}
             jobsLimit={jobsLimit}
-            interviewsLimit={interviewsLimit}
-            storageLimitMb={storageLimitMb}
             t={t}
             locale={locale}
           />
@@ -879,23 +875,15 @@ function UsageCard({
   usage,
   candidatesLimit,
   jobsLimit,
-  interviewsLimit,
-  storageLimitMb,
   t,
   locale,
 }: {
   usage: TenantTypes.TenantUsage | null;
   candidatesLimit: number;
   jobsLimit: number;
-  interviewsLimit: number;
-  storageLimitMb: number;
   t: (key: string, fb?: string) => string;
   locale: Locale;
 }) {
-  const c = usage?.candidates ?? 0;
-  const j = usage?.jobs ?? 0;
-  const i = usage?.interviews ?? 0;
-  const s = usage?.storage_mb ?? 0;
   return (
     <Card>
       <CardHeader>
@@ -908,37 +896,28 @@ function UsageCard({
         </CardDescription>
       </CardHeader>
       <CardContent>
+        {!usage ? (
+          <p className="text-sm text-gray-600 dark:text-gray-300">
+            {t('billing.usage.unavailable', 'Usage could not be loaded, so no figure is shown.')}
+          </p>
+        ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <UsageRow
             label={t('billing.usage.candidates', 'Candidates')}
-            used={c}
+            used={usage.candidates}
             limit={candidatesLimit}
             locale={locale}
             t={t}
           />
           <UsageRow
             label={t('billing.usage.jobs', 'Open jobs')}
-            used={j}
+            used={usage.jobs}
             limit={jobsLimit}
             locale={locale}
             t={t}
           />
-          <UsageRow
-            label={t('billing.usage.interviews', 'Interviews')}
-            used={i}
-            limit={interviewsLimit}
-            locale={locale}
-            t={t}
-          />
-          <UsageRow
-            label={t('billing.usage.storage', 'Storage')}
-            used={s}
-            limit={storageLimitMb}
-            locale={locale}
-            t={t}
-            unit="MB"
-          />
         </div>
+        )}
       </CardContent>
     </Card>
   );

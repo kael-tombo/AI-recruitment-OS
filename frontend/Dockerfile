@@ -19,6 +19,14 @@ ENV NODE_ENV=production
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
 
+# Next.js compiles these into the browser code: changing them needs a new build.
+ARG NEXT_PUBLIC_API_URL
+ARG NEXT_PUBLIC_WS_URL
+ENV NEXT_PUBLIC_API_URL=$NEXT_PUBLIC_API_URL \
+    NEXT_PUBLIC_WS_URL=$NEXT_PUBLIC_WS_URL \
+    NEXT_OUTPUT=standalone
+RUN test -n "$NEXT_PUBLIC_API_URL" || (echo "Set the build argument NEXT_PUBLIC_API_URL" && exit 1)
+
 RUN npm run build
 
 # ---- Stage 3: Production runner ----

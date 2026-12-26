@@ -556,3 +556,15 @@ async def test_login_2fa_only_accepts_token_for_that_user(app_and_client, sessio
     )
     r = await c.post("/login/2fa", json={"pending_token": bogus, "code": "123456"})
     assert r.status_code == 401  # user_a has no 2FA, rejected
+
+
+@pytest.mark.asyncio
+async def test_setup_cannot_switch_2fa_off_without_the_password(app_and_client, session_factory):
+    _, c = app_and_client
+    user = await _create_user(session_factory, email="again@acme.com")
+    headers = {"Authorization": f"Bearer {(await _access_token_for(user))}"}
+    secret = (await c.post("/2fa/setup", headers=headers)).json()["secret"]
+    await c.post("/2fa/enable", headers=headers, json={"code": pyotp.TOTP(secret).now()})
+
+    assert (await c.post("/2fa/setup", headers=headers)).status_code == 409
+    assert (await _get_user(session_factory, user.id)).totp_enabled is True

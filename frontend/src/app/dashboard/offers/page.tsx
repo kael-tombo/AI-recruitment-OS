@@ -16,7 +16,7 @@ import {
   InputField,
   SelectField,
 } from '@/components';
-import { useLocaleStore, translate, formatDate } from '@/stores/locale-store';
+import { useLocaleStore, translate, translator, formatDate } from '@/stores/locale-store';
 import type { OfferTypes } from '@/services/api/types';
 
 const STATUS_VARIANT: Record<string, 'info' | 'warning' | 'success' | 'default' | 'danger' | 'purple'> = {
@@ -33,7 +33,7 @@ function statusLabel(s: string, locale: string): string {
 
 export default function OffersPage() {
   const locale = useLocaleStore((s) => s.locale);
-  const t = (key: string, fb?: string) => translate(locale, key, fb);
+  const t = translator(locale);
 
   const [offers, setOffers] = useState<OfferTypes.OfferSummary[]>([]);
   const [loading, setLoading] = useState(true);

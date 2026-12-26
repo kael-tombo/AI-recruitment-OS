@@ -11,7 +11,7 @@ import logging
 from datetime import datetime, timezone
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 from sqlalchemy import select, desc
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -39,6 +39,12 @@ from shared.gdpr import (
     delete_user_data,
     export_user_data,
     get_consent_log,
+)
+from shared.core.withheld import withheld
+
+_WITHHELD_CAPABILITY = "compliance_status"
+_WITHHELD_REASON = (
+    "AIROS holds no certification and has no automated compliance assessment."
 )
 
 
@@ -111,14 +117,7 @@ async def health():
 
 @router.get("/status", tags=["Compliance"], summary="Get compliance status")
 async def get_status():
-    return {
-        "overall_status": "compliant",
-        "frameworks": {
-            "gdpr": {"status": "compliant", "score": 95},
-            "soc2": {"status": "compliant", "score": 92},
-            "iso27001": {"status": "in_progress", "score": 78},
-        },
-    }
+    withheld(_WITHHELD_CAPABILITY, _WITHHELD_REASON)
 
 
 # ── Policies ───────────────────────────────────────────────────────────────────
@@ -139,13 +138,14 @@ async def get_retention():
 
 @router.get("/audit-log", tags=["Compliance"], summary="Get audit log (DB-backed)")
 async def get_audit_log(
-    limit: int = 50,
-    offset: int = 0,
+    limit: int = Query(50, ge=1, le=200),
+    offset: int = Query(0, ge=0),
     action: str | None = None,
     resource_type: str | None = None,
     resource_id: str | None = None,
     db: AsyncSession = Depends(get_db_dependency),
     tenant_id: str = Depends(require_tenant),
+    _admin: dict = Depends(require_admin),
 ):
     stmt = (
         select(AuditEntry)
@@ -186,7 +186,7 @@ async def get_audit_log(
 @router.post("/audit-log", tags=["Compliance"], summary="Append an audit log entry")
 async def create_audit_entry(
     data: AuditEntryIn,
-    user: dict = Depends(require_user),
+    user: dict = Depends(require_admin),
     db: AsyncSession = Depends(get_db_dependency),
     _tenant_id: str = Depends(require_tenant_id),
 ):
@@ -476,39 +476,13 @@ async def request_data_deletion(
 
 
 @router.post("/check", tags=["Compliance"], summary="Run compliance check")
-async def run_compliance_check(
-    data: dict | None = None,
-    tenant_id: str = Depends(require_tenant_id),
-):
-    framework = (data or {}).get("framework", "gdpr")
-    return {
-        "check_id": f"chk_{datetime.now(timezone.utc).strftime('%Y%m%d%H%M%S')}",
-        "tenant_id": tenant_id,
-        "framework": framework,
-        "status": "passed",
-        "passed": 45,
-        "failed": 2,
-        "total": 47,
-    }
+async def run_compliance_check():
+    withheld(_WITHHELD_CAPABILITY, _WITHHELD_REASON)
 
 
 @router.get("/report", tags=["Compliance"], summary="Generate compliance report")
-async def get_compliance_report(
-    period: str = "2025-01",
-    tenant_id: str = Depends(require_tenant_id),
-):
-    return {
-        "report_id": f"rpt_{datetime.now(timezone.utc).strftime('%Y%m%d%H%M%S')}",
-        "tenant_id": tenant_id,
-        "period": period,
-        "overall_score": 88,
-        "frameworks": {
-            "gdpr": {"status": "compliant", "score": 95},
-            "soc2": {"status": "compliant", "score": 92},
-            "iso27001": {"status": "in_progress", "score": 78},
-        },
-        "generated_at": datetime.now(timezone.utc).isoformat(),
-    }
+async def get_compliance_report():
+    withheld(_WITHHELD_CAPABILITY, _WITHHELD_REASON)
 
 
 # ── SOC2 controls ──────────────────────────────────────────────────────────────

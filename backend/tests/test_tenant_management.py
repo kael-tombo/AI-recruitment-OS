@@ -6,7 +6,6 @@ Covers:
 * ``PUT /api/v1/tenants/current`` — admin-only update path
 * ``GET /api/v1/tenants/current/usage`` — live resource counts
 * ``GET /api/v1/tenants/current/limits`` — plan limits + usage + remaining
-* ``GET /api/v1/tenants/current/billing`` — billing summary with overage
 * ``TenantManager`` direct unit tests (no DB)
 * Quota enforcement in the candidate service
 * Cross-tenant isolation
@@ -23,6 +22,7 @@ import pytest
 import pytest_asyncio
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import (
     AsyncSession,
     async_sessionmaker,
@@ -41,9 +41,11 @@ if BACKEND_DIR not in sys.path:
 
 from shared.core.config import Settings
 from shared.core.database import get_db_dependency
+from shared.core.models.compliance import AuditEntry
 from shared.core.models.candidate import Candidate, CandidateStatus
 from shared.core.models.identity import User, UserRole, UserStatus
 from shared.core.models.recruitment import Job, JobStatus
+from shared.core.models.tenant import Tenant
 from shared.core.security import create_access_token, hash_password
 from shared.tenants import QuotaExceededError, TenantManager
 
@@ -115,7 +117,7 @@ def _build_tenants_app(install_db) -> FastAPI:
     from apps.tenant_service.main import router
 
     app = FastAPI()
-    app.include_router(router, prefix="")
+    app.include_router(router, prefix="/api/v1/tenants")  # as in main.py
     install_db(app)
     return app
 
@@ -195,20 +197,10 @@ async def _seed_job(db: AsyncSession, tenant_id: str, title: str | None = None) 
     return job
 
 
-# ── Reset in-memory tenant store between tests ───────────────────────────────
-
-
-@pytest.fixture(autouse=True)
-def _reset_tenant_store():
-    from apps.tenant_service import main as ts
-
-    ts._tenants.clear()
-    ts._tenant_settings.clear()
-    ts._tenant_branding.clear()
-    yield
-    ts._tenants.clear()
-    ts._tenant_settings.clear()
-    ts._tenant_branding.clear()
+async def _set_plan(engine, tenant_id: str, plan: str) -> None:
+    async with async_sessionmaker(engine, class_=AsyncSession)() as db:
+        db.add(Tenant(id=tenant_id, name=tenant_id, slug=tenant_id, plan=plan))
+        await db.commit()
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -253,18 +245,67 @@ async def test_get_current_tenant_isolated_per_tenant(tenants_client: AsyncClien
 # ─────────────────────────────────────────────────────────────────────────────
 
 
+OPERATOR = _auth("platform", "root", "super_admin")
+
+
 @pytest.mark.asyncio
-async def test_update_current_tenant_as_admin(tenants_client: AsyncClient):
-    r = await tenants_client.put(
-        "/api/v1/tenants/current",
-        json={"name": "Acme Inc", "plan": "pro"},
-        headers=_auth("tenant-A", "adminA", "tenant_admin"),
-    )
+async def test_an_admin_renames_the_workspace_and_the_name_is_stored(tenants_client: AsyncClient):
+    admin = _auth("tenant-A", "adminA", "tenant_admin")
+    r = await tenants_client.put("/api/v1/tenants/current", json={"name": "Acme Inc"}, headers=admin)
     assert r.status_code == 200
-    body = r.json()
-    assert body["updated"] is True
-    assert body["tenant"]["name"] == "Acme Inc"
-    assert body["tenant"]["plan"] == "pro"
+    # Another request has another database session: nothing is kept in the process.
+    for path in ("current", "tenant-A"):
+        assert (await tenants_client.get(f"/api/v1/tenants/{path}", headers=admin)).json()["name"] == "Acme Inc"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("path", ["current", "tenant-A"])
+@pytest.mark.parametrize("change", [{"plan": "enterprise"}, {"status": "suspended"}, {"name": "X", "plan": "pro"}])
+async def test_a_customer_cannot_change_its_own_plan_or_status(tenants_client: AsyncClient, path, change):
+    admin = _auth("tenant-A", "adminA", "tenant_admin")
+    assert (await tenants_client.put(f"/api/v1/tenants/{path}", json=change, headers=admin)).status_code == 403
+    after = (await tenants_client.get("/api/v1/tenants/current", headers=admin)).json()
+    assert (after["name"], after["plan"], after["status"]) == ("tenant-A", "free", "active")
+
+
+@pytest.mark.asyncio
+async def test_the_operator_sets_the_plan_of_a_workspace_older_than_the_table(tenants_client: AsyncClient, engine):
+    assert (await tenants_client.put("/api/v1/tenants/tenant-A", json={"plan": "pro"}, headers=OPERATOR)).status_code == 404
+    async with async_sessionmaker(engine, class_=AsyncSession)() as db:
+        await _seed_user(db, "tenant-A")
+    assert (await tenants_client.put("/api/v1/tenants/tenant-A", json={"plan": "pro"}, headers=OPERATOR)).status_code == 200
+    limits = (await tenants_client.get("/api/v1/tenants/current/limits", headers=_auth("tenant-A"))).json()
+    assert (limits["plan_id"], limits["limits"]["candidates"]) == ("pro", 10000)
+
+
+@pytest.mark.asyncio
+async def test_only_the_operator_deletes_a_workspace_and_only_when_it_is_empty(tenants_client: AsyncClient, engine):
+    async with async_sessionmaker(engine, class_=AsyncSession)() as db:
+        await _seed_user(db, "tenant-A")
+    await _set_plan(engine, "tenant-A", "pro")
+    await _set_plan(engine, "tenant-B", "pro")
+    admin = _auth("tenant-B", "adminB", "tenant_admin")
+    assert (await tenants_client.delete("/api/v1/tenants/tenant-B", headers=admin)).status_code == 403
+    assert (await tenants_client.delete("/api/v1/tenants/tenant-A", headers=OPERATOR)).status_code == 409
+    assert (await tenants_client.delete("/api/v1/tenants/tenant-B", headers=OPERATOR)).status_code == 200
+    assert (await tenants_client.get("/api/v1/tenants/tenant-B", headers=OPERATOR)).status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_two_workspaces_cannot_share_an_identifier(tenants_client: AsyncClient):
+    body = {"name": "Acme", "slug": "acme"}
+    assert (await tenants_client.post("/api/v1/tenants/", json=body, headers=OPERATOR)).status_code == 200
+    assert (await tenants_client.post("/api/v1/tenants/", json=body, headers=OPERATOR)).status_code == 409
+    assert (await tenants_client.post("/api/v1/tenants/", json={**body, "slug": "b", "plan": "bogus"}, headers=OPERATOR)).status_code == 400
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("path", ["settings", "branding"])
+async def test_switches_that_nothing_reads_are_withheld(tenants_client: AsyncClient, path):
+    admin = _auth("tenant-A", "adminA", "tenant_admin")
+    assert (await tenants_client.get(f"/api/v1/tenants/tenant-A/{path}", headers=admin)).status_code == 501
+    assert (await tenants_client.put(f"/api/v1/tenants/tenant-A/{path}", json={"ai_enabled": False}, headers=admin)).status_code == 501
+    assert (await tenants_client.get(f"/api/v1/tenants/tenant-B/{path}", headers=admin)).status_code == 404
 
 
 @pytest.mark.asyncio
@@ -282,7 +323,7 @@ async def test_update_current_tenant_rejects_unknown_plan(tenants_client: AsyncC
     r = await tenants_client.put(
         "/api/v1/tenants/current",
         json={"plan": "bogus"},
-        headers=_auth("tenant-A", "adminA", "tenant_admin"),
+        headers=OPERATOR,
     )
     assert r.status_code == 400
     assert "Unknown plan" in r.json()["detail"]
@@ -293,9 +334,9 @@ async def test_update_current_tenant_rejects_invalid_status(tenants_client: Asyn
     r = await tenants_client.put(
         "/api/v1/tenants/current",
         json={"status": "wat"},
-        headers=_auth("tenant-A", "adminA", "tenant_admin"),
+        headers=OPERATOR,
     )
-    assert r.status_code == 400
+    assert r.status_code == 422
 
 
 @pytest.mark.asyncio
@@ -321,7 +362,6 @@ async def test_get_current_usage_zeros(tenants_client: AsyncClient):
     assert body["users"] == 0
     assert body["candidates"] == 0
     assert body["jobs"] == 0
-    assert body["storage_mb"] == 0
     assert body["tenant_id"] == "tenant-A"
 
 
@@ -345,7 +385,6 @@ async def test_get_current_usage_counts_db_rows(
     assert body["users"] == 3
     assert body["candidates"] == 2
     assert body["jobs"] == 1
-    assert body["storage_mb"] >= 1  # 2 candidates * 256KB / 1024
 
 
 @pytest.mark.asyncio
@@ -387,12 +426,7 @@ async def test_get_current_limits_for_free_plan(tenants_client: AsyncClient):
     assert r.status_code == 200
     body = r.json()
     assert body["plan_id"] == "free"
-    assert body["limits"]["max_candidates"] == 50
-    assert body["limits"]["max_users"] == 3
-    assert body["limits"]["max_jobs"] == 10
-    # Free plan storage is 1 GB → 1024 MB
-    assert body["limits"]["max_storage_mb"] == 1024
-    assert body["unlimited"]["candidates"] is False
+    assert body["limits"] == {"users": 3, "candidates": 50, "jobs": 10}
 
 
 @pytest.mark.asyncio
@@ -411,211 +445,31 @@ async def test_get_current_limits_remaining(tenants_client: AsyncClient, engine)
 
 
 @pytest.mark.asyncio
-async def test_get_current_limits_enterprise_unlimited(
-    tenants_client: AsyncClient,
-):
-    # First, set the tenant's plan to enterprise.
-    await tenants_client.put(
-        "/api/v1/tenants/current",
-        json={"plan": "enterprise"},
-        headers=_auth("tenant-A", "adminA", "tenant_admin"),
-    )
-    r = await tenants_client.get(
-        "/api/v1/tenants/current/limits", headers=_auth("tenant-A", "alice")
-    )
-    body = r.json()
+async def test_get_current_limits_enterprise_unlimited(tenants_client: AsyncClient, engine):
+    await _set_plan(engine, "tenant-A", "enterprise")
+    body = (await tenants_client.get("/api/v1/tenants/current/limits", headers=_auth("tenant-A", "alice"))).json()
     assert body["plan_id"] == "enterprise"
-    assert body["limits"]["max_candidates"] == -1
-    assert body["unlimited"]["candidates"] is True
-    assert body["unlimited"]["jobs"] is True
-    assert body["unlimited"]["storage_mb"] is False  # enterprise caps storage at 5000 GB
+    assert (body["limits"]["candidates"], body["remaining"]["candidates"]) == (-1, -1)
 
 
 # ─────────────────────────────────────────────────────────────────────────────
-# GET /api/v1/tenants/current/billing
+# TenantManager
 # ─────────────────────────────────────────────────────────────────────────────
 
 
 @pytest.mark.asyncio
-async def test_billing_summary_includes_plan_and_usage(tenants_client: AsyncClient):
-    r = await tenants_client.get(
-        "/api/v1/tenants/current/billing", headers=_auth("tenant-A", "alice")
-    )
-    assert r.status_code == 200
-    body = r.json()
-    assert body["plan"]["id"] == "free"
-    assert body["plan"]["name"] == "Free"
-    assert body["plan"]["monthly_price_cents"] == 0
-    assert body["currency"] == "usd"
-    assert "overage" in body
-    assert "overage_cents" in body
-    assert "current_usage" in body
-    assert "limits" in body
-    assert "period" in body
-    assert "generated_at" in body
-
-
-@pytest.mark.asyncio
-async def test_billing_summary_computes_overage(
-    tenants_client: AsyncClient, engine
-):
-    # Free plan allows 50 candidates.  Seed 55 candidates.
+async def test_check_quota_counts_the_rows_of_the_tenant(engine):
     factory = async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
     async with factory() as db:
-        for i in range(55):
-            await _seed_candidate(db, "tenant-A", email=f"c{i}@a.com")
-
-    r = await tenants_client.get(
-        "/api/v1/tenants/current/billing", headers=_auth("tenant-A", "alice")
-    )
-    body = r.json()
-    assert body["overage"]["candidates"]["overage"] == 5
-    # 5 units * 10 cents = 50 cents
-    assert body["overage_cents"] == 50
-
-
-@pytest.mark.asyncio
-async def test_billing_summary_no_overage_when_under_limit(
-    tenants_client: AsyncClient, engine
-):
-    factory = async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
-    async with factory() as db:
-        for i in range(3):
-            await _seed_candidate(db, "tenant-A", email=f"c{i}@a.com")
-
-    r = await tenants_client.get(
-        "/api/v1/tenants/current/billing", headers=_auth("tenant-A", "alice")
-    )
-    body = r.json()
-    assert body["overage"]["candidates"]["overage"] == 0
-    assert body["overage_cents"] == 0
-
-
-@pytest.mark.asyncio
-async def test_billing_summary_enterprise_no_candidate_overage(
-    tenants_client: AsyncClient, engine
-):
-    await tenants_client.put(
-        "/api/v1/tenants/current",
-        json={"plan": "enterprise"},
-        headers=_auth("tenant-A", "adminA", "tenant_admin"),
-    )
-    factory = async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
-    async with factory() as db:
-        for i in range(75):
-            await _seed_candidate(db, "tenant-A", email=f"c{i}@a.com")
-
-    r = await tenants_client.get(
-        "/api/v1/tenants/current/billing", headers=_auth("tenant-A", "alice")
-    )
-    body = r.json()
-    assert body["overage"]["candidates"]["unlimited"] is True
-    assert body["overage"]["candidates"]["overage"] == 0
-    assert body["overage_cents"] == 0
-
-
-# ─────────────────────────────────────────────────────────────────────────────
-# TenantManager — direct unit tests
-# ─────────────────────────────────────────────────────────────────────────────
-
-
-@pytest.mark.asyncio
-async def test_tenant_manager_get_usage_no_db():
-    m = TenantManager()
-    usage = await m.get_usage("any-tenant")
-    assert usage == {
-        "tenant_id": "any-tenant",
-        "users": 0,
-        "candidates": 0,
-        "jobs": 0,
-        "storage_mb": 0,
-    }
-
-
-def test_tenant_manager_get_limits_free_plan():
-    m = TenantManager()
-    limits = m.get_limits("any-tenant")
-    assert limits["plan_id"] == "free"
-    assert limits["max_candidates"] == 50
-
-
-def test_tenant_manager_get_limits_pro_plan():
-    m = TenantManager()
-    # Register a tenant with a non-default plan.
-    m.get_or_create_tenant("t-1", plan="pro")
-    limits = m.get_limits("t-1")
-    assert limits["plan_id"] == "pro"
-    assert limits["max_candidates"] == 10000
-
-
-def test_tenant_manager_get_limits_enterprise_unlimited():
-    m = TenantManager()
-    m.get_or_create_tenant("t-1", plan="enterprise")
-    limits = m.get_limits("t-1")
-    import math
-    assert limits["max_candidates"] == math.inf
-    assert limits["unlimited"]["candidates"] is True
-
-
-@pytest.mark.asyncio
-async def test_tenant_manager_check_quota_within_limit():
-    m = TenantManager()
-    # No DB → usage is 0, well under the free limit of 50.
-    assert await m.check_quota("t-1", "candidates") is True
-
-
-@pytest.mark.asyncio
-async def test_tenant_manager_check_quota_exceeds_limit(engine):
-    factory = async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
-    async with factory() as db:
+        await TenantManager(db).check_quota("t-1", "candidates")
         for i in range(50):
             await _seed_candidate(db, "t-1", email=f"c{i}@a.com")
-        # Add one more — should put us at 50, on the boundary.
-        await _seed_candidate(db, "t-1", email="c-final@a.com")
-    async with factory() as db:
-        m = TenantManager(db=db)
         with pytest.raises(QuotaExceededError) as exc_info:
-            await m.check_quota("t-1", "candidates")
-    assert exc_info.value.resource == "candidates"
-    assert exc_info.value.used == 51
-    assert exc_info.value.limit == 50
-
-
-@pytest.mark.asyncio
-async def test_tenant_manager_check_quota_unlimited():
-    m = TenantManager()
-    m.get_or_create_tenant("t-1", plan="enterprise")
-    # No DB; unlimited plan should always pass.
-    assert await m.check_quota("t-1", "candidates") is True
-    assert await m.check_quota("t-1", "jobs") is True
-
-
-@pytest.mark.asyncio
-async def test_tenant_manager_check_quota_unknown_resource():
-    m = TenantManager()
-    with pytest.raises(ValueError):
-        await m.check_quota("t-1", "spaceships")
-
-
-@pytest.mark.asyncio
-async def test_tenant_manager_billing_summary_shape(engine):
-    factory = async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
-    async with factory() as db:
-        await _seed_user(db, "t-1", email="u@a.com")
-        await _seed_candidate(db, "t-1")
-        await _seed_job(db, "t-1")
-    async with factory() as db:
-        m = TenantManager(db=db)
-        summary = await m.get_billing_summary("t-1")
-    assert summary["plan"]["id"] == "free"
-    assert summary["current_usage"]["users"] == 1
-    assert summary["current_usage"]["candidates"] == 1
-    assert summary["current_usage"]["jobs"] == 1
-    assert "overage" in summary
-    assert "overage_cents" in summary
-    assert "period" in summary
-    # 1 user / 1 candidate / 1 job — all under free plan limits.
-    assert summary["overage_cents"] == 0
+            await TenantManager(db).check_quota("t-1", "candidates")
+        await TenantManager(db).check_quota("t-2", "candidates")
+        with pytest.raises(ValueError):
+            await TenantManager(db).check_quota("t-1", "spaceships")
+    assert (exc_info.value.resource, exc_info.value.used, exc_info.value.limit) == ("candidates", 50, 50)
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -660,15 +514,7 @@ async def test_candidate_create_succeeds_under_quota(candidates_client: AsyncCli
 async def test_candidate_create_unlimited_enterprise(
     candidates_client: AsyncClient, engine
 ):
-    # The tenant's plan must be set to enterprise via the tenant service.
-    # Since we only mount the candidate router here, we set the plan by
-    # writing directly into the in-memory tenant store.
-    from apps.tenant_service.main import _tenants
-    _tenants["tenant-A"] = {
-        "id": "tenant-A", "name": "tenant-A", "slug": "tenant-a",
-        "plan": "enterprise", "status": "active",
-        "created_at": "2025-01-01T00:00:00Z", "updated_at": "2025-01-01T00:00:00Z",
-    }
+    await _set_plan(engine, "tenant-A", "enterprise")
     factory = async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
     async with factory() as db:
         for i in range(60):
@@ -708,29 +554,6 @@ async def test_tenant_isolation_usage(tenants_client: AsyncClient, engine):
 
 
 @pytest.mark.asyncio
-async def test_tenant_isolation_billing(tenants_client: AsyncClient, engine):
-    factory = async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
-    async with factory() as db:
-        # Tenant A: 30 candidates (under free limit of 50)
-        for i in range(30):
-            await _seed_candidate(db, "tenant-A", email=f"a{i}@a.com")
-        # Tenant B: 60 candidates (over free limit)
-        for i in range(60):
-            await _seed_candidate(db, "tenant-B", email=f"b{i}@b.com")
-
-    r_a = await tenants_client.get(
-        "/api/v1/tenants/current/billing", headers=_auth("tenant-A", "alice")
-    )
-    r_b = await tenants_client.get(
-        "/api/v1/tenants/current/billing", headers=_auth("tenant-B", "bob")
-    )
-    assert r_a.json()["overage_cents"] == 0
-    assert r_b.json()["overage_cents"] == 100  # 10 overage * 10 cents
-    assert r_a.json()["current_usage"]["candidates"] == 30
-    assert r_b.json()["current_usage"]["candidates"] == 60
-
-
-@pytest.mark.asyncio
 async def test_tenant_isolation_update_forbidden(tenants_client: AsyncClient):
     # Tenant A's admin should only see their own record (no cross-tenant
     # update via the path-parameterized /tenants/{id} route is exposed
@@ -762,7 +585,35 @@ async def test_unauthenticated_blocked_on_all_current_endpoints(
         "/api/v1/tenants/current",
         "/api/v1/tenants/current/usage",
         "/api/v1/tenants/current/limits",
-        "/api/v1/tenants/current/billing",
     ):
         r = await tenants_client.get(path)
         assert r.status_code == 401, f"{path} should require auth"
+
+
+@pytest.mark.asyncio
+async def test_the_operator_lists_customers_and_not_people_who_signed_up_alone(tenants_client: AsyncClient, engine):
+    async with async_sessionmaker(engine, class_=AsyncSession)() as db:
+        for uid, tenant, role, state in (
+            ("a", "older", UserRole.TENANT_ADMIN, UserStatus.ACTIVE),
+            ("b", "older", UserRole.RECRUITER, UserStatus.ACTIVE),
+            ("c", "older", UserRole.RECRUITER, UserStatus.SUSPENDED),
+            ("d", "person_1", UserRole.CANDIDATE, UserStatus.ACTIVE),
+        ):
+            db.add(User(id=uid, tenant_id=tenant, email=f"{uid}@example.com", full_name=uid, role=role, status=state, hashed_password="x"))
+        await db.commit()
+    await _set_plan(engine, "stored", "pro")
+    rows = (await tenants_client.get("/api/v1/tenants/", headers=OPERATOR)).json()["data"]
+    assert [(r["id"], r["plan"], r["members"], r["admin_email"]) for r in rows] == [("older", "free", 2, "a@example.com"), ("stored", "pro", 0, None)]
+    own = (await tenants_client.get("/api/v1/tenants/", headers=_auth("older", "a", "tenant_admin"))).json()["data"]
+    assert [r["id"] for r in own] == ["older"] and "admin_email" not in own[0]
+
+
+@pytest.mark.asyncio
+async def test_what_the_operator_changes_is_in_the_activity_log(tenants_client: AsyncClient, engine):
+    await _set_plan(engine, "tenant-A", "free")
+    for change in ({"plan": "pro"}, {"plan": "pro"}, {"status": "suspended"}, {"status": "active"}, {"name": "Acme"}):
+        assert (await tenants_client.put("/api/v1/tenants/tenant-A", json=change, headers=OPERATOR)).status_code == 200
+    async with async_sessionmaker(engine, class_=AsyncSession)() as db:
+        entries = (await db.execute(select(AuditEntry).order_by(AuditEntry.created_at))).scalars().all()
+    assert [e.action for e in entries] == ["tenant.plan_changed", "tenant.suspended", "tenant.restored"]
+    assert {(e.tenant_id, e.resource_id, e.actor_id) for e in entries} == {("platform", "tenant-A", "root")}

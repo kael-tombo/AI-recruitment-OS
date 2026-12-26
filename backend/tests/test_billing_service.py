@@ -30,13 +30,6 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 # ── Fixtures ──────────────────────────────────────────────────────────────────
 
 
-@pytest.fixture(scope="module")
-def event_loop():
-    loop = asyncio.new_event_loop()
-    yield loop
-    loop.close()
-
-
 @pytest_asyncio.fixture(scope="module")
 async def app():
     """A minimal FastAPI app that only mounts the billing router."""
@@ -65,7 +58,7 @@ async def client(app) -> AsyncGenerator[AsyncClient, None]:
 
 def _token_for(user_id: str, email: str, role: str = "candidate", tenant_id: str = "default") -> str:
     from shared.core.security import create_access_token
-    return create_access_token({"sub": user_id, "email": email, "role": role})
+    return create_access_token({"sub": user_id, "email": email, "role": role, "tenant_id": tenant_id})
 
 
 def _admin_token() -> str:
@@ -675,7 +668,17 @@ class TestAdmin:
             headers=_bearer(_user_token()),
         )
         assert r.status_code == 403
-        # Admin → 200
+        # A customer's own admin must not reach refunds and credits either.
+        own_admin = _bearer(_token_for("admin-2", "a@example.com", role="tenant_admin"))
+        r = await client.get("/api/v1/billing/admin/subscriptions", headers=own_admin)
+        assert r.status_code == 403
+        r = await client.post(
+            "/api/v1/billing/admin/credit",
+            json={"user_id": "user-1", "amount_cents": 2500},
+            headers=own_admin,
+        )
+        assert r.status_code == 403
+        # Operator → 200
         r2 = await client.get(
             "/api/v1/billing/admin/subscriptions",
             headers=_bearer(_admin_token()),

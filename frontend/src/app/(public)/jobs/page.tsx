@@ -23,7 +23,7 @@ import {
 import { api, APIError } from '@/services/api/client';
 import {
   useLocaleStore,
-  translate,
+  translate, translator,
   interpolate,
   formatRelativeTime,
   formatNumber,
@@ -110,7 +110,7 @@ function isOpen(j: Job): boolean {
 
 export default function PublicJobsPage() {
   const locale = useLocaleStore((s) => s.locale);
-  const t = (key: string, fb?: string) => translate(locale, key, fb);
+  const t = translator(locale);
   const { push } = useToast();
   const { list: savedList } = useSavedJobs();
 
@@ -622,7 +622,7 @@ function SortControl({
   onChange: (s: SortKey) => void;
 }) {
   const locale = useLocaleStore((s) => s.locale);
-  const t = (key: string, fb?: string) => translate(locale, key, fb);
+  const t = translator(locale);
   const options: { value: SortKey; label: string }[] = [
     { value: 'newest', label: t('public.jobs.sort.newest', 'Newest') },
     { value: 'popular', label: t('public.jobs.sort.popular', 'Most popular') },
@@ -713,7 +713,7 @@ function JobCard({
   onSavedChange?: (saved: boolean) => void;
 }) {
   const locale = useLocaleStore((s) => s.locale);
-  const t = (key: string, fb?: string) => translate(locale, key, fb);
+  const t = translator(locale);
   const salary = formatSalaryRange(job.salary_min, job.salary_max, job.currency || null, locale);
   const department = (job.department || job.company || '').trim();
   const isNew = useMemo(() => {
@@ -872,7 +872,7 @@ function JobsGridSkeleton() {
 
 function NoResults({ onReset }: { onReset: () => void }) {
   const locale = useLocaleStore((s) => s.locale);
-  const t = (key: string, fb?: string) => translate(locale, key, fb);
+  const t = translator(locale);
   return (
     <div className="rounded-2xl border border-dashed border-gray-300 bg-white px-6 py-16 text-center dark:border-surface-700 dark:bg-surface-900">
       <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-gray-100 dark:bg-surface-800">

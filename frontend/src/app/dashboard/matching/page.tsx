@@ -4,7 +4,7 @@ import { useState, useEffect } from 'react';
 import { Sparkles, Loader2, AlertCircle, Briefcase, TrendingUp } from 'lucide-react';
 import { api } from '@/services/api/client';
 import { EmptyState, Button, Skeleton, useToast } from '@/components';
-import { useLocaleStore, translate } from '@/stores/locale-store';
+import { useLocaleStore, translator } from '@/stores/locale-store';
 
 interface CandidateWithScore {
   id: string;
@@ -21,7 +21,7 @@ interface CandidateWithScore {
 
 export default function MatchingPage() {
   const locale = useLocaleStore((s) => s.locale);
-  const t = (key: string, fb?: string) => translate(locale, key, fb);
+  const t = translator(locale);
   const [candidates, setCandidates] = useState<any[]>([]);
   const [jobs, setJobs] = useState<any[]>([]);
   const [scored, setScored] = useState<Record<string, CandidateWithScore>>({});

@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { Button } from '@/components';
-import { translate } from '@/stores/locale-store';
+import { translator } from '@/stores/locale-store';
 import type { Locale } from '@/stores/locale-store';
 
 export interface SignaturePadProps {
@@ -16,7 +16,7 @@ export function SignaturePad({ onSave, onCancel, locale, className }: SignatureP
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [drawing, setDrawing] = useState(false);
   const [hasContent, setHasContent] = useState(false);
-  const t = (key: string, fb?: string) => translate(locale, key, fb);
+  const t = translator(locale);
 
   const getCtx = useCallback(() => {
     return canvasRef.current?.getContext('2d') ?? null;

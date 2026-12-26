@@ -15,7 +15,7 @@ import {
   RefreshCw,
   Filter,
 } from 'lucide-react';
-import { useLocaleStore, translate } from '@/stores/locale-store';
+import { useLocaleStore, translator } from '@/stores/locale-store';
 import { cn } from '@/lib/utils';
 import {
   getBreadcrumbs,
@@ -94,7 +94,7 @@ function timeAgo(ts: number): string {
 
 export default function ErrorTrackingPage() {
   const locale = useLocaleStore((s) => s.locale);
-  const t = (key: string, fallback: string) => translate(locale, key, fallback);
+  const t = translator(locale);
   const { captureMessage, getCollectedBreadcrumbs, clearCollectedBreadcrumbs } =
     useErrorTracking({ enabled: true });
 

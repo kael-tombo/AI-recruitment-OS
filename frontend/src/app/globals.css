@@ -5,9 +5,9 @@
 :root {
   --background: #ffffff;
   --foreground: #171717;
-  --primary: #2563eb;
-  --primary-hover: #1d4ed8;
-  --gradient: linear-gradient(135deg, #2563eb 0%, #7c3aed 50%, #ec4899 100%);
+  --primary: #087e80;
+  --primary-hover: #07686b;
+  --gradient: linear-gradient(135deg, #087e80 0%, #087e80 50%, #087e80 100%);
   --surface-0: #ffffff;
   --surface-50: #f8fafc;
   --surface-100: #f1f5f9;
@@ -22,15 +22,15 @@
   --surface-950: #020617;
   --border: #e2e8f0;
   --muted: #64748b;
-  --ring: #2563eb;
+  --ring: #087e80;
 }
 
 .dark {
   --background: #0b1220;
   --foreground: #e2e8f0;
-  --primary: #60a5fa;
-  --primary-hover: #93c5fd;
-  --gradient: linear-gradient(135deg, #2563eb 0%, #7c3aed 50%, #ec4899 100%);
+  --primary: #6ccbc5;
+  --primary-hover: #a9ddda;
+  --gradient: linear-gradient(135deg, #087e80 0%, #087e80 50%, #087e80 100%);
   --surface-0: #020617;
   --surface-50: #0b1220;
   --surface-100: #0f172a;
@@ -45,7 +45,7 @@
   --surface-950: #f8fafc;
   --border: #1e293b;
   --muted: #94a3b8;
-  --ring: #60a5fa;
+  --ring: #6ccbc5;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -59,7 +59,7 @@
 body {
   color: var(--foreground);
   background: var(--background);
-  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  font-family: var(--font-display), ui-sans-serif, system-ui, sans-serif;
   transition: background-color 200ms ease, color 200ms ease;
 }
 
@@ -247,7 +247,7 @@ html {
 }
 
 .gradient-text {
-  background: linear-gradient(135deg, #2563eb, #7c3aed);
+  background: linear-gradient(135deg, #087e80, #087e80);
   -webkit-background-clip: text;
   -webkit-text-fill-color: transparent;
   background-clip: text;
@@ -270,7 +270,7 @@ html {
    ACCESSIBLE FOCUS
    ============================ */
 *:focus-visible {
-  outline: 2px solid #2563eb;
+  outline: 2px solid #087e80;
   outline-offset: 2px;
   border-radius: 4px;
 }
@@ -297,7 +297,7 @@ html {
 
 .bar-chart-bar {
   width: 100%;
-  background: linear-gradient(to top, #2563eb, #7c3aed);
+  background: linear-gradient(to top, #087e80, #087e80);
   border-radius: 4px 4px 0 0;
   transition: all 0.6s cubic-bezier(0.4, 0, 0.2, 1);
   min-height: 4px;
@@ -408,7 +408,7 @@ html {
   inset: 0;
   border-radius: 12px;
   padding: 1px;
-  background: linear-gradient(135deg, #2563eb, #7c3aed, #ec4899);
+  background: linear-gradient(135deg, #087e80, #087e80, #087e80);
   -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
   -webkit-mask-composite: xor;
   mask-composite: exclude;
@@ -570,4 +570,24 @@ html {
 }
 .dark .markdown-body pre code.hljs {
   background: transparent;
+}
+
+/* AIROS surfaces. Contrast of each text/surface pair: scripts/contrast_check.py */
+:root {
+  --site-page: 255 255 255;
+  --site-panel: 247 249 252;
+  --site-line: 217 224 232;
+  --site-text: 16 29 49;
+  --site-muted: 82 97 117;
+  --site-accent: 8 126 128;
+  --site-onaccent: 255 255 255;
+}
+.dark {
+  --site-page: 11 23 40;
+  --site-panel: 18 35 58;
+  --site-line: 42 62 88;
+  --site-text: 241 245 249;
+  --site-muted: 169 184 201;
+  --site-accent: 108 203 197;
+  --site-onaccent: 11 23 40;
 }

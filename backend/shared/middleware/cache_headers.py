@@ -1,17 +1,17 @@
 """HTTP caching headers middleware.
 
-Adds ``ETag`` + ``Cache-Control`` headers to ``GET`` responses so clients and
-CDNs can avoid refetching unchanged resources.  Honors the
-``If-None-Match`` request header by returning ``304 Not Modified`` when the
-client already has a fresh copy.
+Adds ``ETag`` + ``Cache-Control: private, no-cache`` to ``GET`` responses. The
+browser asks every time and gets ``304 Not Modified`` when nothing changed.
+
+There is no ``max-age`` on purpose. With one, a person who saved a change saw
+the old data until it expired, and the next user of the same browser could be
+shown a copy without the API ever checking who was asking.
 
 Behavior:
 - GET/HEAD responses only (POST/PUT/PATCH/DELETE are never cached).
 - Bodies that are true streaming responses (no content-length, no buffer)
   are skipped.
 - Endpoints listed in ``NO_CACHE_PATH_PREFIXES`` skip the middleware.
-- Cache-Control defaults to ``private, max-age=<ttl>`` for the configured
-  duration.  The duration is taken from the route's path prefix.
 
 Implementation note
 -------------------
@@ -29,9 +29,7 @@ import logging
 logger = logging.getLogger("cache_headers")
 
 
-# Default cache duration in seconds.  Routes can override with a
-# ``CACHE_TTL_OVERRIDES`` entry below.
-DEFAULT_CACHE_TTL = 60
+CACHE_CONTROL = b"private, no-cache"
 
 # Path prefixes that must never be cached.
 NO_CACHE_PATH_PREFIXES: tuple[str, ...] = (
@@ -40,28 +38,13 @@ NO_CACHE_PATH_PREFIXES: tuple[str, ...] = (
     "/api/v1/webhooks",
     "/api/v1/api-keys",
     "/api/v1/background-jobs",
+    "/api/v1/resumes",  # never written to the disk of a shared computer
     "/health",
     "/api/v1/health",
     "/docs",
     "/redoc",
     "/openapi.json",
 )
-
-# Per-prefix TTL overrides (seconds).
-CACHE_TTL_OVERRIDES: dict[str, int] = {
-    "/api/v1/jobs": 120,
-    "/api/v1/candidates": 30,
-    "/api/v1/users": 60,
-    "/api/v1/tenants": 300,
-    "/api/v1/dashboard": 15,
-}
-
-
-def _ttl_for_path(path: str) -> int:
-    for prefix, ttl in CACHE_TTL_OVERRIDES.items():
-        if path.startswith(prefix):
-            return ttl
-    return DEFAULT_CACHE_TTL
 
 
 def _is_no_cache_path(path: str) -> bool:
@@ -136,8 +119,7 @@ class CacheHeadersMiddleware:
 
         if status_code != 200 or not full_body:
             # Re-emit unchanged.
-            for n, v in response_headers:
-                await send({"type": "http.response.start", "status": status_code, "headers": response_headers})
+            await send({"type": "http.response.start", "status": status_code, "headers": response_headers})
             for chunk in body_chunks:
                 await send({"type": "http.response.body", "body": chunk, "more_body": True})
             await send({"type": "http.response.body", "body": b"", "more_body": False})
@@ -152,7 +134,6 @@ class CacheHeadersMiddleware:
             return
 
         etag = _compute_etag(full_body)
-        ttl = _ttl_for_path(path)
 
         new_headers: list[tuple[bytes, bytes]] = []
         replaced = {"etag": False, "cache-control": False, "vary": False}
@@ -162,9 +143,7 @@ class CacheHeadersMiddleware:
                 new_headers.append((n, etag.encode("latin-1")))
                 replaced["etag"] = True
             elif lname == "cache-control":
-                new_headers.append(
-                    (n, f"private, max-age={ttl}, must-revalidate".encode("latin-1"))
-                )
+                new_headers.append((n, CACHE_CONTROL))
                 replaced["cache-control"] = True
             elif lname == "vary":
                 new_headers.append((n, b"Authorization, X-Tenant-ID, Accept-Encoding"))
@@ -175,9 +154,7 @@ class CacheHeadersMiddleware:
         if not replaced["etag"]:
             new_headers.append((b"etag", etag.encode("latin-1")))
         if not replaced["cache-control"]:
-            new_headers.append(
-                (b"cache-control", f"private, max-age={ttl}, must-revalidate".encode("latin-1"))
-            )
+            new_headers.append((b"cache-control", CACHE_CONTROL))
         if not replaced["vary"]:
             new_headers.append(
                 (b"vary", b"Authorization, X-Tenant-ID, Accept-Encoding")
@@ -185,7 +162,8 @@ class CacheHeadersMiddleware:
 
         # Conditional GET → 304.
         if if_none_match and if_none_match.strip() == etag:
-            new_headers.append((b"content-length", b"0"))
+            # A 304 has no body. Keeping the original length breaks the connection.
+            new_headers = [(n, v) for n, v in new_headers if n.lower() != b"content-length"]
             await send({"type": "http.response.start", "status": 304, "headers": new_headers})
             await send({"type": "http.response.body", "body": b"", "more_body": False})
             return

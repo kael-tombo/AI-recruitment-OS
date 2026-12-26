@@ -33,6 +33,7 @@ from shared.core.models.candidate import (
     SeniorityLevel,
 )
 from shared.audit import audit
+from shared.tenants import TenantManager, require_room
 
 
 # ── Limits / constants ────────────────────────────────────────────────────────
@@ -396,6 +397,7 @@ async def import_candidates_from_csv(
             status_code=400, detail="CSV is missing a header row"
         )
 
+    room = await TenantManager(db).get_room(tenant_id, "candidates")
     imported: list[ImportedCandidate] = []
     errors: list[ImportError] = []
 
@@ -462,6 +464,10 @@ async def import_candidates_from_csv(
             continue
 
         skills = _parse_skills(row.get("skills"))
+
+        if len(imported) >= room:
+            errors.append(ImportError(row=row_idx, email=email, error="Not added: your plan has no room for more candidates"))
+            continue
 
         try:
             candidate = await _create_candidate(
@@ -547,6 +553,7 @@ async def import_candidate_from_linkedin(
             detail="A candidate with this email already exists",
         )
 
+    await require_room(db, tenant_id, "candidates")
     candidate = await _create_candidate(
         db,
         tenant_id=tenant_id,

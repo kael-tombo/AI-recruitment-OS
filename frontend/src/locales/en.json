@@ -45,6 +45,8 @@
     "expires": "Expires"
   },
   "nav": {
+    "videoInterviews": "Video Interviews",
+    "myResume": "My resume",
     "workspace": "Workspace",
     "dashboard": "Dashboard",
     "candidates": "Candidates",

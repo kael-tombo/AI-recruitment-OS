@@ -18,8 +18,12 @@ import type {
   MailingTypes,
   TenantTypes,
   UserTypes,
+  ApplicationTypes,
   CandidateTypes,
   ResumeTypes,
+  GuideTypes,
+  LetterTypes,
+  ShareTypes,
   JobTypes,
   InterviewTypes,
   PpeTypes,
@@ -68,13 +72,86 @@ export function onUnauthorized(handler: UnauthorizedHandler) {
   return () => unauthorizedHandlers.delete(handler);
 }
 
+/** A message left on the public contact page. Only an AIROS operator can read it. */
+export type ContactMessage = {
+  id: string;
+  name: string;
+  email: string;
+  organization: string | null;
+  intent: ContactIntent;
+  message: string;
+  created_at: string;
+};
+
+const TIME_WITHOUT_ZONE = /^\d{4}-\d\d-\d\dT\d\d:\d\d(:\d\d(\.\d+)?)?$/;
+
+/** The API sends UTC times without a zone. A browser would read them as local time. */
+const markUtc = (_key: string, value: unknown) =>
+  typeof value === 'string' && TIME_WITHOUT_ZONE.test(value) ? `${value}Z` : value;
+
+const TOKEN = 'airos_token';
+const REFRESH_TOKEN = 'airos_refresh_token';
+
 class APIClient {
   private token: string | null = null;
+  private renewal: Promise<boolean> | null = null;
 
-  setToken(token: string | null) {
+  /** Null signs out. The refresh token keeps a person signed in after the access token expires. */
+  setToken(token: string | null, refreshToken?: string | null) {
     this.token = token;
-    if (token) localStorage.setItem('airos_token', token);
-    else localStorage.removeItem('airos_token');
+    if (token) localStorage.setItem(TOKEN, token);
+    else localStorage.removeItem(TOKEN);
+    if (token && refreshToken) localStorage.setItem(REFRESH_TOKEN, refreshToken);
+    else if (!token) localStorage.removeItem(REFRESH_TOKEN);
+  }
+
+  /**
+   * Replaces an access token the API refused. False means the session is over.
+   * A refresh token works once, so requests and tabs take turns and reuse the result.
+   */
+  private renew(refused: string): Promise<boolean> {
+    const run = async () => {
+      const current = localStorage.getItem(TOKEN);
+      if (current && current !== refused) {
+        this.token = current;
+        return true;
+      }
+      const refreshToken = localStorage.getItem(REFRESH_TOKEN);
+      if (!refreshToken) return false;
+      let response: Response;
+      try {
+        response = await fetch(`${API_BASE}/api/v1/auth/refresh`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ refresh_token: refreshToken }),
+          signal: AbortSignal.timeout(30_000),
+        });
+      } catch {
+        throw new APIError('Network error', 0);
+      }
+      if (response.status === 401) return false;
+      if (!response.ok) throw new APIError(`API error: ${response.status}`, response.status);
+      const data = (await response.json()) as AuthTypes.RefreshResponse;
+      this.setToken(data.access_token, data.refresh_token);
+      return true;
+    };
+    // Web Locks exist on https and localhost only.
+    const inTurn = async (): Promise<boolean> => (navigator.locks ? await navigator.locks.request('airos-session', run) : run());
+    const renewal = (this.renewal ??= inTurn().finally(() => {
+      this.renewal = null;
+    }));
+    return renewal;
+  }
+
+  private endSession() {
+    this.setToken(null);
+    unauthorizedHandlers.forEach((h) => {
+      try {
+        h();
+      } catch {
+        /* noop */
+      }
+    });
   }
 
   getToken(): string | null {
@@ -85,12 +162,15 @@ class APIClient {
   private async request<T>(
     endpoint: string,
     options: RequestInit & { params?: Record<string, string> } = {},
+    renewed = false,
   ): Promise<T> {
     const { params, ...fetchOptions } = options;
     let url = `${API_BASE}/api/v1${endpoint}`;
     if (params) url += `?${new URLSearchParams(params).toString()}`;
+    // The browser sets the multipart boundary itself.
+    const isForm = typeof FormData !== 'undefined' && fetchOptions.body instanceof FormData;
     const headers: Record<string, string> = {
-      'Content-Type': 'application/json',
+      ...(isForm ? {} : { 'Content-Type': 'application/json' }),
       ...(fetchOptions.headers as Record<string, string>),
     };
     const token = this.getToken();
@@ -116,15 +196,13 @@ class APIClient {
     }
     clearTimeout(timeout);
 
-    if (response.status === 401) {
-      this.setToken(null);
-      unauthorizedHandlers.forEach((h) => {
-        try {
-          h();
-        } catch {
-          /* noop */
-        }
-      });
+    if (response.status === 401 && token && !renewed && (await this.renew(token))) {
+      return this.request<T>(endpoint, options, true);
+    }
+    // Refused with a token made a moment ago: this answer is about the request
+    // (a wrong current password, say), not about the session.
+    if (response.status === 401 && !renewed) {
+      this.endSession();
       let detail = '';
       try {
         detail = (await response.json())?.detail || '';
@@ -135,19 +213,31 @@ class APIClient {
     }
 
     if (!response.ok) {
-      let detail = '';
+      let detail: unknown = '';
+      let code: string | undefined;
+      let capability: string | undefined;
       try {
         const body = await response.json();
-        detail = body?.detail || body?.message || '';
-        if (Array.isArray(detail)) detail = detail.map((d) => d.msg).join('; ');
+        detail = body?.detail ?? body?.message ?? '';
+        if (Array.isArray(detail)) detail = detail.map((d) => d?.msg ?? '').join('; ');
+        if (detail && typeof detail === 'object') {
+          const structured = detail as { code?: string; capability?: string; message?: string };
+          code = structured.code;
+          capability = structured.capability;
+          detail = structured.message || '';
+        }
       } catch {
         /* noop */
       }
-      throw new APIError(detail || `API error: ${response.status}`, response.status);
+      // Every screen would fail the same way. The sign-in page says why.
+      if (code === 'workspace_suspended' && token) this.endSession();
+      const fallback = response.status === 429 ? 'Too many requests. Wait a minute, then try again.' : `API error: ${response.status}`;
+      const message = typeof detail === 'string' && detail ? detail : fallback;
+      throw new APIError(message, response.status, code, capability);
     }
 
     if (response.status === 204) return undefined as T;
-    return response.json();
+    return JSON.parse(await response.text(), markUtc);
   }
 
   // ========================================================================
@@ -177,11 +267,20 @@ class APIClient {
         body: JSON.stringify(data),
       }),
     login: async (email: string, password: string) => {
-      const data = await this.request<AuthTypes.LoginResponse>('/auth/login', {
+      const data = await this.request<AuthTypes.LoginResponse | AuthTypes.PendingLogin>('/auth/login', {
         method: 'POST',
         body: JSON.stringify({ email, password }),
       });
-      this.setToken(data.access_token);
+      if ('access_token' in data) this.setToken(data.access_token, data.refresh_token);
+      return data;
+    },
+    /** Six digits are an authenticator code; anything else is a backup code. */
+    loginWithCode: async (pendingToken: string, code: string) => {
+      const data = await this.request<AuthTypes.LoginResponse>('/auth/login/2fa', {
+        method: 'POST',
+        body: JSON.stringify({ pending_token: pendingToken, code, use_backup_code: !/^\d{6}$/.test(code) }),
+      });
+      this.setToken(data.access_token, data.refresh_token);
       return data;
     },
     refresh: (data: AuthTypes.RefreshRequest) =>
@@ -190,8 +289,16 @@ class APIClient {
         body: JSON.stringify(data),
       }),
     logout: async () => {
-      await this.request<AuthTypes.LogoutResponse>('/auth/logout', { method: 'POST' });
-      this.setToken(null);
+      try {
+        const refreshToken = localStorage.getItem(REFRESH_TOKEN);
+        await this.request<AuthTypes.LogoutResponse>('/auth/logout', {
+          method: 'POST',
+          ...(refreshToken ? { body: JSON.stringify({ refresh_token: refreshToken }) } : {}),
+        });
+      } finally {
+        // Signing out must work here even when the server cannot be reached.
+        this.setToken(null);
+      }
     },
     verifyEmail: (data: AuthTypes.VerifyEmailRequest) =>
       this.request<MessageResponse>('/auth/verify-email', { method: 'POST', body: JSON.stringify(data) }),
@@ -228,16 +335,21 @@ class APIClient {
         method: 'PUT',
         body: JSON.stringify(data),
       }),
+    /** @deprecated Sign-in never checks these. Use `twoFactor`. */
     enableMfa: (data: AuthTypes.MFAEnableRequest) =>
-      this.request<AuthTypes.MFAEnableResponse>('/auth/mfa/enable', {
-        method: 'POST',
-        body: JSON.stringify(data),
-      }),
+      this.request<AuthTypes.MFAEnableResponse>('/auth/mfa/enable', { method: 'POST', body: JSON.stringify(data) }),
+    /** @deprecated Sign-in never checks these. Use `twoFactor`. */
     verifyMfa: (data: AuthTypes.MFAVerifyRequest) =>
-      this.request<AuthTypes.MFAVerifyResponse>('/auth/mfa/verify', {
-        method: 'POST',
-        body: JSON.stringify(data),
-      }),
+      this.request<AuthTypes.MFAVerifyResponse>('/auth/mfa/verify', { method: 'POST', body: JSON.stringify(data) }),
+    /** The codes that sign-in asks for. */
+    twoFactor: {
+      status: () => this.request<{ enabled: boolean; backup_codes_remaining: number }>('/auth/2fa/status'),
+      setup: () => this.request<{ secret: string; qr_code_data_url: string }>('/auth/2fa/setup', { method: 'POST' }),
+      enable: (code: string) =>
+        this.request<{ backup_codes: string[] }>('/auth/2fa/enable', { method: 'POST', body: JSON.stringify({ code }) }),
+      disable: (password: string) =>
+        this.request<{ enabled: boolean }>('/auth/2fa/disable', { method: 'POST', body: JSON.stringify({ password }) }),
+    },
     listApiKeys: () => this.request<AuthTypes.APIKey[]>('/auth/api-keys'),
     createApiKey: (data: AuthTypes.APIKeyCreateRequest) =>
       this.request<AuthTypes.APIKey>('/auth/api-keys', { method: 'POST', body: JSON.stringify(data) }),
@@ -268,7 +380,7 @@ class APIClient {
         method: 'POST',
         body: JSON.stringify(data),
       });
-      this.setToken(r.access_token);
+      this.setToken(r.access_token, r.refresh_token);
       return r;
     },
     getUserInfo: () => this.request<SsoTypes.SsoUserInfo>('/sso/userinfo'),
@@ -304,7 +416,7 @@ class APIClient {
   tenants = {
     health: () => this.request<HealthResponse>('/tenants/health'),
     list: (params?: Record<string, string>) =>
-      this.request<PaginatedResponse<TenantTypes.Tenant>>('/tenants/', { params }),
+      this.request<{ data: TenantTypes.Workspace[]; total: number }>('/tenants/', { params }),
     get: (tenantId: string) => this.request<TenantTypes.Tenant>(`/tenants/${tenantId}`),
     create: (data: TenantTypes.TenantCreateRequest) =>
       this.request<TenantTypes.Tenant>('/tenants/', { method: 'POST', body: JSON.stringify(data) }),
@@ -329,8 +441,8 @@ class APIClient {
         method: 'PUT',
         body: JSON.stringify(data),
       }),
-    getUsage: (tenantId: string) =>
-      this.request<TenantTypes.TenantUsage>(`/tenants/${tenantId}/usage`),
+    /** Rows counted now in the caller's own tenant. */
+    getUsage: () => this.request<TenantTypes.TenantUsage>('/tenants/current/usage'),
     getUsageHistory: (tenantId: string) =>
       this.request<TenantTypes.TenantUsageHistory>(`/tenants/${tenantId}/usage/history`),
   };
@@ -345,14 +457,16 @@ class APIClient {
       this.request<PaginatedResponse<UserTypes.User>>('/users/', { params }),
     get: (userId: string) => this.request<UserTypes.User>(`/users/${userId}`),
     create: (data: UserTypes.UserCreateRequest) =>
-      this.request<UserTypes.User>('/users/', { method: 'POST', body: JSON.stringify(data) }),
+      this.request<UserTypes.UserWithPassword>('/users/', { method: 'POST', body: JSON.stringify(data) }),
+    resetPassword: (userId: string) =>
+      this.request<UserTypes.UserWithPassword>(`/users/${userId}/password`, { method: 'POST' }),
     update: (userId: string, data: UserTypes.UserUpdateRequest) =>
       this.request<UserTypes.User>(`/users/${userId}`, {
         method: 'PUT',
         body: JSON.stringify(data),
       }),
     delete: (userId: string) =>
-      this.request<MessageResponse>(`/users/${userId}`, { method: 'DELETE' }),
+      this.request<UserTypes.User>(`/users/${userId}`, { method: 'DELETE' }),
     getActivity: (userId: string) =>
       this.request<UserTypes.UserActivity>(`/users/${userId}/activity`),
   };
@@ -405,28 +519,75 @@ class APIClient {
   // RESUMES SERVICE
   // ========================================================================
 
+  /** The signed-in person's own documents. Nobody else can read them. */
   resumes = {
-    health: () => this.request<HealthResponse>('/resumes/health'),
-    list: (params?: Record<string, string>) =>
-      this.request<ResumeTypes.ResumeListResponse>('/resumes/', { params }),
-    upload: (data: ResumeTypes.ResumeUploadRequest) =>
-      this.request<ResumeTypes.ResumeUploadResponse>('/resumes/', {
+    list: () => this.request<ResumeTypes.DocumentList>('/resumes/'),
+    upload: (file: File) => {
+      const body = new FormData();
+      body.append('file', file);
+      return this.request<ResumeTypes.Document>('/resumes/upload', { method: 'POST', body });
+    },
+    get: (id: string) => this.request<ResumeTypes.DocumentDetail>(`/resumes/${id}`),
+    remove: (id: string) =>
+      this.request<ResumeTypes.DeletionResult>(`/resumes/${id}`, { method: 'DELETE' }),
+    /** Call only after the person agreed to AI processing of this document. */
+    startExtraction: (id: string) =>
+      this.request<ResumeTypes.Extraction>(`/resumes/${id}/extractions`, {
         method: 'POST',
-        body: JSON.stringify(data),
+        body: JSON.stringify({ consent_to_ai_processing: true }),
       }),
-    uploadFile: (formData: FormData) =>
-      this.request<ResumeTypes.ResumeUploadResponse>('/resumes/upload', {
-        method: 'POST',
-        body: formData as any,
-        headers: {} as any,
-      }),
-    get: (resumeId: string) => this.request<ResumeTypes.ResumeDetail>(`/resumes/${resumeId}`),
-    getParsed: (resumeId: string) =>
-      this.request<ResumeTypes.ParsedResumeResponse>(`/resumes/${resumeId}/parsed`),
-    reparse: (resumeId: string) =>
-      this.request<ResumeTypes.ResumeReparseResponse>(`/resumes/${resumeId}/reparse`, {
+    getExtraction: (id: string, extractionId: string) =>
+      this.request<ResumeTypes.Extraction>(`/resumes/${id}/extractions/${extractionId}`),
+    cancelExtraction: (id: string, extractionId: string) =>
+      this.request<ResumeTypes.Extraction>(`/resumes/${id}/extractions/${extractionId}/cancel`, {
         method: 'POST',
       }),
+    reviewClaim: (id: string, claimId: string, review: ResumeTypes.ClaimReview) =>
+      this.request<ResumeTypes.Claim>(`/resumes/${id}/claims/${claimId}`, {
+        method: 'PATCH',
+        body: JSON.stringify(review),
+      }),
+  };
+
+  guides = {
+    ofJob: (jobId: string) => this.request<GuideTypes.OfJob>('/interview-guides', { params: { job_id: jobId } }),
+    start: (jobId: string, origin: 'ai' | 'person', language: 'en' | 'fr') =>
+      this.request<GuideTypes.Guide>('/interview-guides', { method: 'POST', body: JSON.stringify({ job_id: jobId, origin, language }) }),
+    edit: (id: string, questions: GuideTypes.Question[]) =>
+      this.request<GuideTypes.Guide>(`/interview-guides/${id}/questions`, { method: 'PUT', body: JSON.stringify({ questions }) }),
+    /** Sends the questions on the screen, so nobody approves something they did not see. */
+    approve: (id: string, questions: GuideTypes.Question[], acceptWarnings: boolean) =>
+      this.request<GuideTypes.Guide>(`/interview-guides/${id}/approve`, {
+        method: 'POST',
+        body: JSON.stringify({ questions, accept_warnings: acceptWarnings }),
+      }),
+    discard: (id: string) => this.request<void>(`/interview-guides/${id}`, { method: 'DELETE' }),
+  };
+
+  letters = {
+    waiting: () => this.request<LetterTypes.Waiting[]>('/decision-letters/waiting'),
+    create: (decisionId: string) =>
+      this.request<LetterTypes.Letter & { code: string }>('/decision-letters', { method: 'POST', body: JSON.stringify({ decision_id: decisionId }) }),
+    revoke: (id: string) => this.request<LetterTypes.Letter>(`/decision-letters/${id}/revoke`, { method: 'POST' }),
+    reply: (id: string, reply: string) =>
+      this.request<LetterTypes.Letter>(`/decision-letters/${id}/reply`, { method: 'POST', body: JSON.stringify({ reply }) }),
+    /** The next two need no account, only the code. */
+    open: (code: string) => this.request<LetterTypes.Open>('/decision-letters/open', { method: 'POST', body: JSON.stringify({ code }) }),
+    answer: (code: string, answer: string) =>
+      this.request<LetterTypes.Open>('/decision-letters/answer', { method: 'POST', body: JSON.stringify({ code, answer }) }),
+  };
+
+  shares = {
+    claims: () => this.request<ShareTypes.Claim[]>('/shares/claims'),
+    list: () => this.request<ShareTypes.Share[]>('/shares'),
+    create: (data: ShareTypes.Create) =>
+      this.request<ShareTypes.Share & { code: string }>('/shares', { method: 'POST', body: JSON.stringify(data) }),
+    revoke: (id: string) => this.request<ShareTypes.Share>(`/shares/${id}/revoke`, { method: 'POST' }),
+    open: (code: string) => this.request<ShareTypes.Opened>('/shares/open', { method: 'POST', body: JSON.stringify({ code }) }),
+  };
+
+  brain = {
+    status: () => this.request<{ available: boolean; reason: string | null }>('/brain/status'),
   };
 
   // ========================================================================
@@ -465,6 +626,34 @@ class APIClient {
   };
 
   // ========================================================================
+  // APPLICATIONS AND REVIEWS
+  // ========================================================================
+
+  applications = {
+    list: (params?: Record<string, string>) => this.request<ApplicationTypes.List>('/reviews', { params }),
+    get: (id: string) => this.request<ApplicationTypes.Detail>(`/reviews/${id}`),
+    ofCandidate: (candidateId: string) =>
+      this.request<{ data: ApplicationTypes.OfCandidate[] }>(`/candidates/${candidateId}/applications`),
+    add: (candidateId: string, jobId: string) =>
+      this.request<{ id: string }>(`/candidates/${candidateId}/apply`, {
+        method: 'POST',
+        body: JSON.stringify({ job_id: jobId }),
+      }),
+    /** Moves between open stages only. An offer, a hire or a rejection goes through `decide`. */
+    move: (candidateId: string, id: string, stage: ApplicationTypes.Stage) =>
+      this.request<unknown>(`/candidates/${candidateId}/applications/${id}/stage`, {
+        method: 'PUT',
+        body: JSON.stringify({ stage }),
+      }),
+    addEvidence: (id: string, data: ApplicationTypes.EvidenceCreate) =>
+      this.request<ApplicationTypes.Evidence>(`/reviews/${id}/evidence`, { method: 'POST', body: JSON.stringify(data) }),
+    removeEvidence: (id: string, evidenceId: string) =>
+      this.request<void>(`/reviews/${id}/evidence/${evidenceId}`, { method: 'DELETE' }),
+    decide: (id: string, data: ApplicationTypes.DecisionCreate) =>
+      this.request<ApplicationTypes.Decision>(`/reviews/${id}/decisions`, { method: 'POST', body: JSON.stringify(data) }),
+  };
+
+  // ========================================================================
   // INTERVIEWS SERVICE
   // ========================================================================
 
@@ -478,6 +667,16 @@ class APIClient {
       this.request<InterviewTypes.InterviewDetail>('/interviews/', {
         method: 'POST',
         body: JSON.stringify(data),
+      }),
+    update: (interviewId: string, data: InterviewTypes.InterviewUpdate) =>
+      this.request<{ id: string; updated: boolean }>(`/interviews/${interviewId}`, {
+        method: 'PUT',
+        body: JSON.stringify(data),
+      }),
+    cancel: (interviewId: string, reason: string) =>
+      this.request<{ id: string; status: string }>(`/interviews/${interviewId}/cancel`, {
+        method: 'POST',
+        body: JSON.stringify({ reason, notify_candidate: false }),
       }),
     start: (interviewId: string) =>
       this.request<InterviewTypes.InterviewDetail>(`/interviews/${interviewId}/start`, {
@@ -1095,6 +1294,14 @@ class APIClient {
       }),
     listMessages: (id: string) =>
       this.request<any>(`/support/tickets/${id}/messages`),
+  };
+
+  // Public: works without an account.
+  contact = {
+    send: (data: { name: string; email: string; organization?: string; intent: ContactIntent; message: string }) =>
+      this.request<{ id: string }>('/contact', { method: 'POST', body: JSON.stringify(data) }),
+    list: () => this.request<ContactMessage[]>('/contact'),
+    erase: (id: string) => this.request<void>(`/contact/${id}`, { method: 'DELETE' }),
   };
 
   // Deprecated aliases
@@ -1809,12 +2016,29 @@ class APIClient {
 }
 
 class APIError extends Error {
-  constructor(message: string, public status: number) {
+  constructor(
+    message: string,
+    public status: number,
+    /** Machine-readable code from the API, e.g. "capability_withheld". */
+    public code?: string,
+    /** The capability the API refuses to serve, when it says so. */
+    public capability?: string,
+  ) {
     super(message);
     this.name = 'APIError';
   }
 }
 
+/**
+ * The API answers 501 with `capability_withheld` when it has no real result.
+ * A screen must say "not available yet", not show zeroes or an error code.
+ */
+export function isWithheld(error: unknown): boolean {
+  return error instanceof APIError && (error.status === 501 || error.code === 'capability_withheld');
+}
+
 export const api = new APIClient();
 export { APIError };
 export type { APIClient };
+
+export type ContactIntent = 'pilot' | 'product' | 'privacy' | 'security' | 'other';

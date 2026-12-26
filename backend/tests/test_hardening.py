@@ -10,6 +10,7 @@ import gzip
 import json
 import time
 from typing import AsyncGenerator
+from uuid import uuid4
 
 import pytest
 import pytest_asyncio
@@ -41,6 +42,40 @@ async def client() -> AsyncGenerator[AsyncClient, None]:
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test", headers=_auth_headers()) as ac:
         yield ac
+
+
+async def _seed(model, **fields) -> str:
+    """Put one row in the database the app uses."""
+    from shared.core.database import async_session_factory
+
+    async with async_session_factory() as session:
+        row = model(id=str(uuid4()), **fields)
+        session.add(row)
+        await session.commit()
+        return row.id
+
+
+async def _seed_candidate(tenant_id: str = "default") -> str:
+    from shared.core.models.candidate import Candidate
+
+    return await _seed(Candidate, tenant_id=tenant_id, email=f"{uuid4().hex}@example.com", full_name="Seed Person")
+
+
+async def _seed_interview(client: AsyncClient) -> str:
+    from shared.core.models.recruitment import Job
+
+    job_id = await _seed(Job, tenant_id="default", title="Engineer", description="Build things")
+    resp = await client.post(
+        "/api/v1/interviews/",
+        json={
+            "candidate_id": await _seed_candidate(),
+            "job_id": job_id,
+            "interview_type": "technical",
+            "scheduled_at": "2035-03-01T10:00:00Z",
+        },
+    )
+    assert resp.status_code in (200, 201), resp.text
+    return resp.json()["id"]
 
 
 async def _login_token(ac: AsyncClient) -> str:
@@ -92,7 +127,7 @@ async def test_etag_set_on_cacheable_get(client: AsyncClient):
     assert "ETag" in resp.headers
     assert resp.headers["ETag"].startswith('W/"')
     assert "Cache-Control" in resp.headers
-    assert "max-age" in resp.headers["Cache-Control"]
+    assert resp.headers["Cache-Control"] == "private, no-cache"  # reused only after the API agrees
 
 
 @pytest.mark.asyncio
@@ -142,20 +177,11 @@ async def test_response_time_header_present(client: AsyncClient):
 
 @pytest.mark.asyncio
 async def test_compression_gzip_on_large_response(client: AsyncClient):
-    # The dashboard widgets endpoint aggregates many fields and is
-    # comfortably above 1 KB.  httpx decompresses automatically, so we
-    # verify compression by checking the Content-Encoding header.
-    resp = await client.get(
-        "/api/v1/dashboard/widgets", headers={"Accept-Encoding": "gzip"}
-    )
+    # The API description is always far above the 1 KB threshold.
+    resp = await client.get("/openapi.json", headers={"Accept-Encoding": "gzip"})
     assert resp.status_code == 200
     assert resp.headers.get("Content-Encoding") == "gzip"
-    # The body was decompressed by httpx; verify the decompressed size matches
-    # the Content-Length claim (after recompression the server reported the
-    # compressed length, but on the wire httpx has the decompressed bytes).
-    decompressed = resp.content
-    # Sanity: the response is JSON.
-    assert decompressed.startswith(b"{")
+    assert resp.content.startswith(b"{")  # httpx decompressed it
 
 
 @pytest.mark.asyncio
@@ -175,27 +201,24 @@ async def test_compression_skipped_without_accept_encoding(client: AsyncClient):
 
 
 @pytest.mark.asyncio
-async def test_dashboard_stats_shape(client: AsyncClient):
-    resp = await client.get("/api/v1/dashboard/stats")
-    assert resp.status_code == 200
-    body = resp.json()
-    assert body["total_candidates"] >= 1
-    assert "trends" in body
-    assert body["ai_accuracy"] > 0
+async def test_dashboard_stats_count_real_rows(client: AsyncClient):
+    tenant = f"t-{uuid4().hex[:8]}"
+    headers = _auth_headers(tenant)
+    empty = (await client.get("/api/v1/dashboard/stats", headers=headers)).json()
+    assert empty["total_candidates"] == 0
+    assert "ai_accuracy" not in empty  # it used to be invented
+    await _seed_candidate(tenant)
+    assert (await client.get("/api/v1/dashboard/stats", headers=headers)).json()["total_candidates"] == 1
 
 
 @pytest.mark.asyncio
 async def test_dashboard_stats_tenant_isolation(client: AsyncClient):
-    """Different tenants should get different deterministic stats."""
-    a = await client.get("/api/v1/dashboard/stats", headers={"X-Tenant-ID": "alpha"})
-    b = await client.get("/api/v1/dashboard/stats", headers={"X-Tenant-ID": "beta"})
-    assert a.status_code == 200 and b.status_code == 200
-    # At least one numeric field should differ.
-    differ = (
-        a.json()["total_candidates"] != b.json()["total_candidates"]
-        or a.json()["open_jobs"] != b.json()["open_jobs"]
-    )
-    assert differ
+    """The tenant comes from the token. A header cannot point at another one."""
+    tenant, other = (f"t-{uuid4().hex[:8]}" for _ in range(2))
+    await _seed_candidate(tenant)
+    resp = await client.get("/api/v1/dashboard/stats", headers={**_auth_headers(other), "X-Tenant-ID": tenant})
+    assert resp.status_code == 200
+    assert resp.json()["total_candidates"] == 0
 
 
 @pytest.mark.asyncio
@@ -260,17 +283,12 @@ async def test_dashboard_widgets_single_shot(client: AsyncClient):
 
 @pytest.mark.asyncio
 async def test_candidate_timeline(client: AsyncClient):
-    token = await _login_token(client)
-    headers = {"Authorization": f"Bearer {token}"} if token else {}
-    resp = await client.get("/api/v1/candidates/c_123/timeline", headers=headers)
+    candidate_id = await _seed_candidate()
+    resp = await client.get(f"/api/v1/candidates/{candidate_id}/timeline")
     assert resp.status_code == 200
-    body = resp.json()
-    assert body["candidate_id"] == "c_123"
-    assert isinstance(body["events"], list)
-    assert body["total"] >= 1
-    # Events should be chronologically ordered.
-    timestamps = [e["timestamp"] for e in body["events"]]
-    assert timestamps == sorted(timestamps)
+    assert resp.json()["candidate_id"] == candidate_id
+    assert resp.json()["events"] == []  # nothing happened yet, and nothing is made up
+    assert (await client.get("/api/v1/candidates/c_123/timeline")).status_code == 404
 
 
 @pytest.mark.asyncio
@@ -282,27 +300,11 @@ async def test_candidate_timeline_limit_validation(client: AsyncClient):
 
 
 @pytest.mark.asyncio
-async def test_candidate_score(client: AsyncClient):
-    token = await _login_token(client)
-    headers = {"Authorization": f"Bearer {token}"} if token else {}
-    resp = await client.get("/api/v1/candidates/c_123/score", headers=headers)
-    assert resp.status_code == 200
-    body = resp.json()
-    assert body["candidate_id"] == "c_123"
-    assert 0 <= body["overall_score"] <= 1
-    assert len(body["breakdown"]) >= 3
-    weights = sum(b["weight"] for b in body["breakdown"])
-    assert 0.9 <= weights <= 1.1
-    assert body["model_version"]
-
-
-@pytest.mark.asyncio
-async def test_candidate_score_with_job(client: AsyncClient):
-    token = await _login_token(client)
-    headers = {"Authorization": f"Bearer {token}"} if token else {}
-    resp = await client.get("/api/v1/candidates/c_123/score?job_id=j_abc", headers=headers)
-    assert resp.status_code == 200
-    assert resp.json()["candidate_id"] == "c_123"
+async def test_candidate_score_is_withheld(client: AsyncClient):
+    """No model scores a person; the old invented score must not come back."""
+    for query in ("", "?job_id=j_abc"):
+        resp = await client.get(f"/api/v1/candidates/c_123/score{query}")
+        assert resp.status_code == 501
 
 
 # ────────────────────────────────────────────────────────────────────────────
@@ -343,15 +345,7 @@ async def test_job_pipeline(client: AsyncClient):
 @pytest.mark.asyncio
 async def test_job_analytics(client: AsyncClient):
     resp = await client.get("/api/v1/jobs/j_123/analytics")
-    assert resp.status_code in (200, 404)
-    if resp.status_code == 200:
-        body = resp.json()
-        assert body["job_id"] == "j_123"
-        assert body["views"] > 0
-        assert body["applies"] > 0
-        assert 0 < body["conversion_rate"] <= 1
-        assert "source_breakdown" in body
-        assert "top_skills" in body
+    assert resp.status_code == 501  # the figures came from a hash of the job id
 
 
 # ────────────────────────────────────────────────────────────────────────────
@@ -361,14 +355,14 @@ async def test_job_analytics(client: AsyncClient):
 
 @pytest.mark.asyncio
 async def test_interview_reschedule(client: AsyncClient):
+    interview_id = await _seed_interview(client)
     resp = await client.post(
-        "/api/v1/interviews/i1/reschedule",
-        json={"scheduled_at": "2025-03-01T10:00:00Z", "reason": "panel conflict"},
+        f"/api/v1/interviews/{interview_id}/reschedule",
+        json={"scheduled_at": "2035-04-01T10:00:00Z", "reason": "panel conflict"},
     )
-    assert resp.status_code == 200
+    assert resp.status_code == 200, resp.text
     body = resp.json()
-    assert body["id"] == "i1"
-    assert body["new_scheduled_at"] == "2025-03-01T10:00:00Z"
+    assert body["id"] == interview_id
     assert body["rescheduled"] is True
     assert body["reason"] == "panel conflict"
 
@@ -383,16 +377,13 @@ async def test_interview_reschedule_invalid_iso(client: AsyncClient):
 
 
 @pytest.mark.asyncio
-async def test_interview_cancel(client: AsyncClient):
-    resp = await client.post(
-        "/api/v1/interviews/i1/cancel",
-        json={"reason": "candidate withdrew", "notify_candidate": True},
-    )
-    assert resp.status_code == 200
-    body = resp.json()
-    assert body["id"] == "i1"
-    assert body["status"] == "cancelled"
-    assert body["reason"] == "candidate withdrew"
+async def test_interview_cancel_once(client: AsyncClient):
+    url = f"/api/v1/interviews/{await _seed_interview(client)}/cancel"
+    resp = await client.post(url, json={"reason": "candidate withdrew"})
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["status"] == "cancelled"
+    assert resp.json()["reason"] == "candidate withdrew"
+    assert (await client.post(url, json={"reason": "again"})).status_code == 409
 
 
 @pytest.mark.asyncio
@@ -402,22 +393,6 @@ async def test_interview_cancel_requires_reason(client: AsyncClient):
         json={"reason": ""},
     )
     assert resp.status_code == 422
-
-
-@pytest.mark.asyncio
-async def test_interview_cancel_idempotent_409(client: AsyncClient):
-    # First call cancels
-    first = await client.post(
-        "/api/v1/interviews/i2/cancel",
-        json={"reason": "duplicate"},
-    )
-    assert first.status_code == 200
-    # Second call should 409 since the in-memory state now says cancelled
-    second = await client.post(
-        "/api/v1/interviews/i2/cancel",
-        json={"reason": "again"},
-    )
-    assert second.status_code == 409
 
 
 # ────────────────────────────────────────────────────────────────────────────
@@ -439,13 +414,13 @@ async def test_interview_list_pagination_envelope(client: AsyncClient):
 
 @pytest.mark.asyncio
 async def test_interview_list_link_header(client: AsyncClient):
+    for _ in range(2):
+        await _seed_interview(client)
     resp = await client.get("/api/v1/interviews/?limit=1&offset=0")
     assert resp.status_code == 200
-    # Link header should advertise the first/next/last navigation.
     link = resp.headers.get("Link", "")
-    assert 'rel="first"' in link
-    assert 'rel="next"' in link
-    assert 'rel="last"' in link
+    for rel in ("first", "next", "last"):
+        assert f'rel="{rel}"' in link
 
 
 # ────────────────────────────────────────────────────────────────────────────
@@ -891,11 +866,6 @@ async def test_interview_list_total_count_header(client: AsyncClient):
 @pytest.mark.asyncio
 async def test_compression_response_smaller_than_original(client: AsyncClient):
     """After gzip, the wire size must be smaller than the raw payload."""
-    resp = await client.get(
-        "/api/v1/dashboard/widgets", headers={"Accept-Encoding": "gzip"}
-    )
+    resp = await client.get("/openapi.json", headers={"Accept-Encoding": "gzip"})
     assert resp.headers.get("Content-Encoding") == "gzip"
-    # The Content-Length on the wire is the *compressed* size.
-    wire_len = int(resp.headers["Content-Length"])
-    # Decompressed body (httpx already did this) should be larger.
-    assert len(resp.content) > wire_len
+    assert len(resp.content) > int(resp.headers["Content-Length"])

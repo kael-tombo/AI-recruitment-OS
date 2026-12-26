@@ -1,239 +1,306 @@
-"""Resume Service — Resume upload, parsing, and re-parsing.
+"""Resume Service: a person's own documents, and AI claims they review.
 
-Real PDF and DOCX parsing is performed by ``parser.parse_resume`` and the
-structured output is stored in memory so subsequent ``/parsed`` reads return
-the same data instead of canned placeholders.
+Only the uploader can read a document. Nothing here is visible to a recruiter
+until a sharing flow with explicit consent exists.
 """
 from __future__ import annotations
 
-import uuid
+import asyncio
+import hashlib
 from datetime import datetime, timezone
-from typing import Any
+from typing import Annotated, Literal
 
-from fastapi import APIRouter, File, Form, HTTPException, UploadFile
-from pydantic import BaseModel, Field
+from fastapi import APIRouter, Depends, File, HTTPException, Response, UploadFile
+from pydantic import BaseModel, Field, model_validator
+from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import defer
 
-from apps.resume_service.parser import parse_resume
+from apps.brain_service.main import optional_brain_client, require_brain_client
+from shared.auth.dependencies import require_authenticated_user
+from shared.brain import BrainClient, BrainError
+from shared.core.database import get_db_dependency
+from shared.core.models.resume_intelligence import (
+    ResumeClaim,
+    ResumeDocument,
+    ResumeExtraction,
+    ReviewStatus,
+    TextStatus,
+)
+from shared.middleware.rate_limit import rate_limit_ai
+from shared.resume_intelligence import service
+from shared.resume_intelligence.documents import MAX_FILE_BYTES, DocumentRejected, read_document
 
+router = APIRouter()
+MAX_DOCUMENTS_PER_PERSON = 20
 
-# ── In-Memory Store ─────────────────────────────────────────────────────────────
+Db = Annotated[AsyncSession, Depends(get_db_dependency)]
+User = Annotated[dict, Depends(require_authenticated_user)]
 
-_resumes: dict[str, dict[str, Any]] = {}
-_parsed: dict[str, dict[str, Any]] = {}
-
-
-# ── Request Models ──────────────────────────────────────────────────────────────
-
-class ResumeUploadRequest(BaseModel):
-    file_name: str = Field(..., description="Original file name")
-    mime_type: str = Field(default="application/pdf", description="MIME type")
-    file_size: int = Field(default=0, description="File size in bytes")
-    candidate_id: str | None = Field(None, description="Associated candidate ID")
-
-
-# ── Response Models ─────────────────────────────────────────────────────────────
 
 class HealthResponse(BaseModel):
     status: str = "healthy"
     service: str = "resume"
 
 
-class ResumeUploadResponse(BaseModel):
+class DocumentView(BaseModel):
     id: str
     file_name: str
-    status: str = "uploaded"
-    created: bool = True
-    parsing_confidence: float = 0.0
-    extracted_email: str | None = None
+    content_type: str
+    size_bytes: int
+    text_status: str
+    created_at: datetime
 
 
-class ResumeDetailResponse(BaseModel):
+class ExtractionView(BaseModel):
     id: str
-    file_name: str
+    document_id: str
     status: str
-    mime_type: str
-    file_size: int
-    candidate_id: str | None
-    created_at: str
+    error: str | None
+    input_tokens: int | None
+    output_tokens: int | None
+    cost_usd: float | None
+    waiting_until: datetime | None
+    created_at: datetime
+    finished_at: datetime | None
 
 
-class ContactInfo(BaseModel):
-    email: str | None = None
-    phone: str | None = None
+class ClaimView(BaseModel):
+    id: str
+    kind: str
+    label: str
+    organization: str | None
+    period: str | None
+    normalized_skill: str | None
+    quote: str
+    evidence_status: str
+    review_status: str
+    corrected_label: str | None
+    reviewed_at: datetime | None
 
 
-class ExperienceEntry(BaseModel):
-    title: str
-    company: str
-    years: int
+class DocumentDetail(DocumentView):
+    extraction: ExtractionView | None = None
+    claims: list[ClaimView] = []
 
 
-class ParsedSections(BaseModel):
-    contact: ContactInfo
-    summary: str | None = None
-    experience: list[ExperienceEntry] = []
-    skills: list[str] = []
-    raw_sections: dict[str, str] = {}
-
-
-class ParsedResumeResponse(BaseModel):
-    resume_id: str
-    sections: ParsedSections
-    parsing_confidence: float
-    text_preview: str | None = None
-
-
-class ResumeReparseResponse(BaseModel):
-    resume_id: str
-    status: str = "reparsing"
-
-
-class ResumeListResponse(BaseModel):
-    data: list[ResumeDetailResponse]
+class DocumentList(BaseModel):
+    data: list[DocumentView]
     total: int
 
 
-# ── Helpers ─────────────────────────────────────────────────────────────────────
+class ExtractionRequest(BaseModel):
+    # Sending a resume to an AI provider needs a deliberate yes each time.
+    consent_to_ai_processing: Literal[True]
 
 
-def _extract_skills_from_sections(sections: dict[str, str]) -> list[str]:
-    """Pick out a list of skills from the Skills section (comma- or pipe-separated)."""
-    raw = sections.get("Skills") or sections.get("Technical Skills") or sections.get("Core Competencies") or ""
-    if not raw:
-        return []
-    parts: list[str] = []
-    for chunk in raw.replace("|", ",").split(","):
-        s = chunk.strip().strip("•").strip()
-        if s and len(s) < 60 and s.lower() not in {p.lower() for p in parts}:
-            parts.append(s)
-    return parts[:50]
+class ClaimReview(BaseModel):
+    decision: Literal["accepted", "corrected", "rejected"]
+    corrected_label: str | None = Field(default=None, min_length=1, max_length=200)
+
+    @model_validator(mode="after")
+    def _correction_has_text(self) -> ClaimReview:
+        if (self.decision == "corrected") != bool(self.corrected_label and self.corrected_label.strip()):
+            raise ValueError("corrected_label is required for a correction, and only for a correction")
+        return self
 
 
-def _build_parsed_sections(parsed: dict[str, Any]) -> ParsedSections:
-    raw = parsed.get("sections", {}) or {}
-    return ParsedSections(
-        contact=ContactInfo(email=parsed.get("email"), phone=parsed.get("phone")),
-        summary=(raw.get("Summary") or raw.get("Objective") or raw.get("Profile") or "").strip() or None,
-        skills=_extract_skills_from_sections(raw),
-        raw_sections={k: v[:500] for k, v in raw.items()},
+class DeletionResult(BaseModel):
+    deleted: bool = True
+    remaining_copies: int
+    message: str
+
+
+def _view(model: type[BaseModel], row: object) -> BaseModel:
+    return model.model_validate(row, from_attributes=True)
+
+
+async def _own_document(db: AsyncSession, document_id: str, user: dict, *, with_text: bool = False) -> ResumeDocument:
+    stmt = select(ResumeDocument).where(
+        ResumeDocument.id == document_id,
+        ResumeDocument.tenant_id == user["tenant_id"],
+        ResumeDocument.owner_user_id == user["id"],
     )
+    stmt = stmt.options(defer(ResumeDocument.content))
+    if not with_text:
+        stmt = stmt.options(defer(ResumeDocument.text))
+    document = (await db.execute(stmt)).scalar_one_or_none()
+    if document is None:
+        raise HTTPException(status_code=404, detail="Resume not found")
+    return document
 
 
-# ── Router ──────────────────────────────────────────────────────────────────────
+async def _own_extraction(db: AsyncSession, document_id: str, extraction_id: str, user: dict) -> ResumeExtraction:
+    await _own_document(db, document_id, user)
+    extraction = await db.get(ResumeExtraction, extraction_id)
+    if extraction is None or extraction.document_id != document_id:
+        raise HTTPException(status_code=404, detail="Extraction not found")
+    return extraction
 
-router = APIRouter()
+
+def _tenant(user: dict) -> str:
+    if not user["tenant_id"]:
+        raise HTTPException(status_code=403, detail="This account does not belong to a workspace")
+    return user["tenant_id"]
 
 
-@router.get("/health", response_model=HealthResponse, tags=["Resumes"], summary="Resume service health check")
-async def health():
+@router.get("/health", response_model=HealthResponse)
+async def health() -> HealthResponse:
     return HealthResponse()
 
 
-@router.post("/", response_model=ResumeUploadResponse, tags=["Resumes"], summary="Upload resume (metadata-only)",
-             description="Register a resume by metadata only. Use ``POST /upload`` to upload a real file.")
-async def upload_resume(data: ResumeUploadRequest):
-    resume_id = f"r_{uuid.uuid4().hex[:12]}"
-    now = datetime.now(timezone.utc).isoformat()
-    _resumes[resume_id] = {
-        "id": resume_id,
-        "file_name": data.file_name,
-        "mime_type": data.mime_type,
-        "file_size": data.file_size,
-        "candidate_id": data.candidate_id,
-        "status": "registered",
-        "created_at": now,
-    }
-    return ResumeUploadResponse(id=resume_id, file_name=data.file_name)
+@router.post("/upload", response_model=DocumentView, status_code=201, summary="Upload a resume")
+async def upload(db: Db, user: User, response: Response, file: UploadFile = File(...)) -> BaseModel:
+    """The same file uploaded twice by the same person returns the first document."""
+    tenant_id = _tenant(user)
+    content = await file.read(MAX_FILE_BYTES + 1)
+    name = (file.filename or "resume").replace("\\", "/").rsplit("/", 1)[-1][:255]
+    try:
+        parsed = await asyncio.to_thread(read_document, content, name)
+    except DocumentRejected as exc:
+        raise HTTPException(status_code=exc.status, detail={"code": exc.code, "message": exc.message}) from exc
+
+    digest = hashlib.sha256(content).hexdigest()
+    mine = (ResumeDocument.tenant_id == tenant_id, ResumeDocument.owner_user_id == user["id"])
+    same_file = select(ResumeDocument).where(*mine, ResumeDocument.sha256 == digest)
+    existing = (await db.execute(same_file)).scalar_one_or_none()
+    if existing:
+        response.status_code = 200
+        return _view(DocumentView, existing)
+    if (await db.execute(select(func.count()).select_from(ResumeDocument).where(*mine))).scalar_one() >= MAX_DOCUMENTS_PER_PERSON:
+        raise HTTPException(status_code=409, detail="Delete an older resume before you upload another one.")
+    document = ResumeDocument(
+        tenant_id=tenant_id,
+        owner_user_id=user["id"],
+        file_name=name,
+        content_type=parsed.content_type,
+        size_bytes=len(content),
+        sha256=digest,
+        content=content,
+        text=parsed.text,
+        text_status=(TextStatus.EXTRACTED if parsed.has_text else TextStatus.NO_TEXT).value,
+    )
+    db.add(document)
+    try:
+        await db.commit()
+    except IntegrityError:  # the same file arrived twice at the same moment
+        await db.rollback()
+        document = (await db.execute(same_file)).scalar_one()
+        response.status_code = 200
+    return _view(DocumentView, document)
+
+
+@router.get("/", response_model=DocumentList, summary="My resumes")
+async def list_documents(db: Db, user: User) -> DocumentList:
+    stmt = (
+        select(ResumeDocument)
+        .where(ResumeDocument.tenant_id == user["tenant_id"], ResumeDocument.owner_user_id == user["id"])
+        .options(defer(ResumeDocument.content), defer(ResumeDocument.text))
+        .order_by(ResumeDocument.created_at.desc())
+    )
+    rows = [_view(DocumentView, row) for row in (await db.execute(stmt)).scalars()]
+    return DocumentList(data=rows, total=len(rows))
+
+
+@router.get("/{document_id}", response_model=DocumentDetail, summary="A resume, its latest extraction and claims")
+async def get_document(document_id: str, db: Db, user: User) -> DocumentDetail:
+    document = await _own_document(db, document_id, user)
+    latest = await db.execute(
+        select(ResumeExtraction)
+        .where(ResumeExtraction.document_id == document_id)
+        .order_by(ResumeExtraction.created_at.desc())
+        .limit(1)
+    )
+    extraction = latest.scalar_one_or_none()
+    claims: list[BaseModel] = []
+    if extraction:
+        stmt = select(ResumeClaim).where(ResumeClaim.extraction_id == extraction.id).order_by(ResumeClaim.position)
+        claims = [_view(ClaimView, row) for row in (await db.execute(stmt)).scalars()]
+    return DocumentDetail(
+        **_view(DocumentView, document).model_dump(),
+        extraction=_view(ExtractionView, extraction) if extraction else None,
+        claims=claims,
+    )
+
+
+@router.delete("/{document_id}", response_model=DeletionResult, summary="Delete a resume and everything derived from it")
+async def delete_document(
+    document_id: str, db: Db, user: User, client: BrainClient | None = Depends(optional_brain_client)
+) -> DeletionResult:
+    document = await _own_document(db, document_id, user)
+    remaining = await service.delete_document(db, client, document)
+    message = "The resume and its claims were deleted."
+    if remaining:
+        message += (
+            " The text that was sent for AI processing, without contact details, is still held by the AI platform."
+            " Its erasure has been recorded as pending."
+        )
+    return DeletionResult(remaining_copies=remaining, message=message)
 
 
 @router.post(
-    "/upload",
-    response_model=ResumeUploadResponse,
-    tags=["Resumes"],
-    summary="Upload a resume file (multipart)",
-    description=(
-        "Accepts a PDF, DOCX, or TXT file via multipart form-data.  The file "
-        "is parsed immediately with PyMuPDF (PDF) or python-docx (DOCX) and "
-        "the structured output is stored for later retrieval via "
-        "``GET /{id}/parsed``."
-    ),
+    "/{document_id}/extractions",
+    response_model=ExtractionView,
+    status_code=202,
+    summary="Extract claims with AI",
+    dependencies=[Depends(rate_limit_ai())],
 )
-async def upload_resume_file(
-    file: UploadFile = File(..., description="Resume file (PDF, DOCX, or TXT)"),
-    candidate_id: str | None = Form(None, description="Optional candidate id to associate with this resume"),
-):
-    if not file or not file.filename:
-        raise HTTPException(status_code=400, detail="No file provided")
-
-    contents = await file.read()
-    if not contents:
-        raise HTTPException(status_code=400, detail="Uploaded file is empty")
-    if len(contents) > 20 * 1024 * 1024:
-        raise HTTPException(status_code=413, detail="File too large (max 20MB)")
-
-    parsed = parse_resume(contents, mime_type=file.content_type or "", filename=file.filename)
-    parsed_dict = parsed.to_dict()
-
-    resume_id = f"r_{uuid.uuid4().hex[:12]}"
-    now = datetime.now(timezone.utc).isoformat()
-    _resumes[resume_id] = {
-        "id": resume_id,
-        "file_name": file.filename,
-        "mime_type": file.content_type or "application/octet-stream",
-        "file_size": len(contents),
-        "candidate_id": candidate_id,
-        "status": "parsed" if parsed.confidence > 0 else "stored",
-        "created_at": now,
-    }
-    _parsed[resume_id] = parsed_dict
-
-    return ResumeUploadResponse(
-        id=resume_id,
-        file_name=file.filename,
-        status=_resumes[resume_id]["status"],
-        created=True,
-        parsing_confidence=parsed.confidence,
-        extracted_email=parsed.email,
-    )
+async def start_extraction(
+    document_id: str,
+    _consent: ExtractionRequest,
+    db: Db,
+    user: User,
+    client: BrainClient = Depends(require_brain_client),
+) -> BaseModel:
+    document = await _own_document(db, document_id, user, with_text=True)
+    try:
+        extraction, created = await service.request_extraction(db, document, user["id"])
+    except service.ExtractionNotAllowed as exc:
+        raise HTTPException(status_code=422, detail={"code": "no_text", "message": str(exc)}) from exc
+    if created:
+        extraction = await service.advance(db, client, extraction.id) or extraction
+    return _view(ExtractionView, extraction)
 
 
-@router.get("/", response_model=ResumeListResponse, tags=["Resumes"], summary="List all resumes")
-async def list_resumes():
-    items = [ResumeDetailResponse(**r) for r in _resumes.values()]
-    return ResumeListResponse(data=items, total=len(items))
+@router.get("/{document_id}/extractions/{extraction_id}", response_model=ExtractionView, summary="Extraction progress")
+async def get_extraction(
+    document_id: str,
+    extraction_id: str,
+    db: Db,
+    user: User,
+    client: BrainClient | None = Depends(optional_brain_client),
+) -> BaseModel:
+    extraction = await _own_extraction(db, document_id, extraction_id, user)
+    if client is not None and service.due_for_check(extraction):
+        extraction = await service.advance(db, client, extraction_id) or extraction
+    return _view(ExtractionView, extraction)
 
 
-@router.get("/{resume_id}", response_model=ResumeDetailResponse, tags=["Resumes"], summary="Get resume metadata")
-async def get_resume(resume_id: str):
-    if resume_id not in _resumes:
-        raise HTTPException(status_code=404, detail="Resume not found")
-    return ResumeDetailResponse(**_resumes[resume_id])
+@router.post("/{document_id}/extractions/{extraction_id}/cancel", response_model=ExtractionView, summary="Cancel an extraction")
+async def cancel_extraction(
+    document_id: str,
+    extraction_id: str,
+    db: Db,
+    user: User,
+    client: BrainClient | None = Depends(optional_brain_client),
+) -> BaseModel:
+    extraction = await _own_extraction(db, document_id, extraction_id, user)
+    try:
+        extraction = await service.cancel(db, client, extraction_id) or extraction
+    except BrainError as exc:
+        raise HTTPException(status_code=503, detail={"code": "ai_unavailable", "message": str(exc)}) from exc
+    return _view(ExtractionView, extraction)
 
 
-@router.get("/{resume_id}/parsed", response_model=ParsedResumeResponse, tags=["Resumes"], summary="Get parsed resume data",
-            description="Retrieve the structured parse of a previously uploaded resume.")
-async def get_parsed_resume(resume_id: str):
-    if resume_id not in _resumes:
-        raise HTTPException(status_code=404, detail="Resume not found")
-    if resume_id not in _parsed:
-        raise HTTPException(
-            status_code=409,
-            detail="Resume was registered but no file was uploaded; POST a file to /upload first.",
-        )
-    parsed = _parsed[resume_id]
-    return ParsedResumeResponse(
-        resume_id=resume_id,
-        sections=_build_parsed_sections(parsed),
-        parsing_confidence=parsed.get("confidence", 0.0),
-        text_preview=parsed.get("text_preview"),
-    )
-
-
-@router.post("/{resume_id}/reparse", response_model=ResumeReparseResponse, tags=["Resumes"], summary="Re-parse resume",
-             description=("Triggers a re-parse of the stored resume.  Since we currently "
-                          "do not persist raw file bytes, the original parse is returned."))
-async def reparse_resume(resume_id: str):
-    if resume_id not in _resumes:
-        raise HTTPException(status_code=404, detail="Resume not found")
-    _resumes[resume_id]["status"] = "reparsed"
-    return ResumeReparseResponse(resume_id=resume_id)
+@router.patch("/{document_id}/claims/{claim_id}", response_model=ClaimView, summary="Accept, correct or reject a claim")
+async def review_claim(document_id: str, claim_id: str, review: ClaimReview, db: Db, user: User) -> BaseModel:
+    await _own_document(db, document_id, user)
+    claim = await db.get(ResumeClaim, claim_id)
+    if claim is None or claim.document_id != document_id:
+        raise HTTPException(status_code=404, detail="Claim not found")
+    claim.review_status = ReviewStatus(review.decision).value
+    claim.corrected_label = review.corrected_label.strip() if review.corrected_label else None
+    claim.reviewed_at = datetime.now(timezone.utc).replace(tzinfo=None)
+    await db.commit()
+    return _view(ClaimView, claim)

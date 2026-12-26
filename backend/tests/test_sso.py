@@ -374,6 +374,21 @@ async def test_callback_links_existing_user_with_matching_email(
 
 
 @pytest.mark.asyncio
+async def test_callback_refuses_a_suspended_account(client: AsyncClient, engine):
+    existing = await _seed_user(engine, tenant_id="default", email="mock.google@example.com")
+    factory = async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
+    async with factory() as session:
+        (await session.get(User, existing.id)).status = UserStatus.SUSPENDED
+        await session.commit()
+
+    login = (await client.get("/api/v1/sso/google/login", headers=_auth("default", "u1"))).json()
+    code = login["authorization_url"].split("code=", 1)[1].split("&", 1)[0]
+    r = await client.get("/api/v1/sso/google/callback", params={"code": code, "state": login["state"]})
+    assert r.status_code == 403
+    assert "access_token" not in r.text
+
+
+@pytest.mark.asyncio
 async def test_second_provider_links_existing_user(
     client: AsyncClient, engine
 ):

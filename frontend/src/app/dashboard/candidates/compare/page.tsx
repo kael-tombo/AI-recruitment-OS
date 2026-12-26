@@ -4,7 +4,7 @@ import { useEffect, useState, Suspense } from 'react';
 import { useSearchParams, useRouter } from 'next/navigation';
 import { ArrowLeft, X, Award, Briefcase, GraduationCap, MapPin, Mail, Phone, Star, GitCompare } from 'lucide-react';
 import { api } from '@/services/api/client';
-import { useLocaleStore, translate, interpolate } from '@/stores/locale-store';
+import { useLocaleStore, translator, interpolate } from '@/stores/locale-store';
 import Link from 'next/link';
 
 interface Candidate {
@@ -29,7 +29,7 @@ function CompareContent() {
   const searchParams = useSearchParams();
   const router = useRouter();
   const locale = useLocaleStore((s) => s.locale);
-  const t = (key: string, fb?: string) => translate(locale, key, fb);
+  const t = translator(locale);
   const idsParam = searchParams.get('ids') || '';
   const ids = idsParam.split(',').filter(Boolean).slice(0, 4);
 

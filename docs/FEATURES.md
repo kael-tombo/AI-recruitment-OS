@@ -137,10 +137,7 @@ Message types:
 
 ### Real-Time Collaboration
 
-- **WebSocket-Powered**: All real-time features use WebSocket connections
-- **Live Cursors**: See other participants' cursor positions
-- **Instant Updates**: Changes propagate immediately to all participants
-- **Session State**: Persistent session state across reconnections
+Not available. The shared editing rooms are withheld (501).
 
 ### Responsive Design
 

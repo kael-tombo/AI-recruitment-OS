@@ -4,18 +4,9 @@ import { useState, useId, useRef, useEffect, useCallback, KeyboardEvent } from '
 import { X, Plus } from 'lucide-react';
 import { Button, InputField, TextareaField, SelectField, TagInput, type TagInputTag } from '@/components';
 import type { Locale } from '@/stores/locale-store';
-import { translate } from '@/stores/locale-store';
-
-const STATUS_OPTIONS_BASE = [
-  { value: 'new', labelKey: 'candidates.statuses.new' },
-  { value: 'active', labelKey: 'candidates.statuses.active' },
-  { value: 'screening', labelKey: 'candidates.statuses.screening' },
-  { value: 'ppe', labelKey: 'candidates.statuses.ppe' },
-  { value: 'interviewing', labelKey: 'candidates.statuses.interviewing' },
-  { value: 'offer', labelKey: 'candidates.statuses.offer' },
-  { value: 'hired', labelKey: 'candidates.statuses.hired' },
-  { value: 'rejected', labelKey: 'candidates.statuses.rejected' },
-] as const;
+import { translator } from '@/stores/locale-store';
+import { pick } from '@/lib/registry';
+import { OPEN_STATUSES, STATUS_NOTE, statusName } from '@/lib/candidates';
 
 export interface CandidateFormValues {
   full_name: string;
@@ -183,7 +174,7 @@ function SkillInput({ id, value, onChange, placeholder, disabled, ariaLabel }: S
 }
 
 export function CandidateForm({ initial, submitting, onSubmit, onCancel, locale }: CandidateFormProps) {
-  const t = (key: string, fb?: string) => translate(locale, key, fb);
+  const t = translator(locale);
 
   const fullNameId = useId();
   const emailId = useId();
@@ -204,7 +195,7 @@ export function CandidateForm({ initial, submitting, onSubmit, onCancel, locale 
   const [experienceYears, setExperienceYears] = useState<string>(
     initial && initial.experience_years != null ? String(initial.experience_years) : ''
   );
-  const [status, setStatus] = useState<string>(toInitialString(initial?.status) || 'active');
+  const [status, setStatus] = useState<string>(toInitialString(initial?.status) || 'new');
   const [notes, setNotes] = useState<string>(toInitialString(initial?.notes));
 
   const [errors, setErrors] = useState<Partial<Record<keyof CandidateFormValues, string>>>({});
@@ -220,7 +211,7 @@ export function CandidateForm({ initial, submitting, onSubmit, onCancel, locale 
     setExperienceYears(
       initial && initial.experience_years != null ? String(initial.experience_years) : ''
     );
-    setStatus(toInitialString(initial?.status) || 'active');
+    setStatus(toInitialString(initial?.status) || 'new');
     setNotes(toInitialString(initial?.notes));
     setErrors({});
     setFormError(null);
@@ -264,15 +255,17 @@ export function CandidateForm({ initial, submitting, onSubmit, onCancel, locale 
         .filter((t) => t.name.length > 0),
       experience_years:
         experienceYears.trim() === '' ? 0 : Math.max(0, Math.floor(Number(experienceYears))),
-      status: status || 'active',
+      status: status || 'new',
       notes: notes.trim(),
     };
     onSubmit(payload);
   };
 
-  const statusOptions = STATUS_OPTIONS_BASE.map((o) => ({
-    value: o.value,
-    label: t(o.labelKey, o.value.charAt(0).toUpperCase() + o.value.slice(1)),
+  // The API ignores a status on creation, and an edit sends the current one back unchanged.
+  const current = initial?.status;
+  const statusOptions = [...OPEN_STATUSES, ...(current && !OPEN_STATUSES.includes(current) ? [current] : [])].map((value) => ({
+    value,
+    label: pick(statusName(value), locale ?? 'en'),
   }));
 
   return (
@@ -341,14 +334,17 @@ export function CandidateForm({ initial, submitting, onSubmit, onCancel, locale 
           error={errors.experience_years}
           disabled={submitting}
         />
-        <SelectField
+        {current && (
+          <SelectField
           id={statusId}
           label={t('candidates.fields.status', 'Status')}
           value={status}
           onChange={(e) => setStatus(e.target.value)}
           options={statusOptions}
+          helpText={pick(STATUS_NOTE, locale ?? 'en')}
           disabled={submitting}
         />
+        )}
         <div className="sm:col-span-2">
           <label
             htmlFor={skillsId}

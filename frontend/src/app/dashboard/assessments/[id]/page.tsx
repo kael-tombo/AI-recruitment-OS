@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { use, useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
@@ -38,7 +38,7 @@ import {
   Progress,
   ConfirmDialog,
 } from '@/components';
-import { useLocaleStore, translate, interpolate, formatDate, formatRelativeTime } from '@/stores/locale-store';
+import { useLocaleStore, translator, interpolate, formatDate, formatRelativeTime } from '@/stores/locale-store';
 import type { AssessmentTypes } from '@/services/api/types';
 
 const STATUS_VARIANT: Record<string, 'info' | 'warning' | 'success' | 'default' | 'danger' | 'purple'> = {
@@ -82,10 +82,11 @@ function getInitials(name?: string | null): string {
     .join('');
 }
 
-export default function AssessmentDetailPage({ params }: { params: { id: string } }) {
+export default function AssessmentDetailPage(props: { params: Promise<{ id: string }> }) {
+  const params = use(props.params);
   const router = useRouter();
   const locale = useLocaleStore((s) => s.locale);
-  const t = (key: string, fb?: string) => translate(locale, key, fb);
+  const t = translator(locale);
   const [assessment, setAssessment] = useState<AssessmentTypes.AssessmentDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [notFound, setNotFound] = useState(false);

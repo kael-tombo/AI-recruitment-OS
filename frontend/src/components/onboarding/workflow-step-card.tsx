@@ -11,7 +11,7 @@ import {
   Eye,
 } from 'lucide-react';
 import { Badge, Button } from '@/components';
-import { useLocaleStore, translate } from '@/stores/locale-store';
+import { useLocaleStore, translator } from '@/stores/locale-store';
 
 export type WorkflowStepType = 'document' | 'video' | 'task' | 'meeting' | 'assessment';
 export type WorkflowStepStatus = 'pending' | 'in_progress' | 'completed' | 'skipped';
@@ -73,7 +73,7 @@ export function WorkflowStepCard({
   totalSteps,
 }: WorkflowStepCardProps) {
   const locale = useLocaleStore((s) => s.locale);
-  const t = (key: string, fb?: string) => translate(locale, key, fb);
+  const t = translator(locale);
 
   const Icon = STEP_TYPE_ICON[step.type] || FileText;
   const colorClass = STEP_TYPE_COLOR[step.type] || STEP_TYPE_COLOR.document;

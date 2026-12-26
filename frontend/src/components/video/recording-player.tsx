@@ -12,7 +12,7 @@ import {
   SkipForward,
 } from 'lucide-react';
 import { Button } from '@/components';
-import { translate } from '@/stores/locale-store';
+import { translator, type Locale } from '@/stores/locale-store';
 
 interface RecordingPlayerProps {
   src: string;
@@ -22,7 +22,7 @@ interface RecordingPlayerProps {
 }
 
 export function RecordingPlayer({ src, title, locale, onDownload }: RecordingPlayerProps) {
-  const t = (key: string, fb?: string) => translate(locale as any, key, fb);
+  const t = translator(locale as Locale);
   const videoRef = useRef<HTMLVideoElement>(null);
   const [playing, setPlaying] = useState(false);
   const [muted, setMuted] = useState(false);

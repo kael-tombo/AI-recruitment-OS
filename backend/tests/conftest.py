@@ -15,13 +15,31 @@ import pytest
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine, async_sessionmaker
+from sqlalchemy.pool import NullPool
 from sqlmodel import SQLModel
 
+from shared.core import database
 from shared.core.config import Settings, get_settings
 from shared.core.models.identity import User, UserRole, UserStatus
 from shared.core.models.candidate import Candidate, CandidateStatus
 from shared.core.models.webhook import Webhook, WebhookDelivery  # noqa: F401  (registers tables)
 from shared.core.security import create_access_token
+
+
+def pytest_collection_modifyitems(items):
+    """Run every async test on one loop: the app's database pool is shared and belongs to a loop."""
+    for item in items:
+        if pytest_asyncio.is_async_test(item):
+            item.add_marker(pytest.mark.asyncio(loop_scope="session"), append=False)
+
+
+@pytest.fixture(autouse=True)
+def _connections_per_loop(request, monkeypatch):
+    """TestClient opens a new event loop for each request, and a pooled connection belongs to one loop."""
+    if pytest_asyncio.is_async_test(request.node):
+        return
+    engine = create_async_engine(database.settings.DATABASE_URL, poolclass=NullPool)
+    monkeypatch.setattr(database, "async_session_factory", async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=False))
 
 
 def _auth_headers(tenant_id: str = "default", role: str = "recruiter") -> dict[str, str]:
@@ -35,13 +53,6 @@ def _auth_headers(tenant_id: str = "default", role: str = "recruiter") -> dict[s
 
 
 TEST_TENANT_ID = str(uuid4())
-
-
-@pytest.fixture(scope="session")
-def event_loop() -> Generator[asyncio.AbstractEventLoop, None, None]:
-    loop = asyncio.new_event_loop()
-    yield loop
-    loop.close()
 
 
 @pytest_asyncio.fixture(scope="function")
@@ -145,3 +156,30 @@ def mock_kafka_producer() -> MagicMock:
     producer.stop = AsyncMock()
     producer.flush = AsyncMock()
     return producer
+
+
+@pytest.fixture(autouse=True)
+def _fresh_rate_limits():
+    """Every test shares one client address, so limits must not leak between tests."""
+    from shared.core import ratelimit
+    from shared.middleware import rate_limit
+
+    for module in (ratelimit, rate_limit):
+        for value in vars(module).values():
+            if isinstance(value, module.RateLimiter) and isinstance(value._backend, module._InMemoryBackend):
+                value._backend._buckets.clear()
+
+
+@pytest.fixture(scope="module", autouse=True)
+def _restore_shared_state():
+    """``main.app`` and the environment are shared by every file; hand them on unchanged."""
+    import sys
+
+    environ = dict(os.environ)
+    yield
+    main = sys.modules.get("main")
+    if main is not None:
+        main.app.dependency_overrides.clear()
+    os.environ.clear()
+    os.environ.update(environ)
+    get_settings.cache_clear()

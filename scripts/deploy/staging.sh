@@ -8,8 +8,8 @@ echo "🚀 Deploying AI-ROS to staging..."
 
 # Build images
 echo "📦 Building Docker images..."
-docker build -f docker/backend/Dockerfile -t airos-api:latest ./backend
-docker build -f docker/frontend/Dockerfile -t airos-frontend:latest ./frontend
+docker build -t airos-api:latest ./backend
+docker build --build-arg NEXT_PUBLIC_API_URL="${NEXT_PUBLIC_API_URL:?}" --build-arg NEXT_PUBLIC_WS_URL="${NEXT_PUBLIC_WS_URL:-}" -t airos-frontend:latest ./frontend
 
 # Push to ECR
 echo "📤 Pushing to ECR..."

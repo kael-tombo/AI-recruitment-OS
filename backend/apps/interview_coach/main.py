@@ -1,17 +1,26 @@
 """Interview Coach service — AI-powered practice questions, evaluation, and prep guides."""
 from __future__ import annotations
 
-from typing import Any
+from contextlib import contextmanager
+from typing import Any, Iterator
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
 from shared.auth import require_tenant_id
-from shared.interview_coach.engine import InterviewCoach
+from shared.interview_coach.engine import CoachUnavailable, InterviewCoach
 
 router = APIRouter()
 
 _coach = InterviewCoach()
+
+
+@contextmanager
+def _model_answer() -> Iterator[None]:
+    try:
+        yield
+    except CoachUnavailable as exc:
+        raise HTTPException(status_code=503, detail="The AI service is unavailable. Nothing was generated.") from exc
 
 
 class PracticeQuestionsRequest(BaseModel):
@@ -38,12 +47,13 @@ async def get_practice_questions(
     data: PracticeQuestionsRequest,
     tenant_id: str = Depends(require_tenant_id),
 ) -> dict[str, Any]:
-    questions = await _coach.generate_practice_questions(
-        job_title=data.job_title,
-        job_description=data.job_description,
-        interview_type=data.interview_type,
-        count=data.count,
-    )
+    with _model_answer():
+        questions = await _coach.generate_practice_questions(
+            job_title=data.job_title,
+            job_description=data.job_description,
+            interview_type=data.interview_type,
+            count=data.count,
+        )
     return {
         "job_title": data.job_title,
         "interview_type": data.interview_type,
@@ -56,11 +66,12 @@ async def evaluate_answer(
     data: EvaluateAnswerRequest,
     tenant_id: str = Depends(require_tenant_id),
 ) -> dict[str, Any]:
-    evaluation = await _coach.evaluate_answer(
-        question=data.question,
-        candidate_answer=data.answer,
-        job_context=data.job_context,
-    )
+    with _model_answer():
+        evaluation = await _coach.evaluate_answer(
+            question=data.question,
+            candidate_answer=data.answer,
+            job_context=data.job_context,
+        )
     return evaluation
 
 
@@ -69,11 +80,12 @@ async def get_prep_guide(
     data: PrepGuideRequest,
     tenant_id: str = Depends(require_tenant_id),
 ) -> dict[str, Any]:
-    prep = await _coach.generate_interview_prep(
-        job_title=data.job_title,
-        company_info=data.company_info,
-        interview_type=data.interview_type,
-    )
+    with _model_answer():
+        prep = await _coach.generate_interview_prep(
+            job_title=data.job_title,
+            company_info=data.company_info,
+            interview_type=data.interview_type,
+        )
     return {
         "job_title": data.job_title,
         "interview_type": data.interview_type,

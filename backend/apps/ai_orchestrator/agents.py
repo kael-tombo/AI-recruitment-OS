@@ -181,7 +181,7 @@ class ScreeningAgent(BaseAgent):
                 sorted(missing),
             )
             # Repair shallowly — fill missing keys with safe defaults.
-            data.setdefault("qualified", False)
+            data.setdefault("qualified", None)
             data.setdefault("match_score", 0.0)
             data.setdefault("passed_requirements", [])
             data.setdefault("missing_requirements", [])
@@ -191,7 +191,7 @@ class ScreeningAgent(BaseAgent):
             data.setdefault("summary", "")
 
         cleaned = {
-            "qualified": _coerce_bool(data.get("qualified")),
+            "qualified": None if data.get("qualified") is None else _coerce_bool(data.get("qualified")),
             "match_score": _coerce_number(data.get("match_score")),
             "passed_requirements": [str(s) for s in _coerce_list(data.get("passed_requirements"))],
             "missing_requirements": [str(s) for s in _coerce_list(data.get("missing_requirements"))],
@@ -595,7 +595,7 @@ class EvaluationAgent(BaseAgent):
         else:
             overall = round(model_score, 3)
 
-        recommendation = str(data.get("recommendation") or "no_hire")
+        recommendation = str(data.get("recommendation") or "not_evaluated")
         cleaned = {
             "overall_score": overall,
             "breakdown": {k: round(v, 3) for k, v in breakdown.items()},
@@ -626,18 +626,18 @@ class EvaluationAgent(BaseAgent):
 
 def _fallback_evaluation(tenant_id: str, reason: str) -> dict[str, Any]:
     return {
-        "overall_score": 0.0,
+        "overall_score": None,
         "breakdown": {
-            "skills_match": 0.0,
-            "experience_relevance": 0.0,
-            "seniority_fit": 0.0,
-            "domain_relevance": 0.0,
-            "communication_signals": 0.0,
+            "skills_match": None,
+            "experience_relevance": None,
+            "seniority_fit": None,
+            "domain_relevance": None,
+            "communication_signals": None,
         },
         "strengths": [],
-        "gaps": ["Manual evaluation required — LLM scoring unavailable."],
-        "recommendation": "no_hire",
-        "confidence_score": 0.0,
+        "gaps": [],
+        "recommendation": "not_evaluated",
+        "confidence_score": None,
         "summary": "Evaluation unavailable; manual review required.",
         "tenant_id": tenant_id,
         "fallback": True,
@@ -1017,7 +1017,7 @@ class ResumeEvaluationAgent(BaseAgent):
             "breakdown": {k: round(v, 3) for k, v in breakdown.items()},
             "strengths": [str(s) for s in _coerce_list(data.get("strengths"))],
             "gaps": [str(s) for s in _coerce_list(data.get("gaps"))],
-            "recommendation": str(data.get("recommendation") or "no_hire"),
+            "recommendation": str(data.get("recommendation") or "not_evaluated"),
             "confidence_score": _coerce_number(data.get("confidence_score")),
             "summary": str(data.get("summary") or ""),
         }
@@ -1048,22 +1048,22 @@ def _fallback_resume_eval(tenant_id: str, reason: str) -> dict[str, Any]:
             "phone": None,
             "headline": None,
             "summary": "",
-            "years_experience": 0.0,
+            "years_experience": None,
             "skills": [],
             "experience": [],
             "education": [],
         },
-        "score": 0.0,
+        "score": None,
         "breakdown": {
-            "skills_match": 0.0,
-            "experience_relevance": 0.0,
-            "seniority_fit": 0.0,
-            "communication_signals": 0.0,
+            "skills_match": None,
+            "experience_relevance": None,
+            "seniority_fit": None,
+            "communication_signals": None,
         },
         "strengths": [],
-        "gaps": ["Manual review required — automatic resume evaluation unavailable."],
-        "recommendation": "no_hire",
-        "confidence_score": 0.0,
+        "gaps": [],
+        "recommendation": "not_evaluated",
+        "confidence_score": None,
         "summary": "Resume evaluation unavailable; manual review required.",
         "tenant_id": tenant_id,
         "fallback": True,
@@ -1611,23 +1611,23 @@ class BiasDetectionAgent(BaseAgent):
 
 def _fallback_bias(tenant_id: str, reason: str) -> dict[str, Any]:
     return {
-        "bias_score": 0.0,
-        "bias_level": "none",
+        "bias_score": None,
+        "bias_level": "not_evaluated",
         "flagged_phrases": [],
         "category_scores": {
-            "gender": 0.0,
-            "age": 0.0,
-            "ethnicity": 0.0,
-            "ability": 0.0,
-            "education": 0.0,
-            "socio_economic": 0.0,
-            "parental": 0.0,
-            "culture_fit": 0.0,
+            "gender": None,
+            "age": None,
+            "ethnicity": None,
+            "ability": None,
+            "education": None,
+            "socio_economic": None,
+            "parental": None,
+            "culture_fit": None,
         },
         "suggestions": [
             "Bias detection unavailable — manual review recommended before publishing.",
         ],
-        "confidence_score": 0.0,
+        "confidence_score": None,
         "summary": "Bias detection unavailable; manual review required.",
         "tenant_id": tenant_id,
         "fallback": True,

@@ -353,6 +353,8 @@ export default function AICopilotPage() {
   const { push } = useToast();
 
   const endRef = useRef<HTMLDivElement>(null);
+  // An empty conversation is asked for once, not on every render.
+  const loadedRef = useRef(new Set<string>());
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const agentsRef = useRef<HTMLDivElement>(null);
   const streamControllerRef = useRef<{ cancelled: boolean } | null>(null);
@@ -392,11 +394,14 @@ export default function AICopilotPage() {
         messages: [],
         syncedAt: new Date().toISOString(),
       }));
-      setConversations(mapped);
+      // The person may have started or opened a conversation while the list was loading.
+      setConversations((prev) => {
+        const opened = prev.filter((c) => loadedRef.current.has(c.id));
+        return [...opened, ...mapped.filter((c) => !opened.some((o) => o.id === c.id))];
+      });
       setApiAvailable(true);
     } catch {
       setApiAvailable(false);
-      setConversations([]);
     } finally {
       setConversationsLoading(false);
     }
@@ -455,53 +460,33 @@ export default function AICopilotPage() {
     []
   );
 
-  const ensureConversation = useCallback(
-    (id?: string): LocalConversation => {
-      const now = new Date().toISOString();
-      if (id) {
-        const existing = conversations.find((c) => c.id === id);
-        if (existing) return existing;
+  // Asks the server first, so that messages are saved under the id they keep.
+  const startConversation = useCallback(async (): Promise<LocalConversation> => {
+    const now = new Date().toISOString();
+    const fresh: LocalConversation = {
+      id: makeId('conv'),
+      title: newConversationTitle,
+      createdAt: now,
+      updatedAt: now,
+      messages: [],
+      agentType,
+    };
+    if (apiAvailable) {
+      try {
+        const detail = await api.ai.conversations.create({ title: newConversationTitle, agent_type: agentType });
+        fresh.id = detail.id;
+        fresh.syncedAt = now;
+      } catch (err) {
+        setApiAvailable(false);
+        push('error', t('aiConversation.saveError', 'Could not save changes to the server'));
+        console.warn('Conversation create failed', err);
       }
-      const fresh: LocalConversation = {
-        id: makeId('conv'),
-        title: newConversationTitle,
-        createdAt: now,
-        updatedAt: now,
-        messages: [],
-        agentType,
-      };
-      upsertConversation(fresh);
-      setCurrentId(fresh.id);
-
-      if (apiAvailable) {
-        api.ai.conversations
-          .create({ title: newConversationTitle, agent_type: agentType })
-          .then((detail) => {
-            setConversations((prev) =>
-              prev.map((c) =>
-                c.id === fresh.id
-                  ? {
-                      ...c,
-                      id: detail.id,
-                      title: detail.title || c.title,
-                      agentType: detail.agent_type || c.agentType,
-                      syncedAt: new Date().toISOString(),
-                    }
-                  : c
-              )
-            );
-            setCurrentId(detail.id);
-          })
-          .catch((err) => {
-            setApiAvailable(false);
-            push('error', t('aiConversation.saveError', 'Could not save changes to the server'));
-            console.warn('Conversation create failed', err);
-          });
-      }
-      return fresh;
-    },
-    [conversations, agentType, apiAvailable, newConversationTitle, push, t, upsertConversation]
-  );
+    }
+    loadedRef.current.add(fresh.id);
+    upsertConversation(fresh);
+    setCurrentId(fresh.id);
+    return fresh;
+  }, [agentType, apiAvailable, newConversationTitle, push, t, upsertConversation]);
 
   useEffect(() => {
     if (!currentId && conversations.length > 0) {
@@ -514,7 +499,8 @@ export default function AICopilotPage() {
   useEffect(() => {
     if (currentId) {
       const conv = conversations.find((c) => c.id === currentId);
-      if (conv && conv.messages.length === 0) {
+      if (conv && conv.messages.length === 0 && !loadedRef.current.has(currentId)) {
+        loadedRef.current.add(currentId);
         loadConversationMessages(currentId);
       }
     }
@@ -627,10 +613,11 @@ export default function AICopilotPage() {
   const send = useCallback(
     async (text?: string, opts?: { regenerateOfMessageId?: string; userMessageOverride?: string }) => {
       const message = (opts?.userMessageOverride ?? text ?? input).trim();
-      const targetConvId = currentId || ensureConversation().id;
-      const conv = conversations.find((c) => c.id === targetConvId) || ensureConversation(targetConvId);
       if (!message || loading) return;
       setInput('');
+      setLoading(true);
+      const conv = conversations.find((c) => c.id === currentId) || (await startConversation());
+      const targetConvId = conv.id;
 
       const previousMessages = conv.messages;
       let userMsg: ChatMessage;
@@ -640,6 +627,7 @@ export default function AICopilotPage() {
         const regenIdx = previousMessages.findIndex((m) => m.id === opts.regenerateOfMessageId);
         if (regenIdx <= 0) {
           push('error', t('aiCopilot.regenNotFound', 'Could not find the original message to regenerate.'));
+          setLoading(false);
           return;
         }
         userMsg = previousMessages[regenIdx - 1];
@@ -672,7 +660,6 @@ export default function AICopilotPage() {
         persistUserMessageToApi(targetConvId, userMsg.content);
       }
 
-      setLoading(true);
       setStreamingId(pendingMsg.id);
 
       const signal = { cancelled: false };
@@ -754,7 +741,7 @@ export default function AICopilotPage() {
       activeAgentName,
       currentId,
       conversations,
-      ensureConversation,
+      startConversation,
       persistMessages,
       persistUserMessageToApi,
       persistAssistantMessageToApi,
@@ -785,12 +772,11 @@ export default function AICopilotPage() {
     setStreamingId(null);
   }, [streamingId, conversations, updateConversation]);
 
-  const newConversation = useCallback(() => {
-    const fresh = ensureConversation();
-    setCurrentId(fresh.id);
+  const newConversation = useCallback(async () => {
+    await startConversation();
     setInput('');
     push('info', t('aiCopilot.startedNew', 'Started a new conversation'));
-  }, [ensureConversation, push, t]);
+  }, [startConversation, push, t]);
 
   const handleSelectConversation = useCallback(
     (id: string) => {

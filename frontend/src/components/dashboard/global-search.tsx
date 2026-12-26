@@ -2,47 +2,38 @@
 
 import { useState, useRef, useEffect } from 'react';
 import Link from 'next/link';
-import { Search, Users, Briefcase, Calendar, FileText, X, Loader2 } from 'lucide-react';
+import { Search, Users, Briefcase, FileText, X, Loader2 } from 'lucide-react';
 import { useClickOutside, useDebouncedValue } from '@/hooks';
+import { useMe } from '@/hooks/use-me';
+import { useText } from '@/hooks/use-text';
+import { isCandidate, navFor, type Text } from '@/lib/registry';
 import { api } from '@/services/api/client';
 
 interface Result {
-  type: 'candidate' | 'job' | 'interview' | 'page';
+  type: 'candidate' | 'job' | 'page';
   label: string;
   sublabel?: string;
   href: string;
 }
 
-const PAGE_INDEX: Result[] = [
-  { type: 'page', label: 'Dashboard', href: '/dashboard' },
-  { type: 'page', label: 'Candidates', href: '/dashboard/candidates' },
-  { type: 'page', label: 'Jobs', href: '/dashboard/jobs' },
-  { type: 'page', label: 'Interviews', href: '/dashboard/interviews' },
-  { type: 'page', label: 'PPE', href: '/dashboard/ppe' },
-  { type: 'page', label: 'Analytics', href: '/dashboard/analytics' },
-  { type: 'page', label: 'AI Copilot', href: '/dashboard/ai-copilot' },
-  { type: 'page', label: 'Workflows', href: '/dashboard/workflows' },
-  { type: 'page', label: 'Pipeline', href: '/dashboard/pipeline' },
-  { type: 'page', label: 'Matching', href: '/dashboard/matching' },
-  { type: 'page', label: 'Schedule', href: '/dashboard/schedule' },
-  { type: 'page', label: 'Settings', href: '/dashboard/settings' },
-];
-
 const ICON: Record<Result['type'], React.ComponentType<{ className?: string }>> = {
   candidate: Users,
   job: Briefcase,
-  interview: Calendar,
   page: FileText,
 };
 
-const COLOR: Record<Result['type'], string> = {
-  candidate: 'text-blue-600 bg-blue-50',
-  job: 'text-green-600 bg-green-50',
-  interview: 'text-purple-600 bg-purple-50',
-  page: 'text-gray-600 bg-gray-50',
+const TYPE: Record<Result['type'], Text> = {
+  candidate: { en: 'Candidate', fr: 'Candidat' },
+  job: { en: 'Job', fr: 'Poste' },
+  page: { en: 'Page', fr: 'Page' },
 };
 
 export function GlobalSearch() {
+  const text = useText();
+  const role = useMe()?.role ?? '';
+  // A candidate has no access to other people or jobs, so there is nothing to ask for.
+  const searchesRecords = role !== '' && !isCandidate(role);
+  const pages: Result[] = navFor(role).flatMap((group) => group.items.map((item) => ({ type: 'page' as const, label: text(item.name), href: item.route })));
   const [value, setValue] = useState('');
   const [open, setOpen] = useState(false);
   const [searchResults, setSearchResults] = useState<Result[]>([]);
@@ -68,7 +59,7 @@ export function GlobalSearch() {
 
   useEffect(() => {
     const q = debounced.trim();
-    if (!q) {
+    if (!q || !searchesRecords) {
       setSearchResults([]);
       setSearching(false);
       return;
@@ -76,8 +67,8 @@ export function GlobalSearch() {
     let cancelled = false;
     setSearching(true);
     Promise.allSettled([
-      api.searchCandidates(q).catch(() => null),
-      api.listJobs({ q, limit: '3' }).catch(() => null),
+      api.candidates.list({ search: q, page_size: '4' }).catch(() => null),
+      api.jobs.list({ search: q, page_size: '3' }).catch(() => null),
     ]).then(([c, j]) => {
       if (cancelled) return;
       const results: Result[] = [];
@@ -88,7 +79,7 @@ export function GlobalSearch() {
           type: 'candidate',
           label: cand.full_name || cand.name || 'Candidate',
           sublabel: cand.email,
-          href: '/dashboard/candidates',
+          href: `/dashboard/candidates/${cand.id}`,
         });
       }
       const jData: any = j.status === 'fulfilled' ? j.value : null;
@@ -98,38 +89,34 @@ export function GlobalSearch() {
           type: 'job',
           label: job.title || 'Job',
           sublabel: job.department || job.location,
-          href: '/dashboard/jobs',
+          href: `/dashboard/jobs/${job.id}`,
         });
-      }
-      for (const p of PAGE_INDEX.filter((p) => p.label.toLowerCase().includes(q.toLowerCase())).slice(0, 3)) {
-        results.push(p);
       }
       setSearchResults(results);
       setSearching(false);
     });
     return () => { cancelled = true; };
-  }, [debounced]);
+  }, [debounced, searchesRecords]);
 
-  const results: Result[] = debounced.trim()
-    ? (searchResults.length > 0
-        ? searchResults
-        : PAGE_INDEX.filter((p) => p.label.toLowerCase().includes(debounced.toLowerCase())).slice(0, 5))
-    : PAGE_INDEX.slice(0, 5);
+  const query = debounced.trim().toLowerCase();
+  const results: Result[] = query
+    ? [...searchResults, ...pages.filter((page) => page.label.toLowerCase().includes(query)).slice(0, 4)]
+    : pages.slice(0, 6);
 
   return (
     <div className="relative flex-1 max-w-md" ref={ref}>
       <div className="relative">
-        <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400" aria-hidden="true" />
+        <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-site-muted" aria-hidden="true" />
         <input
           ref={inputRef}
           type="search"
           role="searchbox"
-          aria-label="Search"
-          placeholder="Search candidates, jobs, interviews..."
+          aria-label={text({ en: 'Search', fr: 'Rechercher' })}
+          placeholder={text({ en: 'Search', fr: 'Rechercher' })}
           value={value}
           onChange={(e) => { setValue(e.target.value); setOpen(true); }}
           onFocus={() => setOpen(true)}
-          className="w-full pl-9 pr-16 py-2 text-sm border border-gray-200 rounded-lg bg-gray-50 focus:bg-white focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20 transition"
+          className="h-11 w-full rounded-md border border-site-line bg-site-page pl-9 pr-3 text-base text-site-text placeholder:text-site-muted focus:border-site-accent focus:outline focus:outline-1 focus:outline-site-accent sm:pr-16"
         />
         {value ? (
           <button
@@ -141,21 +128,22 @@ export function GlobalSearch() {
             <X className="h-4 w-4" />
           </button>
         ) : (
-          <kbd className="hidden sm:flex absolute right-2 top-1/2 -translate-y-1/2 items-center gap-0.5 px-1.5 py-0.5 text-[10px] font-mono font-semibold text-gray-400 bg-white border border-gray-200 rounded">
-            ⌘K
+          <kbd className="hidden lg:flex absolute right-2 top-1/2 -translate-y-1/2 items-center gap-0.5 px-1.5 py-0.5 text-[10px] font-mono font-semibold text-site-muted rounded border border-site-line">
+            Ctrl K
           </kbd>
         )}
       </div>
 
       {open && (results.length > 0 || searching) && (
         <div
-          role="listbox"
-          className="absolute top-full left-0 right-0 mt-2 bg-white border border-gray-200 rounded-xl shadow-2xl overflow-hidden fade-in-scale z-40 max-h-80 overflow-y-auto scrollbar-thin"
+          className="absolute top-full left-0 right-0 mt-2 rounded-lg border border-site-line bg-site-page shadow-elevation-3 z-40 max-h-80 overflow-y-auto scrollbar-thin"
         >
-          <p className="px-3 py-2 text-[10px] font-bold uppercase tracking-wider text-gray-400 bg-gray-50 border-b border-gray-100 flex items-center gap-2">
-            {searching && <Loader2 className="h-3 w-3 animate-spin" />}
-            {debounced ? (searching ? 'Searching…' : 'Matches') : 'Quick navigation'}
-          </p>
+          {searching && (
+            <p className="flex items-center gap-2 px-3 py-2 text-sm text-site-muted">
+              <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+              {text({ en: 'Searching', fr: 'Recherche' })}
+            </p>
+          )}
           {results.map((r) => {
             const Icon = ICON[r.type];
             return (
@@ -163,18 +151,14 @@ export function GlobalSearch() {
                 key={r.href + r.label}
                 href={r.href}
                 onClick={() => { setOpen(false); setValue(''); }}
-                role="option"
-                aria-selected="false"
-                className="flex items-center gap-3 px-3 py-2.5 hover:bg-gray-50 transition"
+                className="flex min-h-11 items-center gap-3 px-3 py-2 hover:bg-site-panel focus-visible:bg-site-panel focus-visible:outline-none"
               >
-                <span className={`h-8 w-8 rounded-lg flex items-center justify-center shrink-0 ${COLOR[r.type]}`}>
-                  <Icon className="h-4 w-4" />
+                <Icon className="h-4 w-4 shrink-0 text-site-muted" aria-hidden="true" />
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate font-medium">{r.label}</span>
+                  {r.sublabel && <span className="block truncate text-sm text-site-muted">{r.sublabel}</span>}
                 </span>
-                <div className="flex-1 min-w-0">
-                  <p className="text-sm font-medium text-gray-900 truncate">{r.label}</p>
-                  {r.sublabel && <p className="text-xs text-gray-500 truncate">{r.sublabel}</p>}
-                </div>
-                <span className="text-[10px] uppercase font-bold text-gray-400 tracking-wider">{r.type}</span>
+                <span className="text-sm text-site-muted">{text(TYPE[r.type])}</span>
               </Link>
             );
           })}

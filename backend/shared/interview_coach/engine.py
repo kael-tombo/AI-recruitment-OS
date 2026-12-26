@@ -10,6 +10,10 @@ from shared.ai.llm_router import LLMRouter
 logger = logging.getLogger("interview_coach.engine")
 
 
+class CoachUnavailable(RuntimeError):
+    """No model gave a usable answer."""
+
+
 class InterviewCoach:
     """Provides AI-powered interview preparation and evaluation."""
 
@@ -34,15 +38,7 @@ class InterviewCoach:
             "Return as JSON array:\n"
             '[{"question":"...","looking_for":"...","sample_answer":"...","red_flags":["...","..."]}]'
         )
-        try:
-            resp = await self.llm.complete(
-                [{"role": "user", "content": prompt}],
-                temperature=0.7,
-            )
-            return json.loads(resp.content)
-        except Exception as exc:
-            logger.warning("LLM generate_practice_questions failed: %s", exc)
-            return self._fallback_questions(interview_type, count)
+        return await self._ask(prompt, 0.7, list)
 
     async def evaluate_answer(
         self,
@@ -58,15 +54,7 @@ class InterviewCoach:
             'Provide feedback in JSON format:\n'
             '{"score":1-10,"strengths":["..."],"weaknesses":["..."],"improvements":["..."],"overall_feedback":"..."}'
         )
-        try:
-            resp = await self.llm.complete(
-                [{"role": "user", "content": prompt}],
-                temperature=0.3,
-            )
-            return json.loads(resp.content)
-        except Exception as exc:
-            logger.warning("LLM evaluate_answer failed: %s", exc)
-            return self._fallback_evaluation()
+        return await self._ask(prompt, 0.3, dict)
 
     async def generate_interview_prep(
         self,
@@ -81,60 +69,16 @@ class InterviewCoach:
             "Provide in JSON format:\n"
             '{"key_topics":["..."],"common_questions":["..."],"company_research_points":["..."],"questions_to_ask":["..."],"tips":["..."]}'
         )
+        return await self._ask(prompt, 0.5, dict)
+
+    async def _ask(self, prompt: str, temperature: float, shape: type) -> Any:
+        """The model's JSON, or :class:`CoachUnavailable`. Never a prepared text."""
         try:
-            resp = await self.llm.complete(
-                [{"role": "user", "content": prompt}],
-                temperature=0.5,
-            )
-            return json.loads(resp.content)
+            resp = await self.llm.complete([{"role": "user", "content": prompt}], temperature=temperature)
+            result = json.loads(resp.content)
         except Exception as exc:
-            logger.warning("LLM generate_interview_prep failed: %s", exc)
-            return self._fallback_prep()
-
-    def _fallback_questions(self, interview_type: str, count: int) -> list[dict[str, Any]]:
-        base: dict[str, list[dict[str, Any]]] = {
-            "technical": [
-                {
-                    "question": "Tell me about a challenging technical problem you solved.",
-                    "looking_for": "Problem-solving approach, technical depth",
-                    "sample_answer": "I encountered a performance issue...",
-                    "red_flags": ["Vague description", "No metrics"],
-                }
-            ],
-            "behavioral": [
-                {
-                    "question": "Describe a time you had a conflict with a teammate.",
-                    "looking_for": "Communication skills, resolution approach",
-                    "sample_answer": "During a project, my teammate and I disagreed...",
-                    "red_flags": ["Blaming others", "No resolution"],
-                }
-            ],
-            "hr": [
-                {
-                    "question": "Why are you interested in this position?",
-                    "looking_for": "Motivation, company research",
-                    "sample_answer": "I'm excited about this role because...",
-                    "red_flags": ["Generic answer", "No company research"],
-                }
-            ],
-        }
-        questions = base.get(interview_type, base["technical"])
-        return (questions * count)[:count] if count else questions
-
-    def _fallback_evaluation(self) -> dict[str, Any]:
-        return {
-            "score": 5,
-            "strengths": ["Clear communication"],
-            "weaknesses": ["Could use more specific examples"],
-            "improvements": ["Add quantifiable results", "Include more context"],
-            "overall_feedback": "Good answer but could be strengthened with specific examples and metrics.",
-        }
-
-    def _fallback_prep(self) -> dict[str, Any]:
-        return {
-            "key_topics": ["Core technologies", "Company products", "Industry trends"],
-            "common_questions": ["Tell me about yourself", "Why this company?", "Technical challenges"],
-            "company_research_points": ["Recent news", "Products/services", "Company culture"],
-            "questions_to_ask": ["Team structure?", "Tech stack?", "Growth opportunities?"],
-            "tips": ["Research the company", "Prepare examples", "Ask thoughtful questions"],
-        }
+            logger.warning("interview_coach.no_model_answer err=%s", type(exc).__name__)
+            raise CoachUnavailable from exc
+        if not isinstance(result, shape):
+            raise CoachUnavailable
+        return result

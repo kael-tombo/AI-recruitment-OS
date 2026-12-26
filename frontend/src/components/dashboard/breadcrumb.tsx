@@ -28,11 +28,11 @@ export function Breadcrumb() {
 
   return (
     <nav aria-label="Breadcrumb" className="mb-4">
-      <ol className="flex items-center gap-1.5 text-sm text-gray-500 flex-wrap">
+      <ol className="flex items-center gap-1.5 text-sm text-site-muted flex-wrap">
         <li>
           <Link
             href="/dashboard"
-            className="flex items-center gap-1 hover:text-gray-700 transition"
+            className="flex items-center gap-1 hover:text-site-text transition"
             aria-label="Home"
           >
             <Home className="h-3.5 w-3.5" />
@@ -44,11 +44,11 @@ export function Breadcrumb() {
           const label = LABELS[seg] || (seg.charAt(0).toUpperCase() + seg.slice(1));
           return (
             <li key={seg + idx} className="flex items-center gap-1.5">
-              <ChevronRight className="h-3.5 w-3.5 text-gray-300" aria-hidden="true" />
+              <ChevronRight className="h-3.5 w-3.5 text-site-muted" aria-hidden="true" />
               {isLast ? (
-                <span className="font-semibold text-gray-900" aria-current="page">{label}</span>
+                <span className="font-semibold text-site-text" aria-current="page">{label}</span>
               ) : (
-                <Link href={href} className="hover:text-gray-700 transition link-underline">{label}</Link>
+                <Link href={href} className="hover:text-site-text transition link-underline">{label}</Link>
               )}
             </li>
           );

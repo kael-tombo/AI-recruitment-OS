@@ -18,6 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from shared.auth import require_admin, require_authenticated_user, require_tenant_id
 from shared.core.database import get_db_dependency
 from shared.core.models.workflow import Workflow, WorkflowRun
+from shared.core.withheld import withheld
 
 
 class WorkflowCreate(BaseModel):
@@ -215,34 +216,14 @@ async def trigger_workflow(
     if not row.is_active:
         raise HTTPException(status_code=400, detail="Workflow must be active to trigger")
 
-    started = _utcnow()
-    step_results = [
-        {"step": step.get("name", f"step_{i}"), "status": "completed"}
-        for i, step in enumerate(row.steps or [])
-    ]
-    finished = _utcnow()
-
-    run = WorkflowRun(
-        workflow_id=row.id,
-        status="completed",
-        started_at=started,
-        finished_at=finished,
-        result={"steps": step_results, "context": context or {}},
+    # No step executor exists. This route used to write a run that marked every
+    # step "completed" without running anything, which is a false report. It now
+    # refuses and writes nothing (ADR 0006).
+    withheld(
+        "workflow-execution",
+        "The workflow engine has no step executor. It cannot run a step, so it "
+        "does not report one as completed.",
     )
-    db.add(run)
-
-    row.runs = (row.runs or 0) + 1
-    row.last_run = finished
-
-    await db.commit()
-    await db.refresh(run)
-
-    return {
-        "execution_id": run.id,
-        "workflow_id": row.id,
-        "status": run.status,
-        "steps_executed": len(step_results),
-    }
 
 
 @router.post("/{workflow_id}/activate")

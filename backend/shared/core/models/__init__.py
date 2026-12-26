@@ -12,6 +12,9 @@ from shared.core.models.candidate import (
     SeniorityLevel, CandidateStatus,
     CandidateCreate, CandidateRead, CandidateUpdate, CandidateProfileRead, SkillRead,
 )
+from shared.core.models.tenant import Tenant
+from shared.core.models.claim_share import ClaimShare, ClaimShareItem, ClaimShareView
+from shared.core.models.interview_guide import InterviewGuide
 from shared.core.models.candidate_activity import (
     CandidateActivity,
     CandidateActivityType,
@@ -212,6 +215,7 @@ from shared.core.models.coding_assessment import (
     CodingProblem,
     CodingSubmission,
 )
+from shared.core.models.assessment_session import AssessmentSession
 from shared.core.models.performance_review import (
     PerformanceReview,
     ReviewQuestion,
@@ -308,6 +312,7 @@ __all__ = [
     "Question", "QuestionRead", "QuestionType",
     "SubmitAnswersRequest", "SubmitAnswersResponse",
     "CodingProblem", "CodingSubmission",
+    "AssessmentSession",
     "PerformanceReview", "ReviewQuestion", "ReviewAnswer", "ReviewCycle",
     "ReviewStatus", "ReviewQuestionType", "ReviewCycleStatus",
     "PerformanceReviewCreate", "PerformanceReviewUpdate", "PerformanceReviewRead",

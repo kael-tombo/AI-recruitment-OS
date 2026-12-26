@@ -35,8 +35,14 @@ def _auth_headers(tenant_id: str = "test-tenant") -> dict[str, str]:
 
 
 class TestCodeSandbox:
+    # These tests opt in explicitly. The default is disabled; see
+    # tests/test_fail_closed_guards.py for the fail-closed contract.
+    def test_disabled_by_default(self):
+        result = CodeSandbox().execute("print(1)", "python", [])
+        assert result["status"] == "unavailable"
+
     def test_execute_python_code(self):
-        sandbox = CodeSandbox()
+        sandbox = CodeSandbox(enabled=True)
         code = "print(2 + 3)"
         test_cases = [{"input": "", "expected": "5"}]
 
@@ -46,7 +52,7 @@ class TestCodeSandbox:
         assert result["total_tests"] == 1
 
     def test_execute_with_error(self):
-        sandbox = CodeSandbox()
+        sandbox = CodeSandbox(enabled=True)
         code = "print(undefined_variable)"
         test_cases = [{"input": "", "expected": ""}]
 
@@ -54,20 +60,20 @@ class TestCodeSandbox:
         assert result["test_results"][0]["passed"] is False
 
     def test_unsupported_language(self):
-        sandbox = CodeSandbox()
+        sandbox = CodeSandbox(enabled=True)
         result = sandbox.execute("code", "ruby", [])
         assert result["status"] == "error"
         assert "not supported" in result["error"]
 
     def test_empty_test_cases(self):
-        sandbox = CodeSandbox()
+        sandbox = CodeSandbox(enabled=True)
         result = sandbox.execute("print('hello')", "python", [])
         assert result["status"] == "passed"
         assert result["total_tests"] == 0
         assert result["passed_tests"] == 0
 
     def test_multiple_test_cases(self):
-        sandbox = CodeSandbox()
+        sandbox = CodeSandbox(enabled=True)
         code = "x = int(input())\nprint(x * 2)"
         test_cases = [
             {"input": "5", "expected": "10"},
@@ -80,7 +86,7 @@ class TestCodeSandbox:
         assert len(result["test_results"]) == 2
 
     def test_timeout_handling(self):
-        sandbox = CodeSandbox()
+        sandbox = CodeSandbox(enabled=True)
         code = "import time\ntime.sleep(100)"
         test_cases = [{"input": "", "expected": ""}]
 
@@ -212,6 +218,10 @@ async def test_submit_solution(coding_client: AsyncClient):
     data = response.json()
     assert "submission_id" in data
     assert "summary" in data
+    # No isolated runner in this environment: the code is stored, no score is made.
+    assert data["execution_available"] is False
+    assert data["summary"]["total_tests"] == 0
+    assert data["summary"]["passed_tests"] == 0
 
 
 @pytest.mark.asyncio

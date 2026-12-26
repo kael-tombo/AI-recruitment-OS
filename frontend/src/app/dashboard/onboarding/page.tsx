@@ -16,12 +16,12 @@ import {
   InputField,
   SelectField,
 } from '@/components';
-import { useLocaleStore, translate } from '@/stores/locale-store';
+import { useLocaleStore, translator } from '@/stores/locale-store';
 import type { WorkflowTypes } from '@/services/api/types';
 
 export default function OnboardingPage() {
   const locale = useLocaleStore((s) => s.locale);
-  const t = (key: string, fb?: string) => translate(locale, key, fb);
+  const t = translator(locale);
 
   const [workflows, setWorkflows] = useState<WorkflowTypes.Workflow[]>([]);
   const [loading, setLoading] = useState(true);

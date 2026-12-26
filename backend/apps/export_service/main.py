@@ -20,6 +20,12 @@ from typing import Any, Iterable, Literal, Optional
 
 from fastapi import APIRouter, HTTPException, Query, Response, status
 from pydantic import BaseModel, Field
+from shared.core.withheld import withheld
+
+_WITHHELD_CAPABILITY = "data_export"
+_WITHHELD_REASON = (
+    "Files contained generated rows, not the organization's records. It returned invented results and is withheld until a real implementation exists."
+)
 
 
 # ── Optional dependencies ─────────────────────────────────────────────────────
@@ -63,7 +69,7 @@ class ExportListResponse(BaseModel):
 
 
 class HealthResponse(BaseModel):
-    status: str = "healthy"
+    status: str = "healthy"  # noqa: F811  (a field, not the fastapi import)
     service: str = "export"
     xlsx_supported: bool = HAS_XLSX
 
@@ -262,25 +268,7 @@ async def export_candidates(
     date_to: Optional[str] = Query(None, description="ISO timestamp"),
     status_filter: Optional[str] = Query(None, alias="status"),
 ):
-    start, end = _date_range(date_from, date_to)
-    seed = int(start.timestamp()) ^ int(end.timestamp())
-    random.seed(seed)
-    headers = ["id", "full_name", "email", "status", "seniority", "applied_at"]
-    rows: list[list[Any]] = []
-    statuses = ["new", "screening", "interviewing", "offer", "hired", "rejected"]
-    for i in range(50):
-        s = random.choice(statuses)
-        if status_filter and s != status_filter:
-            continue
-        rows.append([
-            f"c_{i:04d}",
-            f"Candidate {i}",
-            f"candidate{i}@example.com",
-            s,
-            random.choice(["junior", "mid", "senior", "staff"]),
-            (start + timedelta(days=i % 30)).isoformat(),
-        ])
-    return _register_export(kind="candidates", fmt=format, headers=headers, rows=rows, title="Candidate Export")
+    withheld(_WITHHELD_CAPABILITY, _WITHHELD_REASON)
 
 
 @router.get("/jobs", response_model=ExportResponse, tags=["Exports"], summary="Export jobs")
@@ -289,19 +277,7 @@ async def export_jobs(
     date_from: Optional[str] = Query(None),
     date_to: Optional[str] = Query(None),
 ):
-    start, end = _date_range(date_from, date_to)
-    headers = ["id", "title", "department", "status", "applicants", "posted_at"]
-    rows: list[list[Any]] = []
-    for i in range(20):
-        rows.append([
-            f"j_{i:04d}",
-            f"Job Title {i}",
-            random.choice(["engineering", "product", "design", "ops"]),
-            random.choice(["open", "closed", "draft"]),
-            random.randint(0, 200),
-            (start + timedelta(days=i)).isoformat(),
-        ])
-    return _register_export(kind="jobs", fmt=format, headers=headers, rows=rows, title="Job Export")
+    withheld(_WITHHELD_CAPABILITY, _WITHHELD_REASON)
 
 
 @router.get("/interviews", response_model=ExportResponse, tags=["Exports"], summary="Export interviews")
@@ -310,20 +286,7 @@ async def export_interviews(
     date_from: Optional[str] = Query(None),
     date_to: Optional[str] = Query(None),
 ):
-    start, end = _date_range(date_from, date_to)
-    headers = ["id", "candidate_id", "job_id", "interviewer", "score", "outcome", "scheduled_at"]
-    rows: list[list[Any]] = []
-    for i in range(40):
-        rows.append([
-            f"i_{i:04d}",
-            f"c_{i:04d}",
-            f"j_{i % 10:04d}",
-            f"recruiter_{i % 5}",
-            round(random.uniform(2.0, 5.0), 1),
-            random.choice(["passed", "failed", "pending"]),
-            (start + timedelta(days=i % 30, hours=i % 8)).isoformat(),
-        ])
-    return _register_export(kind="interviews", fmt=format, headers=headers, rows=rows, title="Interview Export")
+    withheld(_WITHHELD_CAPABILITY, _WITHHELD_REASON)
 
 
 @router.get("/recruitment-funnel", response_model=ExportResponse, tags=["Exports"], summary="Export recruitment funnel")
@@ -332,24 +295,7 @@ async def export_recruitment_funnel(
     date_from: Optional[str] = Query(None),
     date_to: Optional[str] = Query(None),
 ):
-    _date_range(date_from, date_to)
-    headers = ["stage", "count", "conversion_rate", "avg_days"]
-    rows: list[list[Any]] = [
-        ["Applied", 1245, 1.0, 0.0],
-        ["Screening", 612, round(612 / 1245, 3), 1.5],
-        ["Phone Interview", 290, round(290 / 612, 3), 3.2],
-        ["Technical Interview", 145, round(145 / 290, 3), 6.0],
-        ["Onsite/Final", 72, round(72 / 145, 3), 8.5],
-        ["Offer Extended", 30, round(30 / 72, 3), 12.0],
-        ["Hired", 22, round(22 / 30, 3), 14.0],
-    ]
-    return _register_export(
-        kind="recruitment_funnel",
-        fmt=format,
-        headers=headers,
-        rows=rows,
-        title="Recruitment Funnel Report",
-    )
+    withheld(_WITHHELD_CAPABILITY, _WITHHELD_REASON)
 
 
 @router.get("/time-to-hire", response_model=ExportResponse, tags=["Exports"], summary="Export time-to-hire")
@@ -359,29 +305,7 @@ async def export_time_to_hire(
     date_to: Optional[str] = Query(None),
     department: Optional[str] = Query(None),
 ):
-    _date_range(date_from, date_to)
-    headers = ["department", "role", "avg_days", "p50_days", "p90_days", "hires"]
-    rows: list[list[Any]] = []
-    departments = [department] if department else ["engineering", "product", "design", "sales", "ops"]
-    roles = ["junior", "mid", "senior", "staff"]
-    for dept in departments:
-        for role in roles:
-            avg = round(random.uniform(10.0, 30.0), 1)
-            rows.append([
-                dept,
-                role,
-                avg,
-                round(avg * 0.85, 1),
-                round(avg * 1.4, 1),
-                random.randint(1, 12),
-            ])
-    return _register_export(
-        kind="time_to_hire",
-        fmt=format,
-        headers=headers,
-        rows=rows,
-        title="Time-to-Hire Report",
-    )
+    withheld(_WITHHELD_CAPABILITY, _WITHHELD_REASON)
 
 
 @router.get("/", response_model=ExportListResponse, tags=["Exports"], summary="List recent exports")

@@ -22,21 +22,25 @@ All endpoints require `Authorization: Bearer <token>` unless noted. Requests are
 
 ---
 
-## Tenants — `/api/v1/tenants` (11 endpoints)
+## Tenants — `/api/v1/tenants` (16 endpoints)
 
 | Method | Path | Description |
 |--------|------|-------------|
+| GET | `/tenants/current` | The caller's own tenant |
+| PUT | `/tenants/current` | Rename it (admin) |
+| GET | `/tenants/current/usage` | Count users, candidates and jobs |
+| GET | `/tenants/current/limits` | Plan limits and what is left |
 | GET | `/tenants/` | List tenants |
 | POST | `/tenants/` | Create tenant |
 | GET | `/tenants/{id}` | Get tenant details |
-| PUT | `/tenants/{id}` | Update tenant |
-| DELETE | `/tenants/{id}` | Delete tenant |
-| GET | `/tenants/{id}/settings` | Get tenant settings |
-| PUT | `/tenants/{id}/settings` | Update tenant settings |
-| GET | `/tenants/{id}/branding` | Get tenant branding |
-| PUT | `/tenants/{id}/branding` | Update tenant branding |
-| GET | `/tenants/{id}/usage` | Get tenant usage stats |
-| GET | `/tenants/{id}/usage/history` | Get tenant usage history |
+| PUT | `/tenants/{id}` | Rename (admin); plan and status (operator) |
+| DELETE | `/tenants/{id}` | Delete a tenant without accounts (operator) |
+| GET | `/tenants/{id}/settings` | Withheld (501) |
+| PUT | `/tenants/{id}/settings` | Withheld (501) |
+| GET | `/tenants/{id}/branding` | Withheld (501) |
+| PUT | `/tenants/{id}/branding` | Withheld (501) |
+| GET | `/tenants/{id}/usage` | Withheld (501) |
+| GET | `/tenants/{id}/usage/history` | Withheld (501) |
 | GET | `/tenants/health` | Tenant service health check |
 
 ---
@@ -242,7 +246,7 @@ All endpoints require `Authorization: Bearer <token>` unless noted. Requests are
 
 | Method | Path | Description |
 |--------|------|-------------|
-| WS | `/ws/ws/{client_id}` | Real-time collaboration WebSocket |
+| WS | `/ws/ws/{client_id}` | Operator relay; the first message is `{"action": "auth", "token": "..."}` |
 | POST | `/ws/broadcast` | Broadcast message to all connections |
 | GET | `/ws/connections` | List active connections |
 | GET | `/ws/broadcast-log` | Get broadcast log |

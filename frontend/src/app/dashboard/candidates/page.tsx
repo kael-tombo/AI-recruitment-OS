@@ -27,21 +27,21 @@ import {
   type SmartFilterCriteria,
   type SmartFilterId,
 } from '@/hooks/use-saved-searches';
-import { useLocaleStore, translate, interpolate } from '@/stores/locale-store';
+import { useLocaleStore, translate, translator, interpolate } from '@/stores/locale-store';
 import { candidatesTour } from '@/components/onboarding/tours';
+import { useText } from '@/hooks/use-text';
+import { ALL_STATUSES, statusName } from '@/lib/candidates';
 
 const STATUS_VARIANT: Record<string, 'info' | 'warning' | 'success' | 'purple' | 'default' | 'danger'> = {
-  active: 'info',
+  contacted: 'info',
   interviewing: 'purple',
   screening: 'warning',
   offer: 'success',
   hired: 'success',
   rejected: 'danger',
   new: 'default',
-  ppe: 'warning',
 };
 
-const STATUS_VALUES = ['all', 'active', 'screening', 'ppe', 'interviewing', 'offer', 'hired', 'rejected'];
 
 interface Candidate {
   id: string;
@@ -58,11 +58,13 @@ interface Candidate {
   updated_at?: string;
   last_activity_at?: string;
   notes?: string | null;
+  shortlisted?: boolean;
 }
 
 export default function CandidatesPage() {
   const locale = useLocaleStore((s) => s.locale);
-  const t = (key: string, fb?: string) => translate(locale, key, fb);
+  const t = translator(locale);
+  const text = useText();
   const [candidates, setCandidates] = useState<Candidate[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -227,10 +229,16 @@ export default function CandidatesPage() {
         key: 'status',
         label: t('candidates.filter.status', 'Status'),
         type: 'multiselect',
-        options: STATUS_VALUES.filter((v) => v !== 'all').map((v) => ({
+        options: ALL_STATUSES.map((v) => ({
           value: v,
-          label: t(`candidates.statuses.${v}`, v.charAt(0).toUpperCase() + v.slice(1)),
+          label: text(statusName(v)),
         })),
+      },
+      {
+        key: 'shortlist',
+        label: t('candidateDetail.starShortlist', 'Shortlist'),
+        type: 'multiselect',
+        options: [{ value: 'yes', label: t('candidateDetail.starred', 'Shortlisted') }],
       },
       {
         key: 'location',
@@ -272,7 +280,9 @@ export default function CandidatesPage() {
     const tagFilter = filterValues.tags;
     const locationFilter = filterValues.location;
     const experienceFilter = filterValues.experience;
+    const shortlistFilter = filterValues.shortlist;
     return candidates.filter((c) => {
+      if (Array.isArray(shortlistFilter) && shortlistFilter.length > 0 && !c.shortlisted) return false;
       if (
         Array.isArray(statusFilter) &&
         statusFilter.length > 0 &&
@@ -413,7 +423,15 @@ export default function CandidatesPage() {
             {c.full_name?.split(' ').map((n) => n[0]).join('').slice(0, 2)}
           </div>
           <div>
-            <p className="font-medium text-gray-900 dark:text-gray-100">{c.full_name}</p>
+            <p className="flex items-center gap-1.5 font-medium text-gray-900 dark:text-gray-100">
+              {c.full_name}
+              {c.shortlisted && (
+                <>
+                  <Star className="h-3.5 w-3.5 fill-current text-site-accent" aria-hidden="true" />
+                  <span className="sr-only">{t('candidateDetail.starred', 'Shortlisted')}</span>
+                </>
+              )}
+            </p>
             <p className="text-xs text-gray-500 dark:text-gray-400">{c.email}</p>
           </div>
         </div>
@@ -448,8 +466,7 @@ export default function CandidatesPage() {
       key: 'status',
       label: t('candidates.table.status', 'Status'),
       width: 120,
-      editable: true,
-      render: (c) => <Badge variant={STATUS_VARIANT[c.status] || 'default'} size="sm" dot>{c.status}</Badge>,
+      render: (c) => <Badge variant={STATUS_VARIANT[c.status] || 'default'} size="sm" dot>{text(statusName(c.status))}</Badge>,
     },
   ];
 
@@ -574,10 +591,6 @@ export default function CandidatesPage() {
             selectedRowKeys={Array.from(selected)}
             onSelectionChange={(keys) => setSelected(new Set(keys))}
             onRowClick={(c) => setDetail(c)}
-            onCellEdit={(rk, ck, val) => {
-              const c = filtered.find((x) => x.id === rk);
-              if (c && ck === 'status') handleUpdate(rk, { ...c, status: val } as any);
-            }}
             density="normal"
             maxHeight="600px"
           />
@@ -616,7 +629,7 @@ export default function CandidatesPage() {
                 ))}
               </div>
               <div className="flex items-center justify-between pt-3 border-t border-gray-100 dark:border-surface-700">
-                <Badge variant={STATUS_VARIANT[c.status] || 'default'} size="sm" dot>{c.status}</Badge>
+                <Badge variant={STATUS_VARIANT[c.status] || 'default'} size="sm" dot>{text(statusName(c.status))}</Badge>
                 <span className="text-xs text-gray-400">{c.location}</span>
               </div>
             </div>
@@ -682,7 +695,7 @@ export default function CandidatesPage() {
 }
 
 function CandidateDetail({ candidate, locale }: { candidate: Candidate; locale: any }) {
-  const t = (key: string, fb?: string) => translate(locale, key, fb);
+  const t = translator(locale);
   return (
     <div className="space-y-5">
       <div className="flex items-center gap-4">

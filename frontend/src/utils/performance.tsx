@@ -89,7 +89,7 @@ export function prefetchOnIdle(callback: () => void, timeout = 2000): void {
 }
 
 export function prefetchOnHover(
-  elementRef: React.RefObject<HTMLElement>,
+  elementRef: React.RefObject<HTMLElement | null>,
   route: string
 ): () => void {
   if (typeof window === 'undefined') return () => {};

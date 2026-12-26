@@ -4,7 +4,7 @@ import { useState, useEffect, useRef, useCallback } from 'react';
 import { Code2, Play, Sparkles, CheckCircle2, XCircle, Loader2, Lightbulb, Clock, Send, AlertCircle } from 'lucide-react';
 import { api } from '@/services/api/client';
 import { EmptyState, Button, Skeleton, useToast, Badge } from '@/components';
-import { useLocaleStore, translate, interpolate } from '@/stores/locale-store';
+import { useLocaleStore, translator, interpolate } from '@/stores/locale-store';
 
 const LANGUAGES = [
   { value: 'python', label: 'Python' },
@@ -31,7 +31,7 @@ function formatTime(ms: number) {
 
 export default function PPEPage() {
   const locale = useLocaleStore((s) => s.locale);
-  const t = (key: string, fb?: string) => translate(locale, key, fb);
+  const t = translator(locale);
   const [problems, setProblems] = useState<any[]>([]);
   const [selected, setSelected] = useState<any>(null);
   const [code, setCode] = useState('');

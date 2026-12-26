@@ -4,57 +4,12 @@ from __future__ import annotations
 import pytest
 from unittest.mock import AsyncMock, patch
 
-from shared.interview_coach.engine import InterviewCoach
+from shared.interview_coach.engine import CoachUnavailable, InterviewCoach
 
 
 @pytest.fixture
 def coach() -> InterviewCoach:
     return InterviewCoach()
-
-
-class TestFallbackQuestions:
-    def test_technical_fallback(self, coach: InterviewCoach) -> None:
-        questions = coach._fallback_questions("technical", 3)
-        assert len(questions) == 3
-        assert "question" in questions[0]
-        assert "looking_for" in questions[0]
-        assert "sample_answer" in questions[0]
-        assert "red_flags" in questions[0]
-
-    def test_behavioral_fallback(self, coach: InterviewCoach) -> None:
-        questions = coach._fallback_questions("behavioral", 2)
-        assert len(questions) == 2
-        assert "conflict" in questions[0]["question"].lower()
-
-    def test_hr_fallback(self, coach: InterviewCoach) -> None:
-        questions = coach._fallback_questions("hr", 1)
-        assert len(questions) == 1
-
-    def test_unknown_type_defaults_to_technical(self, coach: InterviewCoach) -> None:
-        questions = coach._fallback_questions("unknown_type", 2)
-        assert len(questions) == 2
-
-
-class TestFallbackEvaluation:
-    def test_fallback_evaluation_structure(self, coach: InterviewCoach) -> None:
-        ev = coach._fallback_evaluation()
-        assert "score" in ev
-        assert "strengths" in ev
-        assert "weaknesses" in ev
-        assert "improvements" in ev
-        assert "overall_feedback" in ev
-        assert 1 <= ev["score"] <= 10
-
-
-class TestFallbackPrep:
-    def test_fallback_prep_structure(self, coach: InterviewCoach) -> None:
-        prep = coach._fallback_prep()
-        assert "key_topics" in prep
-        assert "common_questions" in prep
-        assert "company_research_points" in prep
-        assert "questions_to_ask" in prep
-        assert "tips" in prep
-        assert len(prep["key_topics"]) >= 1
 
 
 class TestEngineAsync:
@@ -73,18 +28,6 @@ class TestEngineAsync:
         assert result[0]["question"] == "Q1"
 
     @pytest.mark.asyncio
-    async def test_generate_practice_questions_llm_failure_fallback(self, coach: InterviewCoach) -> None:
-        with patch.object(coach.llm, "complete", side_effect=RuntimeError("boom")):
-            result = await coach.generate_practice_questions(
-                job_title="Engineer",
-                job_description="Build stuff",
-                interview_type="technical",
-                count=2,
-            )
-        assert len(result) == 2
-        assert "question" in result[0]
-
-    @pytest.mark.asyncio
     async def test_evaluate_answer_llm_success(self, coach: InterviewCoach) -> None:
         mock_resp = AsyncMock()
         mock_resp.content = '{"score":8,"strengths":["Good"],"weaknesses":["Brief"],"improvements":["More detail"],"overall_feedback":"Nice"}'
@@ -96,17 +39,6 @@ class TestEngineAsync:
             )
         assert result["score"] == 8
         assert "strengths" in result
-
-    @pytest.mark.asyncio
-    async def test_evaluate_answer_llm_failure_fallback(self, coach: InterviewCoach) -> None:
-        with patch.object(coach.llm, "complete", side_effect=RuntimeError("boom")):
-            result = await coach.evaluate_answer(
-                question="Q",
-                candidate_answer="A",
-                job_context="ctx",
-            )
-        assert result["score"] == 5
-        assert "overall_feedback" in result
 
     @pytest.mark.asyncio
     async def test_generate_interview_prep_llm_success(self, coach: InterviewCoach) -> None:
@@ -121,18 +53,38 @@ class TestEngineAsync:
         assert "key_topics" in result
         assert result["key_topics"] == ["T1"]
 
-    @pytest.mark.asyncio
-    async def test_generate_interview_prep_llm_failure_fallback(self, coach: InterviewCoach) -> None:
-        with patch.object(coach.llm, "complete", side_effect=RuntimeError("boom")):
-            result = await coach.generate_interview_prep(
-                job_title="PM",
-                company_info="AI startup",
-                interview_type="behavioral",
-            )
-        assert "tips" in result
+
+    @pytest.mark.parametrize("reply", [RuntimeError("boom"), "not json", '"text"'])
+    async def test_no_prepared_text_replaces_a_missing_answer(self, coach: InterviewCoach, reply) -> None:
+        mock = {"side_effect": reply} if isinstance(reply, Exception) else {"return_value": AsyncMock(content=reply)}
+        with patch.object(coach.llm, "complete", **mock):
+            for call in (
+                coach.generate_practice_questions("Engineer", "Build"),
+                coach.evaluate_answer("Q", "A", "ctx"),
+                coach.generate_interview_prep("PM", "AI", "behavioral"),
+            ):
+                with pytest.raises(CoachUnavailable):
+                    await call
 
 
 class TestEndpoints:
+    @pytest.mark.parametrize(("path", "body"), [
+        ("practice-questions", {}), ("evaluate-answer", {"question": "Q", "answer": "A"}), ("prep-guide", {}),
+    ])
+    async def test_no_model_answers_503(self, path: str, body: dict) -> None:
+        from httpx import ASGITransport, AsyncClient
+        from main import app
+        from shared.ai.llm_router import LLMRouter
+        from shared.core.security import create_access_token
+
+        token = create_access_token({"sub": "test", "role": "recruiter", "tenant_id": "test-tenant"})
+        with patch.object(LLMRouter, "complete", side_effect=RuntimeError("boom")):
+            async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+                response = await client.post(
+                    f"/api/v1/interview-coach/{path}", json=body, headers={"Authorization": f"Bearer {token}"}
+                )
+        assert response.status_code == 503
+
     @pytest.mark.asyncio
     async def test_practice_questions_endpoint(self) -> None:
         from httpx import ASGITransport, AsyncClient

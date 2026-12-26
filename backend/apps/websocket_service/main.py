@@ -1,17 +1,22 @@
 """WebSocket Service — Real-time collaboration via WebSocket connections."""
 from __future__ import annotations
 
-import uuid
+import asyncio
+import logging
 from datetime import datetime, timezone
 from typing import Any
 
-from fastapi import APIRouter, Depends, Header, Query, WebSocket, WebSocketDisconnect, status
+from fastapi import APIRouter, Depends, WebSocket, WebSocketDisconnect, status
 from pydantic import BaseModel, Field
 
-from shared.core.security import decode_token, require_tenant, require_user
+from shared.auth.dependencies import require_role
+from shared.core.security import decode_token
+from shared.tenants.access import claims_suspended
+from shared.core.withheld import withheld
 from shared.realtime.broadcaster import broadcaster
-from shared.collaboration.manager import collaboration_manager, CollaborationRoom
 
+
+logger = logging.getLogger(__name__)
 
 # ── In-Memory Store ─────────────────────────────────────────────────────────────
 
@@ -26,7 +31,6 @@ class ConnectionManager:
         self.active_connections: dict[str, WebSocket] = {}
 
     async def connect(self, websocket: WebSocket, client_id: str):
-        await websocket.accept()
         self.active_connections[client_id] = websocket
         _connections[client_id] = {
             "client_id": client_id,
@@ -125,34 +129,6 @@ class DashboardBroadcastRequest(BaseModel):
     )
 
 
-# ── Collaboration Models ──────────────────────────────────────────────────────────
-
-class CreateRoomRequest(BaseModel):
-    room_id: str = Field(..., min_length=1, max_length=64, description="Unique room identifier")
-    name: str | None = Field(default=None, description="Optional room name")
-
-
-class JoinRoomRequest(BaseModel):
-    user_id: str = Field(..., min_length=1, description="User identifier")
-    user_info: dict[str, Any] = Field(default_factory=dict, description="User metadata (name, color, etc.)")
-
-
-class CursorMoveRequest(BaseModel):
-    user_id: str = Field(..., min_length=1, description="User identifier")
-    cursor: dict[str, Any] = Field(..., description="Cursor position data (x, y, offset, etc.)")
-
-
-class SelectionChangeRequest(BaseModel):
-    user_id: str = Field(..., min_length=1, description="User identifier")
-    selection: dict[str, Any] = Field(..., description="Text selection data (start, end, etc.)")
-
-
-class ContentChangeRequest(BaseModel):
-    user_id: str = Field(..., min_length=1, description="User identifier")
-    operation: dict[str, Any] = Field(..., description="Operational transform / CRDT operation")
-    version: int = Field(..., ge=0, description="Expected content version")
-
-
 # ── Response Models ─────────────────────────────────────────────────────────────
 
 class HealthResponse(BaseModel):
@@ -161,24 +137,74 @@ class HealthResponse(BaseModel):
     active_connections: int
 
 
-class RoomResponse(BaseModel):
-    room_id: str
-    tenant_id: str
-    name: str | None = None
-    created_at: str
-    user_count: int
-
-
-class JoinRoomResponse(BaseModel):
-    room_id: str
-    user_id: str
-    token: str
-    room_state: dict[str, Any]
-
-
 # ── Router ──────────────────────────────────────────────────────────────────────
 
 router = APIRouter()
+
+
+# These reach every tenant, or name one in the body. Only the platform operator
+# may use them.
+OPERATOR_ONLY = [Depends(require_role("super_admin"))]
+
+
+async def _next_message(websocket: WebSocket) -> dict[str, Any]:
+    """The next JSON object from the client; malformed frames are skipped.
+
+    Only parse errors are caught. Catching a disconnect here would retry on a
+    closed socket without ever yielding, which stops the whole event loop.
+    """
+    while True:
+        try:
+            message = await websocket.receive_json()
+        except (ValueError, KeyError):  # not JSON, or a binary frame
+            continue
+        if isinstance(message, dict):
+            return message
+
+
+AUTH_TIMEOUT_SECONDS = 10.0
+STATUS_CHECK_SECONDS = 30.0
+
+
+async def _close_when_suspended(websocket: WebSocket, claims: dict[str, Any]) -> None:
+    """Ends an open socket soon after its workspace is suspended.
+
+    Each socket asks for itself, so this holds whichever server took the request
+    that suspended the workspace. A status that cannot be read closes it too.
+    """
+    while True:
+        await asyncio.sleep(STATUS_CHECK_SECONDS)
+        try:
+            suspended = await claims_suspended(claims)
+        except Exception:
+            logger.exception("Could not read the workspace status")
+            suspended = True
+        if suspended:
+            await websocket.close(code=status.WS_1008_POLICY_VIOLATION, reason="Authentication required")
+            return
+
+
+async def _sign_in(websocket: WebSocket, *, role: str | None = None) -> dict[str, Any] | None:
+    """Accept the socket and read who is calling from its first message.
+
+    The message is ``{"action": "auth", "token": "<access token>"}``. The token is
+    not read from the URL, where proxies and access logs would keep it. Without a
+    valid one in time, the socket is closed and nothing else is sent.
+    """
+    await websocket.accept()
+    try:
+        message = await asyncio.wait_for(_next_message(websocket), AUTH_TIMEOUT_SECONDS)
+    except WebSocketDisconnect:
+        return None
+    except asyncio.TimeoutError:
+        message = {}
+    token = message.get("token")
+    claims = decode_token(token) if message.get("action") == "auth" and isinstance(token, str) else None
+    if claims and claims.get("type") == "access" and claims.get("sub") and claims.get("tenant_id"):
+        if (role is None or claims.get("role") == role) and not await claims_suspended(claims):
+            return claims
+    await websocket.close(code=status.WS_1008_POLICY_VIOLATION, reason="Authentication required")
+    return None
 
 
 @router.get("/health", response_model=HealthResponse, tags=["WebSocket"])
@@ -188,11 +214,13 @@ async def health():
 
 @router.websocket("/ws/{client_id}")
 async def websocket_endpoint(websocket: WebSocket, client_id: str):
-    """Generic WebSocket endpoint for real-time communication."""
+    """Relay between all connected clients, across tenants. Operator only."""
+    if await _sign_in(websocket, role="super_admin") is None:
+        return
     await manager.connect(websocket, client_id)
     try:
         while True:
-            data = await websocket.receive_json()
+            data = await _next_message(websocket)
             msg_type = data.get("type", "message")
             if msg_type == "heartbeat":
                 await manager.send_personal(client_id, {"type": "heartbeat", "timestamp": datetime.now(timezone.utc).isoformat()})
@@ -209,15 +237,10 @@ async def websocket_endpoint(websocket: WebSocket, client_id: str):
 
 
 @router.websocket("/dashboard")
-async def dashboard_endpoint(
-    websocket: WebSocket,
-    token: str | None = Query(default=None),
-):
-    """Real-time dashboard WebSocket with JWT auth.
+async def dashboard_endpoint(websocket: WebSocket):
+    """Real-time dashboard WebSocket.
 
-    Authentication: the JWT access token is passed as a query parameter
-    (``?token=<jwt>``) since browsers cannot set custom headers on the
-    WebSocket handshake.  Connections without a valid access token are
+    The first message signs in, see :func:`_sign_in`. A refused connection is
     closed with code ``1008`` (policy violation).
 
     Accepted inbound messages::
@@ -230,18 +253,15 @@ async def dashboard_endpoint(
 
         {"event": "candidate.created", "data": {...}}
     """
-    if not token:
-        await websocket.close(code=status.WS_1008_POLICY_VIOLATION, reason="Missing JWT token")
-        return
-    payload = decode_token(token)
-    if not payload or payload.get("type") != "access" or not payload.get("sub"):
-        await websocket.close(code=status.WS_1008_POLICY_VIOLATION, reason="Invalid JWT token")
+    claims = await _sign_in(websocket)
+    if claims is None:
         return
 
-    user_id: str = payload["sub"]
-    tenant_id: str = payload.get("tenant_id") or "default"
+    user_id: str = claims["sub"]
+    tenant_id: str = claims["tenant_id"]
 
     connection_id = await broadcaster.connect(user_id, websocket, tenant_id=tenant_id)
+    watch = asyncio.create_task(_close_when_suspended(websocket, claims))
 
     try:
         await websocket.send_json(
@@ -253,12 +273,7 @@ async def dashboard_endpoint(
             }
         )
         while True:
-            try:
-                raw = await websocket.receive_json()
-            except Exception:
-                # Treat malformed payloads as a no-op so the connection survives
-                # buggy clients.
-                continue
+            raw = await _next_message(websocket)
             action = raw.get("action")
             channel = raw.get("channel")
             if action == "ping":
@@ -285,10 +300,11 @@ async def dashboard_endpoint(
     except WebSocketDisconnect:
         pass
     finally:
+        watch.cancel()
         await broadcaster.disconnect(user_id, websocket)
 
 
-@router.post("/broadcast", tags=["WebSocket"], summary="Broadcast message to all connections")
+@router.post("/broadcast", dependencies=OPERATOR_ONLY, tags=["WebSocket"], summary="Broadcast message to all connections")
 async def broadcast_message(data: BroadcastRequest):
     now = datetime.now(timezone.utc).isoformat()
     msg = {"type": data.msg_type, "sender": data.sender, "content": data.message, "timestamp": now}
@@ -299,6 +315,7 @@ async def broadcast_message(data: BroadcastRequest):
 
 @router.post(
     "/dashboard/broadcast",
+    dependencies=OPERATOR_ONLY,
     tags=["WebSocket"],
     summary="Broadcast a dashboard event to the real-time subscribers",
 )
@@ -321,6 +338,7 @@ async def dashboard_broadcast(data: DashboardBroadcastRequest) -> dict[str, Any]
 
 @router.post(
     "/dashboard/send/{user_id}",
+    dependencies=OPERATOR_ONLY,
     tags=["WebSocket"],
     summary="Send a dashboard event to a specific user",
 )
@@ -338,234 +356,23 @@ async def dashboard_send(user_id: str, data: DashboardBroadcastRequest) -> dict[
     }
 
 
-@router.get("/connections", tags=["WebSocket"], summary="List active connections")
+@router.get("/connections", dependencies=OPERATOR_ONLY, tags=["WebSocket"], summary="List active connections")
 async def list_connections():
     items = list(_connections.values())
     return {"data": items, "total": len(items), "active": len(manager.active_connections)}
 
 
-@router.get("/broadcast-log", tags=["WebSocket"], summary="Get broadcast log")
+@router.get("/broadcast-log", dependencies=OPERATOR_ONLY, tags=["WebSocket"], summary="Get broadcast log")
 async def get_broadcast_log():
     return {"data": _broadcast_log[-50:], "total": len(_broadcast_log)}
 
 
-# ── Collaboration REST Endpoints ────────────────────────────────────────────────
+# ── Collaboration rooms ─────────────────────────────────────────────────────────
 
-@router.post(
-    "/realtime/rooms",
-    response_model=RoomResponse,
-    tags=["Collaboration"],
-    summary="Create a new collaboration room",
-)
-async def create_collaboration_room(
-    data: CreateRoomRequest,
-    tenant_id: str = Depends(require_tenant),
-) -> RoomResponse:
-    """Create a new real-time collaboration room for co-editing."""
-    room = await collaboration_manager.create_room(data.room_id, tenant_id)
-    state = await room.get_state()
-    return RoomResponse(
-        room_id=room.room_id,
-        tenant_id=room.tenant_id,
-        name=data.name,
-        created_at=state["created_at"],
-        user_count=0,
-    )
-
-
-@router.get(
-    "/realtime/rooms/{room_id}",
-    tags=["Collaboration"],
-    summary="Get collaboration room state",
-)
-async def get_collaboration_room(
-    room_id: str,
-    tenant_id: str = Depends(require_tenant),
-) -> dict[str, Any]:
-    """Get the current state of a collaboration room including all users, cursors, and selections."""
-    state = await collaboration_manager.get_room_state(room_id, tenant_id)
-    if not state:
-        from fastapi import HTTPException
-        raise HTTPException(status_code=404, detail=f"Room {room_id} not found")
-    return state
-
-
-@router.post(
-    "/realtime/rooms/{room_id}/join",
-    response_model=JoinRoomResponse,
-    tags=["Collaboration"],
-    summary="Join a collaboration room",
-)
-async def join_collaboration_room(
-    room_id: str,
-    data: JoinRoomRequest,
-    tenant_id: str = Depends(require_tenant),
-) -> JoinRoomResponse:
-    """Join a collaboration room and get a WebSocket token for real-time updates."""
-    user_state = await collaboration_manager.join_room(room_id, data.user_id, data.user_info, tenant_id)
-    state = await collaboration_manager.get_room_state(room_id, tenant_id)
-
-    token_payload = {
-        "sub": data.user_id,
-        "room_id": room_id,
-        "tenant_id": tenant_id,
-        "type": "collaboration",
-    }
-    from shared.core.security import create_access_token
-    token = create_access_token(token_payload)
-
-    return JoinRoomResponse(
-        room_id=room_id,
-        user_id=data.user_id,
-        token=token,
-        room_state=state or {},
-    )
-
-
-@router.post(
-    "/realtime/rooms/{room_id}/leave",
-    tags=["Collaboration"],
-    summary="Leave a collaboration room",
-)
-async def leave_collaboration_room(
-    room_id: str,
-    user_id: str,
-    tenant_id: str = Depends(require_tenant),
-) -> dict[str, Any]:
-    """Leave a collaboration room."""
-    await collaboration_manager.leave_room(room_id, user_id, tenant_id)
-    return {"left": True, "room_id": room_id, "user_id": user_id}
-
-
-# ── Collaboration WebSocket Endpoint ────────────────────────────────────────────
-
-@router.websocket("/realtime/rooms/{room_id}/ws")
-async def collaboration_websocket(
-    websocket: WebSocket,
-    room_id: str,
-    token: str | None = Query(default=None),
-):
-    """WebSocket endpoint for real-time collaboration in a room.
-
-    Authentication: JWT token passed as query parameter.
-    The token must be a collaboration token (type="collaboration") with matching room_id.
-
-    Accepted inbound messages:
-        {"type": "cursor_move", "cursor": {...}}
-        {"type": "selection_change", "selection": {...}}
-        {"type": "content_change", "operation": {...}, "version": 1}
-
-    Outbound events:
-        {"event": "user_join", "data": {...}}
-        {"event": "user_leave", "data": {...}}
-        {"event": "cursor_move", "data": {...}}
-        {"event": "selection_change", "data": {...}}
-        {"event": "content_change", "data": {...}}
-        {"event": "room_state", "data": {...}}
-    """
-    if not token:
-        await websocket.close(code=status.WS_1008_POLICY_VIOLATION, reason="Missing JWT token")
-        return
-
-    payload = decode_token(token)
-    if not payload or payload.get("type") != "collaboration" or not payload.get("sub"):
-        await websocket.close(code=status.WS_1008_POLICY_VIOLATION, reason="Invalid collaboration token")
-        return
-
-    if payload.get("room_id") != room_id:
-        await websocket.close(code=status.WS_1008_POLICY_VIOLATION, reason="Token room mismatch")
-        return
-
-    user_id: str = payload["sub"]
-    tenant_id: str = payload.get("tenant_id") or "default"
-
-    room = await collaboration_manager.get_room(room_id, tenant_id)
-    if not room:
-        await websocket.close(code=status.WS_1008_POLICY_VIOLATION, reason="Room not found")
-        return
-
-    await websocket.accept()
-
-    try:
-        user_state = await room.add_user(user_id, payload.get("user_info", {}))
-
-        join_event = {
-            "event": "user_join",
-            "data": {
-                "user_id": user_id,
-                "user_info": user_state.user_info,
-                "joined_at": user_state.joined_at.isoformat(),
-            },
-        }
-        await _broadcast_to_room(room, join_event, exclude_user=user_id)
-
-        await websocket.send_json({
-            "event": "room_state",
-            "data": await room.get_state(),
-        })
-
-        while True:
-            try:
-                raw = await websocket.receive_json()
-            except Exception:
-                continue
-
-            msg_type = raw.get("type")
-            if msg_type == "cursor_move":
-                cursor = raw.get("cursor", {})
-                await room.update_cursor(user_id, cursor)
-                await _broadcast_to_room(room, {
-                    "event": "cursor_move",
-                    "data": {"user_id": user_id, "cursor": cursor},
-                }, exclude_user=user_id)
-
-            elif msg_type == "selection_change":
-                selection = raw.get("selection", {})
-                await room.update_selection(user_id, selection)
-                await _broadcast_to_room(room, {
-                    "event": "selection_change",
-                    "data": {"user_id": user_id, "selection": selection},
-                }, exclude_user=user_id)
-
-            elif msg_type == "content_change":
-                operation = raw.get("operation", {})
-                version = raw.get("version", 0)
-                current_version = room.content_version
-                if version != current_version:
-                    await websocket.send_json({
-                        "event": "version_conflict",
-                        "data": {"expected": version, "current": current_version},
-                    })
-                    continue
-                await room.increment_version()
-                await _broadcast_to_room(room, {
-                    "event": "content_change",
-                    "data": {"user_id": user_id, "operation": operation, "version": room.content_version},
-                }, exclude_user=user_id)
-
-            elif msg_type == "ping":
-                await websocket.send_json({"event": "pong", "data": {"ts": datetime.now(timezone.utc).isoformat()}})
-
-    except WebSocketDisconnect:
-        pass
-    finally:
-        await room.remove_user(user_id)
-        leave_event = {
-            "event": "user_leave",
-            "data": {"user_id": user_id},
-        }
-        await _broadcast_to_room(room, leave_event)
-        if room.is_empty():
-            await collaboration_manager.delete_room(room_id, tenant_id)
-
-
-async def _broadcast_to_room(room: CollaborationRoom, message: dict[str, Any], exclude_user: str | None = None) -> None:
-    """Broadcast a message to all WebSocket connections in a room."""
-    for uid, state in room.users.items():
-        if uid == exclude_user:
-            continue
-        if hasattr(state, "websocket") and state.websocket:
-            try:
-                await state.websocket.send_json(message)
-            except Exception:
-                pass
+@router.post("/realtime/rooms", tags=["Collaboration"], summary="Create a collaboration room (withheld)")
+@router.get("/realtime/rooms/{room_id}", tags=["Collaboration"], summary="Get a collaboration room (withheld)")
+@router.post("/realtime/rooms/{room_id}/join", tags=["Collaboration"], summary="Join a collaboration room (withheld)")
+@router.post("/realtime/rooms/{room_id}/leave", tags=["Collaboration"], summary="Leave a collaboration room (withheld)")
+async def collaboration_rooms() -> None:
+    """Joining used to return an access token for any user id the caller named (SEC-29)."""
+    withheld("collaboration_rooms", "Shared editing rooms are not available.")

@@ -48,3 +48,9 @@ tmp/
 temp/
 frontend/test-results/
 frontend/playwright-report/
+
+# ShipStudio metadata
+.shipstudio/
+
+# Browser tests
+frontend/tests/.workspaces.json*

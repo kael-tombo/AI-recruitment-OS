@@ -1,0 +1,214 @@
+# AIROS product truth. The website, the product pages and the app navigation
+# all read this file. After a change: cd frontend && npm run registry
+#
+# status: available | public_beta | private_pilot | in_development | planned |
+#         research | disabled | deprecated
+#   in_development  code exists, but nobody should rely on it yet
+#   disabled        built or partly built, and switched off for a stated reason
+#
+# roles: who sees the item in the app menu. This is NOT authorization; the API
+# decides access. "staff" = recruiter, hiring_manager, interviewer, tenant_admin.
+# Evidence for each status: docs/engineering/FEATURE_REGISTRY.md
+
+groups:
+  career: { en: "Career and opportunities", fr: "Carrière et opportunités" }
+  hiring: { en: "Hiring and assessment", fr: "Recrutement et évaluation" }
+  skills: { en: "Skills and development", fr: "Compétences et développement" }
+  enterprise: { en: "Enterprise intelligence", fr: "Intelligence d'entreprise" }
+  infrastructure: { en: "Infrastructure", fr: "Infrastructure" }
+
+products:
+  - id: career
+    name: AIROS Career
+    group: career
+    status: in_development
+    pains: [PP-001, PP-003, PP-005]
+    related: [passport, jobs, learn]
+    summary:
+      en: "A private workspace where you check every claim made about you."
+      fr: "Un espace privé où vous vérifiez chaque affirmation faite sur vous."
+    note:
+      en: "Resume review and sharing work in development. The rest of the workspace is not built."
+      fr: "La revue de CV et le partage fonctionnent en développement. Le reste de l'espace n'est pas construit."
+    features:
+      - { id: home, name: { en: "Home", fr: "Accueil" }, status: in_development, route: /dashboard, roles: [candidate, staff, operator] }
+      - { id: resume, name: { en: "My resume", fr: "Mon CV" }, status: in_development, route: /dashboard/my-resume, roles: [candidate], brain: true }
+      - { id: applications, name: { en: "Application tracking", fr: "Suivi des candidatures" }, status: planned }
+      - { id: interview-practice, name: { en: "Interview practice", fr: "Entraînement aux entretiens" }, status: planned, brain: true }
+
+  - id: jobs
+    name: AIROS Jobs
+    group: career
+    status: in_development
+    pains: [PP-004, PP-010]
+    related: [career, mobility, hire]
+    summary:
+      en: "Listings that show where they came from and when they were last checked."
+      fr: "Des offres qui indiquent leur source et leur dernière vérification."
+    note:
+      en: "The public job board is closed until jobs can be published and applications received."
+      fr: "Le site d'offres public est fermé tant que l'on ne peut ni publier ni recevoir de candidatures."
+    features:
+      - { id: board, name: { en: "Public job board", fr: "Site d'offres public" }, status: disabled }
+      - { id: apply, name: { en: "Online applications", fr: "Candidature en ligne" }, status: planned }
+      - { id: provenance, name: { en: "Source and freshness for each listing", fr: "Source et fraîcheur de chaque offre" }, status: planned }
+
+  - id: mobility
+    name: AIROS Mobility
+    group: career
+    status: research
+    pains: [PP-009]
+    related: [jobs, passport]
+    summary:
+      en: "Work across borders, with eligibility marked unknown until it is confirmed."
+      fr: "Travailler au-delà des frontières, avec une éligibilité inconnue tant qu'elle n'est pas confirmée."
+    features:
+      - { id: eligibility, name: { en: "Official permit and credential sources", fr: "Sources officielles sur les permis et diplômes" }, status: research }
+
+  - id: hire
+    name: AIROS Hire
+    group: hiring
+    status: in_development
+    pains: [PP-002, PP-005, PP-007]
+    related: [assess, interview, trust]
+    summary:
+      en: "Agree the criteria, review the evidence, and record who decided and why."
+      fr: "Fixer les critères, examiner les preuves, et noter qui a décidé et pourquoi."
+    note:
+      en: "Employer screens exist. No employer has used them, and accounts are created by hand."
+      fr: "Les écrans employeur existent. Aucun employeur ne les a utilisés et les comptes sont créés à la main."
+    features:
+      - { id: jobs, name: { en: "Jobs", fr: "Postes" }, status: in_development, route: /dashboard/jobs, roles: [staff] }
+      - { id: candidates, name: { en: "Candidates", fr: "Candidats" }, status: in_development, route: /dashboard/candidates, roles: [staff] }
+      - { id: pipeline, name: { en: "Pipeline", fr: "Processus" }, status: in_development, route: /dashboard/pipeline, roles: [staff] }
+      - { id: offers, name: { en: "Offers", fr: "Offres d'embauche" }, status: in_development, route: /dashboard/offers, roles: [staff] }
+      - { id: analytics, name: { en: "Hiring reports", fr: "Rapports de recrutement" }, status: disabled }
+      - { id: evidence-review, name: { en: "Evidence for each criterion", fr: "Preuves pour chaque critère" }, status: in_development }
+      - { id: shared, name: { en: "Shared with us", fr: "Partagé avec nous" }, status: in_development, route: /dashboard/shared, roles: [staff] }
+      - { id: decision-record, name: { en: "Decision record", fr: "Trace des décisions" }, status: in_development }
+      - { id: appeal, name: { en: "Candidates read and answer a decision", fr: "Les personnes lisent une décision et y répondent" }, status: in_development }
+
+  - id: assess
+    name: AIROS Assess
+    group: hiring
+    status: in_development
+    pains: [PP-003, PP-006]
+    related: [interview, passport, hire]
+    summary:
+      en: "Work samples judged on real test results and a person's review."
+      fr: "Des mises en situation jugées sur de vrais tests et la revue d'une personne."
+    note:
+      en: "Switched off. Candidate code does not run yet: it needs an isolated runner first."
+      fr: "Désactivé. Le code des candidats n'est pas encore exécuté : il faut d'abord un environnement isolé."
+    features:
+      - { id: library, name: { en: "Assessments", fr: "Évaluations" }, status: disabled }
+      - { id: sessions, name: { en: "Coding sessions", fr: "Sessions de code" }, status: disabled }
+      - { id: execution, name: { en: "Isolated code execution", fr: "Exécution isolée du code" }, status: disabled }
+      - { id: rubrics, name: { en: "Versioned rubrics", fr: "Grilles d'évaluation versionnées" }, status: planned }
+
+  - id: interview
+    name: AIROS Interview
+    group: hiring
+    status: in_development
+    pains: [PP-012]
+    related: [hire, assess, career]
+    summary:
+      en: "The same questions and criteria for everyone who applies for a role."
+      fr: "Les mêmes questions et critères pour toutes les personnes qui postulent."
+    note:
+      en: "Scheduling and interview guides exist. Transcripts and evidence summaries are not built."
+      fr: "La planification et les guides d'entretien existent. Les transcriptions et synthèses ne sont pas construites."
+    features:
+      - { id: schedule, name: { en: "Interviews", fr: "Entretiens" }, status: in_development, route: /dashboard/interviews, roles: [staff] }
+      - { id: guides, name: { en: "Interview guides that a person approves", fr: "Guides d'entretien validés par une personne" }, status: in_development, brain: true }
+      - { id: transcripts, name: { en: "Consented transcripts", fr: "Transcriptions avec consentement" }, status: planned }
+
+  - id: passport
+    name: AIROS Passport
+    group: skills
+    status: in_development
+    pains: [PP-003, PP-009]
+    related: [career, assess, learn]
+    summary:
+      en: "Professional claims with their evidence, shared only when you say so."
+      fr: "Des acquis professionnels avec leurs preuves, partagés seulement si vous le décidez."
+    note:
+      en: "Claims come from a resume and are not verified by a third party. Portable credentials are not built."
+      fr: "Les acquis viennent d'un CV et ne sont vérifiés par aucun tiers. Les attestations portables ne sont pas construites."
+    features:
+      - { id: evidence-states, name: { en: "A stated evidence level for each claim", fr: "Un niveau de preuve affiché pour chaque acquis" }, status: in_development }
+      - { id: sharing, name: { en: "Sharing", fr: "Partage" }, status: in_development, route: /dashboard/sharing, roles: [candidate] }
+      - { id: credentials, name: { en: "Portable credentials", fr: "Attestations portables" }, status: planned }
+
+  - id: learn
+    name: AIROS Learn
+    group: skills
+    status: planned
+    pains: [PP-008, PP-015]
+    related: [career, passport, workforce]
+    summary:
+      en: "Learn what a target role asks for, then show that you can do it."
+      fr: "Apprendre ce que demande un poste visé, puis montrer que l'on sait le faire."
+    features:
+      - { id: plans, name: { en: "Learning plans from skill gaps", fr: "Plans d'apprentissage selon les écarts" }, status: planned, brain: true }
+
+  - id: workforce
+    name: AIROS Workforce
+    group: enterprise
+    status: planned
+    pains: [PP-013, PP-014]
+    related: [learn, market, trust]
+    summary:
+      en: "See which tasks are changing and which skills you already have."
+      fr: "Voir quelles tâches changent et quelles compétences vous avez déjà."
+    features:
+      - { id: scenarios, name: { en: "Workforce scenarios from stated assumptions", fr: "Scénarios fondés sur des hypothèses explicites" }, status: planned }
+
+  - id: market
+    name: AIROS Market
+    group: enterprise
+    status: research
+    pains: [PP-004, PP-010]
+    related: [workforce, jobs]
+    summary:
+      en: "Labour-market signals with their source, date and uncertainty."
+      fr: "Des signaux du marché du travail avec source, date et incertitude."
+    features:
+      - { id: signals, name: { en: "Demand and pay signals", fr: "Signaux de demande et de salaire" }, status: research }
+
+  - id: trust
+    name: AIROS Trust
+    group: infrastructure
+    status: in_development
+    pains: [PP-016]
+    related: [hire, career, cloud]
+    summary:
+      en: "Consent, correction, audit and deletion for the people in the data."
+      fr: "Consentement, correction, audit et suppression pour les personnes concernées."
+    note:
+      en: "Consent and deletion work for resumes inside AIROS. Deletion in the shared AI platform is not possible yet."
+      fr: "Consentement et suppression fonctionnent pour les CV dans AIROS. La suppression dans la plateforme d'IA partagée n'est pas encore possible."
+    features:
+      - { id: resume-consent, name: { en: "Consent before AI reads a resume", fr: "Consentement avant la lecture d'un CV par l'IA" }, status: in_development }
+      - { id: rights, name: { en: "Data rights requests", fr: "Demandes liées aux droits" }, status: planned }
+
+  - id: cloud
+    name: AIROS Cloud
+    group: infrastructure
+    status: planned
+    pains: [PP-011]
+    related: [trust, hire]
+    summary:
+      en: "Versioned APIs and webhooks with limits and scoped access."
+      fr: "Des API et webhooks versionnés, avec limites et accès restreint."
+    features:
+      - { id: api, name: { en: "Partner API", fr: "API partenaires" }, status: planned }
+
+# Screens that belong to the account, not to a product.
+workspace:
+  - { id: team, name: { en: "Team", fr: "Équipe" }, route: /dashboard/team, roles: [admin] }
+  - { id: workspaces, name: { en: "Workspaces", fr: "Espaces" }, route: /dashboard/admin/workspaces, roles: [operator] }
+  - { id: admin, name: { en: "Administration", fr: "Administration" }, route: /dashboard/admin, roles: [admin, operator] }
+  - { id: notifications, name: { en: "Notifications", fr: "Notifications" }, route: /dashboard/notifications, roles: [candidate, staff, operator] }
+  - { id: settings, name: { en: "Settings", fr: "Paramètres" }, route: /dashboard/settings, roles: [candidate, staff, operator] }
+  - { id: help, name: { en: "Help", fr: "Aide" }, route: /dashboard/help, roles: [candidate, staff, operator] }

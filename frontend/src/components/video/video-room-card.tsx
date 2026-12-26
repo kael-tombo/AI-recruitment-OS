@@ -15,7 +15,7 @@ import {
 } from 'lucide-react';
 import { Button, Badge } from '@/components';
 import type { VideoRoomTypes } from '@/services/api/types';
-import { translate } from '@/stores/locale-store';
+import { translator, type Locale } from '@/stores/locale-store';
 
 interface VideoRoomCardProps {
   room: VideoRoomTypes.VideoRoom;
@@ -44,7 +44,7 @@ export function VideoRoomCard({
   onViewRecording,
   onCopyLink,
 }: VideoRoomCardProps) {
-  const t = (key: string, fb?: string) => translate(locale as any, key, fb);
+  const t = translator(locale as Locale);
 
   const createdDate = useMemo(() => {
     if (!room.created_at) return '';

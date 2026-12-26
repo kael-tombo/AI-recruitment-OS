@@ -1,50 +1,46 @@
 import type { Metadata, Viewport } from 'next';
 import './globals.css';
+import { fontVariables } from '@/lib/fonts';
 import { ServiceWorkerRegister, InstallPrompt } from '@/components/pwa';
 
 export const metadata: Metadata = {
   metadataBase: new URL('https://airos.io'),
   title: {
-    default: 'AI-ROS — AI-Native Recruitment Operating System',
-    template: '%s | AI-ROS',
+    default: 'AIROS — Talent & Work Intelligence',
+    template: '%s | AIROS',
   },
+  // No unverified outcome claims (speed, accuracy, customer counts).
   description:
-    'Autonomous AI-native enterprise recruitment platform with multi-agent orchestration. Screen, interview, and hire top talent 4x faster.',
+    'Evidence-first talent and work intelligence. Discover genuine opportunities, demonstrate real skills and build better hiring workflows. Opportunity meets capability.',
   keywords: [
-    'AI recruitment',
-    'recruitment OS',
-    'hiring automation',
-    'AI screening',
-    'pair programming',
-    'candidate matching',
-    'HR tech',
-    'autonomous hiring',
+    'evidence-based hiring',
+    'technical assessment',
+    'skills evidence',
+    'candidate workspace',
+    'recruitment software',
   ],
-  authors: [{ name: 'AI-ROS' }],
-  creator: 'AI-ROS',
-  applicationName: 'AI-ROS',
+  authors: [{ name: 'AIROS, a Jabady product' }],
+  creator: 'Jabady',
+  applicationName: 'AIROS',
   manifest: '/manifest.json',
   appleWebApp: {
     capable: true,
     statusBarStyle: 'default',
-    title: 'AI-ROS',
+    title: 'AIROS',
   },
   formatDetection: { telephone: false, email: false, address: false },
   openGraph: {
     type: 'website',
     locale: 'en_US',
     url: 'https://airos.io',
-    title: 'AI-ROS — AI-Native Recruitment Operating System',
-    description: 'Autonomous AI agents that screen, interview, and match candidates. Hire 4x faster.',
-    siteName: 'AI-ROS',
-    images: [{ url: '/og.png', width: 1200, height: 630, alt: 'AI-ROS' }],
+    title: 'AIROS — Talent & Work Intelligence',
+    description: 'Evidence-first hiring and career tools. Opportunity meets capability.',
+    siteName: 'AIROS',
   },
   twitter: {
-    card: 'summary_large_image',
-    title: 'AI-ROS — AI-Native Recruitment OS',
-    description: 'Autonomous AI agents that screen, interview, and match candidates.',
-    images: ['/og.png'],
-    creator: '@airos_io',
+    card: 'summary',
+    title: 'AIROS — Talent & Work Intelligence',
+    description: 'Evidence-first hiring and career tools.',
   },
   robots: {
     index: true,
@@ -62,8 +58,8 @@ export const viewport: Viewport = {
   initialScale: 1,
   maximumScale: 5,
   themeColor: [
-    { media: '(prefers-color-scheme: light)', color: '#ffffff' },
-    { media: '(prefers-color-scheme: dark)', color: '#0f172a' },
+    { media: '(prefers-color-scheme: light)', color: '#F7F9FC' },
+    { media: '(prefers-color-scheme: dark)', color: '#101D31' },
   ],
 };
 
@@ -106,36 +102,24 @@ const STRUCTURED_DATA = JSON.stringify({
     {
       '@type': 'Organization',
       '@id': 'https://airos.io/#organization',
-      name: 'AI-ROS',
+      name: 'AIROS',
       url: 'https://airos.io',
       logo: 'https://airos.io/favicon.svg',
-      sameAs: ['https://twitter.com/airos_io'],
+      parentOrganization: { '@type': 'Organization', name: 'Jabady' },
     },
     {
       '@type': 'SoftwareApplication',
-      name: 'AI-ROS — AI-Native Recruitment OS',
+      name: 'AIROS — Talent & Work Intelligence',
       applicationCategory: 'BusinessApplication',
       operatingSystem: 'Web',
-      description:
-        'Autonomous AI-native enterprise recruitment platform with multi-agent orchestration. Screen, interview, and hire top talent 4x faster.',
-      offers: {
-        '@type': 'Offer',
-        price: '0',
-        priceCurrency: 'USD',
-        category: 'Free trial',
-      },
-      aggregateRating: {
-        '@type': 'AggregateRating',
-        ratingValue: '4.8',
-        ratingCount: '120',
-      },
+      description: 'Evidence-first hiring and career tools. Opportunity meets capability.',
     },
   ],
 });
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" suppressHydrationWarning>
+    <html lang="en" className={fontVariables} suppressHydrationWarning>
       <head>
         <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
         <link rel="manifest" href="/manifest.json" />

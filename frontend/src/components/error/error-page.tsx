@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import Link from 'next/link';
 import { AlertTriangle, RefreshCw, Home, Send, Bug } from 'lucide-react';
-import { useLocaleStore, translate } from '@/stores/locale-store';
+import { useLocaleStore, translator } from '@/stores/locale-store';
 import { reportErrorFromException, addBreadcrumb } from '@/utils/error-reporter';
 import { cn } from '@/lib/utils';
 
@@ -25,7 +25,7 @@ export function ErrorPage({
   digest,
 }: ErrorPageProps) {
   const locale = useLocaleStore((s) => s.locale);
-  const t = (key: string, fallback: string) => translate(locale, key, fallback);
+  const t = translator(locale);
   const [reported, setReported] = useState(false);
   const [reporting, setReporting] = useState(false);
 

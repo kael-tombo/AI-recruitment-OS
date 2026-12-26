@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import logging
-from typing import Any, Optional
+from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
@@ -12,6 +12,7 @@ from sqlmodel import select
 from shared.ai.chat_assistant import CandidateChatAssistant
 from shared.auth import require_tenant_id
 from shared.core.database import get_db_dependency
+from shared.core.withheld import withheld
 from shared.core.models.conversation import Conversation, ConversationMessage
 
 logger = logging.getLogger("chat_assistant")
@@ -51,10 +52,9 @@ class ApplicationHelpRequest(BaseModel):
     application_context: dict[str, Any] | None = Field(default=None)
 
 
-class ScheduleInterviewRequest(BaseModel):
-    candidate_id: str
-    interview_id: str
-    interview_context: dict[str, Any] | None = Field(default=None)
+def _no_answer(exc: Exception) -> HTTPException:
+    logger.warning("chat.no_model_answer err=%s", type(exc).__name__)
+    return HTTPException(status_code=503, detail="The AI service is unavailable. Your question was not answered.")
 
 
 # ── Endpoints ──────────────────────────────────────────────────────────────────
@@ -69,13 +69,16 @@ async def chat_with_candidate(
     data: ChatRequest,
     tenant_id: str = Depends(require_tenant_id),
 ) -> dict[str, Any]:
-    result = await _assistant.chat(
-        candidate_id=data.candidate_id,
-        message=data.message,
-        conversation_history=data.conversation_history,
-        tenant_id=tenant_id,
-        candidate_context=data.candidate_context,
-    )
+    try:
+        result = await _assistant.chat(
+            candidate_id=data.candidate_id,
+            message=data.message,
+            conversation_history=data.conversation_history,
+            tenant_id=tenant_id,
+            candidate_context=data.candidate_context,
+        )
+    except Exception as exc:
+        raise _no_answer(exc) from exc
     result["tenant_id"] = tenant_id
     return result
 
@@ -89,13 +92,16 @@ async def answer_job_question(
     data: JobQuestionRequest,
     tenant_id: str = Depends(require_tenant_id),
 ) -> dict[str, Any]:
-    result = await _assistant.answer_job_question(
-        candidate_id=data.candidate_id,
-        job_id=data.job_id,
-        question=data.question,
-        tenant_id=tenant_id,
-        job_context=data.job_context,
-    )
+    try:
+        result = await _assistant.answer_job_question(
+            candidate_id=data.candidate_id,
+            job_id=data.job_id,
+            question=data.question,
+            tenant_id=tenant_id,
+            job_context=data.job_context,
+        )
+    except Exception as exc:
+        raise _no_answer(exc) from exc
     result["tenant_id"] = tenant_id
     return result
 
@@ -123,20 +129,11 @@ async def help_with_application(
 @router.post(
     "/candidate/schedule-interview",
     tags=["Chat"],
-    summary="Confirm or reschedule an interview",
+    summary="Confirm or reschedule an interview (withheld)",
 )
-async def schedule_interview(
-    data: ScheduleInterviewRequest,
-    tenant_id: str = Depends(require_tenant_id),
-) -> dict[str, Any]:
-    result = await _assistant.schedule_interview(
-        candidate_id=data.candidate_id,
-        interview_id=data.interview_id,
-        tenant_id=tenant_id,
-        interview_context=data.interview_context,
-    )
-    result["tenant_id"] = tenant_id
-    return result
+async def schedule_interview() -> None:
+    """It answered "Interview confirmed" for any id and changed no record."""
+    withheld("chat_schedule_interview", "The chat cannot schedule interviews. Use the interviews page.")
 
 
 @router.get(

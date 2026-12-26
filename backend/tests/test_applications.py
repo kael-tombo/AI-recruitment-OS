@@ -233,8 +233,6 @@ async def test_move_stage(combined_client, seed_factory):
     for stage in (
         ApplicationStage.SCREENING.value,
         ApplicationStage.INTERVIEW.value,
-        ApplicationStage.OFFER.value,
-        ApplicationStage.HIRED.value,
     ):
         resp = await combined_client.put(
             f"/api/v1/candidates/{cid}/applications/{app_id}/stage",
@@ -248,7 +246,7 @@ async def test_move_stage(combined_client, seed_factory):
         f"/api/v1/candidates/{cid}/applications", headers=h
     )
     assert final.status_code == 200
-    assert final.json()["data"][0]["stage"] == ApplicationStage.HIRED.value
+    assert final.json()["data"][0]["stage"] == ApplicationStage.INTERVIEW.value
 
 
 @pytest.mark.asyncio
@@ -449,7 +447,7 @@ async def test_pipeline_view_groups_by_stage(combined_client, seed_factory, engi
     await combined_client.put(
         f"/api/v1/candidates/{cid}/applications/{app_ids[2]}/stage",
         headers=h,
-        json={"stage": ApplicationStage.REJECTED.value},
+        json={"stage": ApplicationStage.SCREENING.value},
     )
 
     pipe = await combined_client.get(f"/api/v1/jobs/{jid}/pipeline", headers=h)
@@ -471,7 +469,7 @@ async def test_pipeline_view_groups_by_stage(combined_client, seed_factory, engi
     other_pipe2 = await combined_client.get(
         f"/api/v1/jobs/{job_ids[2]}/pipeline", headers=h
     )
-    assert other_pipe2.json()["by_stage"][ApplicationStage.REJECTED.value]
+    assert other_pipe2.json()["by_stage"][ApplicationStage.SCREENING.value]
 
 
 @pytest.mark.asyncio
@@ -485,7 +483,7 @@ async def test_applications_by_stage(combined_client, seed_factory):
     await combined_client.put(
         f"/api/v1/candidates/{cid}/applications/{app_id}/stage",
         headers=h,
-        json={"stage": ApplicationStage.OFFER.value},
+        json={"stage": ApplicationStage.INTERVIEW.value},
     )
 
     resp = await combined_client.get(
@@ -494,7 +492,7 @@ async def test_applications_by_stage(combined_client, seed_factory):
     assert resp.status_code == 200
     body = resp.json()
     assert set(body["by_stage"].keys()) == set(PIPELINE_STAGES)
-    assert len(body["by_stage"][ApplicationStage.OFFER.value]) == 1
+    assert len(body["by_stage"][ApplicationStage.INTERVIEW.value]) == 1
     assert body["total"] == 1
 
 

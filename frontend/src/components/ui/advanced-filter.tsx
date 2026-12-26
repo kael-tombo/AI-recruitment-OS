@@ -4,7 +4,7 @@ import { useId, useMemo, useState } from 'react';
 import { ChevronDown, ChevronUp, Filter as FilterIcon, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { FilterChip, type FilterChipVariant } from './filter-chip';
-import { translate, type Locale } from '@/stores/locale-store';
+import { translator, type Locale } from '@/stores/locale-store';
 
 // ----------------------------------------------------------------------------
 // Value & definition types
@@ -448,7 +448,7 @@ export function AdvancedFilter({
   const [open, setOpen] = useState(defaultOpen);
   const headingId = useId();
 
-  const t = (key: string, fallback: string) => translate(locale, key, fallback);
+  const t = translator(locale);
 
   const activeEntries = useMemo(() => {
     return filters

@@ -45,6 +45,8 @@
     "expires": "Expire le"
   },
   "nav": {
+    "videoInterviews": "Entretiens vidéo",
+    "myResume": "Mon CV",
     "workspace": "Espace de travail",
     "dashboard": "Tableau de bord",
     "candidates": "Candidats",

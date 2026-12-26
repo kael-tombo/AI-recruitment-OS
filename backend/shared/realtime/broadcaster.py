@@ -102,7 +102,7 @@ class Broadcaster:
         tenant_id: str = "default",
         extra_rooms: Iterable[str] | None = None,
     ) -> str:
-        """Register a WebSocket connection for ``user_id``.
+        """Register an accepted WebSocket connection for ``user_id``.
 
         Returns the generated ``connection_id`` which can be used with
         :meth:`subscribe` / :meth:`unsubscribe` for fine-grained channel
@@ -110,7 +110,6 @@ class Broadcaster:
         """
         if not user_id or not isinstance(user_id, str):
             raise ValueError("user_id must be a non-empty string")
-        await websocket.accept()
         connection_id = str(uuid.uuid4())
         sub = Subscription(
             connection_id=connection_id,

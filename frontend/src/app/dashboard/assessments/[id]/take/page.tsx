@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { use, useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
@@ -36,7 +36,7 @@ import {
   validateAnswer,
   type AssessmentQuestionValue,
 } from '@/components/assessments/question-renderer';
-import { useLocaleStore, translate, interpolate } from '@/stores/locale-store';
+import { useLocaleStore, translator, interpolate } from '@/stores/locale-store';
 import type { AssessmentTypes } from '@/services/api/types';
 
 const AUTOSAVE_DELAY_MS = 1500;
@@ -58,10 +58,11 @@ function valueToAnswer(
   return base;
 }
 
-export default function TakeAssessmentPage({ params }: { params: { id: string } }) {
+export default function TakeAssessmentPage(props: { params: Promise<{ id: string }> }) {
+  const params = use(props.params);
   const router = useRouter();
   const locale = useLocaleStore((s) => s.locale);
-  const t = (key: string, fb?: string) => translate(locale, key, fb);
+  const t = translator(locale);
   const [assessment, setAssessment] = useState<AssessmentTypes.AssessmentDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [notFound, setNotFound] = useState(false);

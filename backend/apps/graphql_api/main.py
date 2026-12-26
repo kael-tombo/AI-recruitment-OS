@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
-from typing import Any, Callable
+import asyncio
+from collections.abc import AsyncIterator, Callable
+from typing import Any
 
 import strawberry
-from fastapi import Request
+from fastapi import HTTPException, Request
 from strawberry.fastapi import GraphQLRouter
 
 from apps.graphql_api.queries import Query
@@ -16,50 +18,32 @@ from shared.core.security import decode_token
 schema = strawberry.Schema(query=Query, mutation=Mutation)
 
 
-def _extract_auth(request: Request) -> tuple[str | None, str]:
+def _extract_auth(request: Request) -> tuple[str, str]:
     authorization = request.headers.get("authorization", "")
     payload = decode_token(authorization[7:]) if authorization.startswith("Bearer ") else None
 
-    user_id = payload.get("sub") if payload else None
-    tenant_id = payload.get("tenant_id", "default") if payload else "default"
-
-    x_tenant = request.headers.get("x-tenant-id")
-    if x_tenant:
-        tenant_id = x_tenant
-
-    return user_id, tenant_id
-
-
-async def _make_context(
-    request: Request,
-    session_factory: Callable | None = None,
-) -> dict[str, Any]:
-    user_id, tenant_id = _extract_auth(request)
-
-    factory = session_factory or async_session_factory
-    db = factory()
-
-    async def _cleanup():
-        try:
-            await db.commit()
-        except Exception:
-            await db.rollback()
-            raise
-        finally:
-            await db.close()
-
-    return {
-        "db": db,
-        "tenant_id": tenant_id,
-        "user_id": user_id,
-        "request": request,
-        "cleanup": _cleanup,
-    }
+    if not payload or payload.get("type") != "access" or not payload.get("tenant_id"):
+        raise HTTPException(status_code=401, detail="Authentication required")
+    return payload["sub"], payload["tenant_id"]
 
 
 def make_context_getter(session_factory: Callable | None = None):
-    async def context_getter(request: Request) -> dict[str, Any]:
-        return await _make_context(request, session_factory=session_factory)
+    async def context_getter(request: Request) -> AsyncIterator[dict[str, Any]]:
+        user_id, tenant_id = _extract_auth(request)
+        # FastAPI resumes this after the response, which gives the connection back.
+        # Mutations commit their own work.
+        async with (session_factory or async_session_factory)() as db:
+            # Fields of one query are resolved at the same time, but a session
+            # can run only one statement at a time.
+            lock, run = asyncio.Lock(), db.execute
+
+            async def execute(*args: Any, **kwargs: Any) -> Any:
+                async with lock:
+                    return await run(*args, **kwargs)
+
+            db.execute = execute
+            yield {"db": db, "tenant_id": tenant_id, "user_id": user_id, "request": request}
+
     return context_getter
 
 

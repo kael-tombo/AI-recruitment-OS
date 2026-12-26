@@ -2,9 +2,9 @@
 
 import { useState, useEffect } from 'react';
 import { TrendingUp, Activity, Cpu, Target, BarChart3, Sparkles, Download } from 'lucide-react';
-import { api } from '@/services/api/client';
-import { StatsCard, Skeleton, SkeletonCard, EmptyState, Badge, Card, CardHeader, CardTitle, CardContent, Button, HelpButton, analyticsTour } from '@/components';
-import { useLocaleStore, translate, interpolate } from '@/stores/locale-store';
+import { api, isWithheld } from '@/services/api/client';
+import { StatsCard, Skeleton, SkeletonCard, EmptyState, Badge, Card, CardHeader, CardTitle, CardContent, Button, HelpButton, analyticsTour, Unavailable } from '@/components';
+import { useLocaleStore, translator, interpolate } from '@/stores/locale-store';
 
 function pickNumber(v: any, fallback = 0): number {
   const n = Number(v);
@@ -13,28 +13,46 @@ function pickNumber(v: any, fallback = 0): number {
 
 export default function AnalyticsPage() {
   const locale = useLocaleStore((s) => s.locale);
-  const t = (key: string, fb?: string) => translate(locale, key, fb);
+  const t = translator(locale);
   const [data, setData] = useState<{ dashboard: any; pipeline: any; ai: any }>({ dashboard: null, pipeline: null, ai: null });
   const [loading, setLoading] = useState(true);
   const [range, setRange] = useState('7d');
+  const [reload, setReload] = useState(0);
+  const [failure, setFailure] = useState<null | { withheld: boolean; capability?: string; message: string }>(null);
 
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
+    setFailure(null);
     Promise.allSettled([
       api.getDashboard(range),
       api.getPipelineAnalytics(),
       api.getAIPerformance(),
     ]).then(([d, p, a]) => {
       if (cancelled) return;
+      const rejected = [d, p, a].filter(
+        (r): r is PromiseRejectedResult => r.status === 'rejected',
+      );
+      // A rejected call must never become a zero on the screen.
+      if (rejected.length > 0) {
+        const withheld = rejected.some((r) => isWithheld(r.reason));
+        const first = rejected[0].reason as { capability?: string; message?: string } | undefined;
+        setFailure({
+          withheld,
+          capability: first?.capability,
+          message: first?.message || 'The analytics service did not answer.',
+        });
+        setData({ dashboard: null, pipeline: null, ai: null });
+        return;
+      }
       setData({
-        dashboard: d.status === 'fulfilled' ? d.value : {},
-        pipeline: p.status === 'fulfilled' ? p.value : {},
-        ai: a.status === 'fulfilled' ? a.value : {},
+        dashboard: d.status === 'fulfilled' ? d.value : null,
+        pipeline: p.status === 'fulfilled' ? p.value : null,
+        ai: a.status === 'fulfilled' ? a.value : null,
       });
     }).finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
-  }, [range]);
+  }, [range, reload]);
 
   if (loading) {
     return (
@@ -44,6 +62,29 @@ export default function AnalyticsPage() {
           {Array.from({ length: 4 }).map((_, i) => <SkeletonCard key={i} />)}
         </div>
         <SkeletonCard />
+      </div>
+    );
+  }
+
+  if (failure) {
+    return (
+      <div className="space-y-6">
+        <h1 className="text-2xl font-bold text-gray-900 dark:text-gray-100">
+          {t('analytics.title', 'Analytics')}
+        </h1>
+        {failure.withheld ? (
+          <Unavailable
+            capability={failure.capability}
+            description={failure.message}
+          />
+        ) : (
+          <div role="alert" className="rounded-2xl border border-red-200 bg-red-50 px-6 py-10 text-center dark:border-red-900/50 dark:bg-red-950/20">
+            <p className="text-sm font-medium text-red-800 dark:text-red-200">{failure.message}</p>
+            <Button variant="outline" size="sm" className="mt-4" onClick={() => setReload((n) => n + 1)}>
+              {t('common.retry', 'Retry')}
+            </Button>
+          </div>
+        )}
       </div>
     );
   }
@@ -202,7 +243,7 @@ export default function AnalyticsPage() {
                       [t('analytics.metrics.rejections', 'Rejections'), String(d.rejections_count ?? 0)],
                       [t('analytics.metrics.offerAcceptance', 'Offer acceptance'), d.offer_acceptance_rate != null ? `${d.offer_acceptance_rate}%` : '—'],
                     ];
-                    const csv = rows.map((r) => r.map((v) => `"${(v || '').replace(/"/g, '""')}"`).join('\n')).join('\n');
+                    const csv = rows.map((r) => r.map((v) => `"${String(v ?? '').replace(/"/g, '""')}"`).join(',')).join('\n');
                     const blob = new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8' });
                     const url = URL.createObjectURL(blob);
                     const a = document.createElement('a');

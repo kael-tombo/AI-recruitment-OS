@@ -45,6 +45,8 @@
     "expires": "ينتهي"
   },
   "nav": {
+    "videoInterviews": "مقابلات الفيديو",
+    "myResume": "سيرتي الذاتية",
     "workspace": "مساحة العمل",
     "dashboard": "لوحة التحكم",
     "candidates": "المرشحون",

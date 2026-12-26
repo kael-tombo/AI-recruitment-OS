@@ -2,7 +2,7 @@
 
 import { useState, useCallback, useEffect, useMemo, useRef } from 'react';
 import type { LayoutItem } from 'react-grid-layout';
-import { useLocaleStore, translate } from '@/stores/locale-store';
+import { useLocaleStore, translator } from '@/stores/locale-store';
 import {
   WidgetConfigPanel,
   DEFAULT_WIDGET_CONFIG,
@@ -38,7 +38,7 @@ export function DashboardDesigner({
   onSave,
 }: DashboardDesignerProps) {
   const locale = useLocaleStore((s) => s.locale);
-  const t = (key: string, fb?: string) => translate(locale, key, fb);
+  const t = translator(locale);
 
   const [widgets, setWidgets] = useState<DesignerWidget[]>(initialWidgets);
   const [layouts, setLayouts] = useState<RGLLayouts>(initialLayouts ?? DEFAULT_LAYOUTS);

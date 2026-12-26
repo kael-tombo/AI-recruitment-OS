@@ -9,7 +9,9 @@ import type {
 } from './types';
 
 const TOKEN_STORAGE_KEY = 'airos_token';
-const DEFAULT_URL = 'ws://localhost:8000/api/v1/ws/dashboard';
+// http -> ws and https -> wss, on the same host as the API.
+const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000';
+const DEFAULT_URL = `${API_BASE.replace(/^http/, 'ws')}/api/v1/ws/dashboard`;
 
 type ListenerSet<T> = Set<WSMessageListener<T>>;
 
@@ -99,17 +101,14 @@ class WebSocketClient {
       return;
     }
 
-    const tokenParam = encodeURIComponent(this.currentToken);
-    const sep = this.config.url.includes('?') ? '&' : '?';
-    const fullUrl = `${this.config.url}${sep}token=${tokenParam}`;
-
+    const token = this.currentToken;
     this.setState(this.reconnectAttempts > 0 ? 'reconnecting' : 'connecting', {
       reconnectAttempt: this.reconnectAttempts,
     });
 
     let ws: WebSocket;
     try {
-      ws = new WebSocket(fullUrl);
+      ws = new WebSocket(this.config.url);
     } catch (e) {
       const message = e instanceof Error ? e.message : 'Failed to create WebSocket';
       this.handleConnectionFailure(message);
@@ -117,12 +116,8 @@ class WebSocketClient {
     }
     this.ws = ws;
 
-    ws.onopen = () => {
-      this.reconnectAttempts = 0;
-      this.stateInfo = {};
-      this.setState('open');
-      this.startPing();
-    };
+    // The token goes in the first message: a URL ends up in proxy and server logs.
+    ws.onopen = () => ws.send(JSON.stringify({ action: 'auth', token }));
 
     ws.onmessage = (event) => {
       this.handleMessage(event.data);
@@ -167,6 +162,13 @@ class WebSocketClient {
     const eventName = (msg.type || msg.event || 'message') as WSEventName;
     const data = (msg.data ?? msg.payload ?? msg) as unknown;
 
+    if (eventName === 'connected') {
+      this.reconnectAttempts = 0;
+      this.stateInfo = {};
+      this.setState('open');
+      this.startPing();
+      return;
+    }
     if (eventName === 'pong') {
       this.handlePong();
       return;
@@ -246,7 +248,7 @@ class WebSocketClient {
     this.stopPing();
     if (this.config.pingInterval <= 0) return;
     this.pingTimer = setInterval(() => {
-      this.send({ type: 'ping' });
+      this.send({ action: 'ping' });
       this.schedulePongTimeout();
     }, this.config.pingInterval);
   }

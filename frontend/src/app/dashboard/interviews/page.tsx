@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
+import { useRouter } from 'next/navigation';
 import {
   Plus,
   Calendar,
@@ -33,9 +34,9 @@ import {
   Tabs,
 } from '@/components';
 import type { Tab } from '@/components/ui/tabs';
-import { InterviewForm, type InterviewFormValues, type InterviewOption } from '@/components/forms';
+import { InterviewForm, interviewDetails, type InterviewFormValues, type InterviewOption } from '@/components/forms';
 import { InterviewCalendar, type InterviewCalendarItem } from '@/components/dashboard/interview-calendar';
-import { useLocaleStore, translate, interpolate, formatDate } from '@/stores/locale-store';
+import { useLocaleStore, translate, translator, interpolate, formatDate } from '@/stores/locale-store';
 
 const STATUS_VARIANT: Record<string, 'success' | 'warning' | 'info' | 'danger' | 'purple' | 'default'> = {
   scheduled: 'info',
@@ -100,7 +101,7 @@ const startOfMonday = (date: Date) => {
 
 export default function InterviewsPage() {
   const locale = useLocaleStore((s) => s.locale);
-  const t = (key: string, fb?: string) => translate(locale, key, fb);
+  const t = translator(locale);
   const [interviews, setInterviews] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -119,6 +120,7 @@ export default function InterviewsPage() {
   const [interviewerOptions, setInterviewerOptions] = useState<string[]>([]);
   const [loadingOptions, setLoadingOptions] = useState(false);
   const { push } = useToast();
+  const router = useRouter();
 
   const load = useCallback(async (isBackground = false) => {
     if (!isBackground) setLoading(true);
@@ -146,7 +148,7 @@ export default function InterviewsPage() {
   useEffect(() => {
     let mounted = true;
     setLoadingOptions(true);
-    Promise.allSettled([api.candidates.list({ page_size: '200' } as any), api.jobs.list({ page_size: '200' } as any), api.users.list({ page_size: '200' } as any)])
+    Promise.allSettled([api.candidates.list({ page_size: '100' } as any), api.jobs.list({ page_size: '100' } as any), api.users.list({ page_size: '100' } as any)])
       .then((results) => {
         if (!mounted) return;
         const cands: InterviewOption[] = [];
@@ -229,12 +231,9 @@ export default function InterviewsPage() {
       await api.interviews.create({
         candidate_id: values.candidate_id,
         job_id: values.job_id,
-        scheduled_at: values.scheduled_at,
-        duration_minutes: values.duration_minutes,
-        type: values.type,
-        interviewer: values.interviewers.join(', '),
-        notes: values.notes || undefined,
-      } as any);
+        is_ai_interview: false,
+        ...interviewDetails(values),
+      });
       setScheduleOpen(false);
       const candidateLabel =
         candidateOptions.find((c) => c.id === values.candidate_id)?.label ??
@@ -252,15 +251,7 @@ export default function InterviewsPage() {
   const handleUpdate = async (id: string, values: InterviewFormValues) => {
     setSubmitting(true);
     try {
-      await api.interviews.create({
-        candidate_id: values.candidate_id,
-        job_id: values.job_id,
-        scheduled_at: values.scheduled_at,
-        duration_minutes: values.duration_minutes,
-        type: values.type,
-        interviewer: values.interviewers.join(', '),
-        notes: values.notes || undefined,
-      } as any);
+      await api.interviews.update(id, interviewDetails(values));
       setEditingInterview(null);
       push('success', t('interviews.updated', 'Interview updated'));
       await load();
@@ -277,9 +268,23 @@ export default function InterviewsPage() {
     setScheduleOpen(true);
   };
 
+  // Once it has started, an interview is read on its own page.
   const openEdit = (interview: any) => {
-    setEditingInterview(interview);
+    if (interview.status === 'scheduled') setEditingInterview(interview);
+    else router.push(`/dashboard/interviews/${interview.id}`);
   };
+
+  // "Reschedule" on the page of an interview leads here.
+  useEffect(() => {
+    const id = new URLSearchParams(window.location.search).get('edit');
+    if (!id) return;
+    window.history.replaceState(null, '', window.location.pathname);
+    api.interviews
+      .get(id)
+      .then((interview: any) => interview.status === 'scheduled' && setEditingInterview(interview))
+      .catch((err: APIError) => push('error', err.message));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const closeModal = () => {
     if (submitting) return;
@@ -344,7 +349,7 @@ export default function InterviewsPage() {
         <div>
           <p className="text-sm font-medium text-gray-900 dark:text-gray-100">{formatDateTime(i.scheduled_at, locale, t('common.today', 'Today'), t('common.tomorrow', 'Tomorrow'))}</p>
           <p className="text-xs text-gray-500 dark:text-gray-400">
-            {i.duration_minutes || i.duration_min || 60} {t('interviews.minutes', 'min')} · {i.location || t('jobs.remote', 'Remote')}
+            {i.duration_minutes || i.duration_min || 60} {t('interviews.minutes', 'min')}{i.location ? ` · ${i.location}` : ''}
           </p>
         </div>
       ),
@@ -403,7 +408,7 @@ export default function InterviewsPage() {
       sortable: false,
       render: (i) => (
         <div className="flex items-center justify-end gap-1.5">
-          <Button
+          {i.status === 'scheduled' && <Button
             size="sm"
             variant="ghost"
             leftIcon={<Pencil className="h-3 w-3" />}
@@ -417,7 +422,7 @@ export default function InterviewsPage() {
             )}
           >
             {t('common.edit', 'Edit')}
-          </Button>
+          </Button>}
           {i.status === 'scheduled' ? (
             <Button
               data-tour="interviews-join"

@@ -44,9 +44,12 @@ interface AuthState {
   isAuthenticated: boolean;
   isLoading: boolean;
   error: string | null;
-  login: (email: string, password: string) => Promise<void>;
+  /** Resolves to a pending token when the account also needs a code. */
+  login: (email: string, password: string) => Promise<string | null>;
+  loginWithCode: (pendingToken: string, code: string) => Promise<void>;
   register: (email: string, fullName: string, password: string) => Promise<void>;
-  logout: () => Promise<void>;
+  /** Leaves by loading the sign-in page, so nothing of this person stays in memory. */
+  logout: (to?: string) => Promise<void>;
   ssoLogin: (provider: string, code: string, redirectUri: string) => Promise<void>;
   fetchMe: () => Promise<void>;
   clearError: () => void;
@@ -60,7 +63,22 @@ export const useAuthStore = create<AuthState>((set) => ({
   login: async (email, password) => {
     set({ isLoading: true, error: null });
     try {
-      await api.auth.login(email, password);
+      const result = await api.auth.login(email, password);
+      if ('pending_token' in result) {
+        set({ isLoading: false });
+        return result.pending_token;
+      }
+      set({ isAuthenticated: true, isLoading: false });
+      return null;
+    } catch (err: any) {
+      set({ error: err.message, isLoading: false });
+      throw err;
+    }
+  },
+  loginWithCode: async (pendingToken, code) => {
+    set({ isLoading: true, error: null });
+    try {
+      await api.auth.loginWithCode(pendingToken, code);
       set({ isAuthenticated: true, isLoading: false });
     } catch (err: any) {
       set({ error: err.message, isLoading: false });
@@ -71,20 +89,20 @@ export const useAuthStore = create<AuthState>((set) => ({
     set({ isLoading: true, error: null });
     try {
       const res = await api.auth.register({ email, full_name: fullName, password });
-      if (res.access_token) api.setToken(res.access_token);
+      if (res.access_token) api.setToken(res.access_token, res.refresh_token);
       set({ isAuthenticated: !!res.access_token, isLoading: false });
     } catch (err: any) {
       set({ error: err.message, isLoading: false });
       throw err;
     }
   },
-  logout: async () => {
+  logout: async (to = '/login') => {
     try {
       await api.auth.logout();
     } catch {
       /* noop */
     }
-    set({ user: null, isAuthenticated: false });
+    window.location.assign(to);
   },
   ssoLogin: async (provider, code, redirectUri) => {
     set({ isLoading: true, error: null });
@@ -747,7 +765,7 @@ export const useBillingStore = create<BillingState>((set) => ({
   fetchPlans: async () => {
     set({ isLoading: true });
     try {
-      const data = await api.billing.listPlans();
+      const { data } = await api.billing.listPlans();
       set({ plans: data, isLoading: false });
     } catch {
       set({ isLoading: false });
@@ -887,7 +905,7 @@ export const useTenantStore = create<TenantState>((set) => ({
   },
   fetchUsage: async (tenantId) => {
     try {
-      const data = await api.tenants.getUsage(tenantId);
+      const data = await api.tenants.getUsage();
       set({ usage: data });
     } catch {
       /* noop */
@@ -1040,73 +1058,6 @@ export const useComplianceStore = create<ComplianceState>((set) => ({
   },
   runCheck: async () => {
     return api.compliance.runCheck();
-  },
-}));
-
-// ========================================================================
-// Resumes Store
-// ========================================================================
-
-interface ResumeState {
-  resumes: ResumeTypes.ResumeSummary[];
-  total: number;
-  currentResume: ResumeTypes.ResumeDetail | null;
-  parsedResume: ResumeTypes.ParsedResumeResponse | null;
-  isLoading: boolean;
-  error: string | null;
-  fetchResumes: (params?: Record<string, string>) => Promise<void>;
-  fetchResume: (id: string) => Promise<void>;
-  uploadResume: (data: ResumeTypes.ResumeUploadRequest) => Promise<ResumeTypes.ResumeUploadResponse>;
-  uploadResumeFile: (formData: FormData) => Promise<ResumeTypes.ResumeUploadResponse>;
-  fetchParsedResume: (id: string) => Promise<void>;
-  reparseResume: (id: string) => Promise<void>;
-}
-
-import type { ResumeTypes } from '@/services/api/types';
-
-export const useResumeStore = create<ResumeState>((set) => ({
-  resumes: [],
-  total: 0,
-  currentResume: null,
-  parsedResume: null,
-  isLoading: false,
-  error: null,
-  fetchResumes: async (params) => {
-    set({ isLoading: true });
-    try {
-      const res = await api.resumes.list(params);
-      set({ resumes: res.data, total: res.total, isLoading: false });
-    } catch (err: any) {
-      set({ error: err.message, isLoading: false });
-    }
-  },
-  fetchResume: async (id) => {
-    set({ isLoading: true });
-    try {
-      const data = await api.resumes.get(id);
-      set({ currentResume: data, isLoading: false });
-    } catch (err: any) {
-      set({ error: err.message, isLoading: false });
-    }
-  },
-  uploadResume: async (data) => {
-    const result = await api.resumes.upload(data);
-    return result;
-  },
-  uploadResumeFile: async (formData) => {
-    return api.resumes.uploadFile(formData);
-  },
-  fetchParsedResume: async (id) => {
-    set({ isLoading: true });
-    try {
-      const data = await api.resumes.getParsed(id);
-      set({ parsedResume: data, isLoading: false });
-    } catch (err: any) {
-      set({ error: err.message, isLoading: false });
-    }
-  },
-  reparseResume: async (id) => {
-    await api.resumes.reparse(id);
   },
 }));
 

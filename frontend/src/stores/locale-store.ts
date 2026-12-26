@@ -1,54 +1,15 @@
 'use client';
 
-import { create } from 'zustand';
-import { persist, createJSONStorage } from 'zustand/middleware';
 import en from '@/locales/en.json';
 import fr from '@/locales/fr.json';
 import es from '@/locales/es.json';
 import ar from '@/locales/ar.json';
 import he from '@/locales/he.json';
-import { setDirection } from '@/utils/rtl';
+import type { Locale } from './locale-choice';
 
-export type Locale = 'en' | 'fr' | 'es' | 'ar' | 'he';
-
-export const LOCALE_META: Record<Locale, { label: string; native: string; flag: string }> = {
-  en: { label: 'English', native: 'English', flag: '🇺🇸' },
-  fr: { label: 'French', native: 'Français', flag: '🇫🇷' },
-  es: { label: 'Spanish', native: 'Español', flag: '🇪🇸' },
-  ar: { label: 'Arabic', native: 'العربية', flag: '🇸🇦' },
-  he: { label: 'Hebrew', native: 'עברית', flag: '🇮🇱' },
-};
+export { useLocaleStore, LOCALE_META, type Locale } from './locale-choice';
 
 const DICTIONARIES: Record<Locale, any> = { en, fr, es, ar, he };
-
-interface LocaleState {
-  locale: Locale;
-  setLocale: (locale: Locale) => void;
-}
-
-export const useLocaleStore = create<LocaleState>()(
-  persist(
-    (set) => ({
-      locale: 'en',
-      setLocale: (locale) => {
-        set({ locale });
-        if (typeof document !== 'undefined') {
-          document.documentElement.lang = locale;
-          setDirection(locale);
-        }
-      },
-    }),
-    {
-      name: 'airos_locale',
-      storage: createJSONStorage(() => {
-        if (typeof window === 'undefined') {
-          return { getItem: () => null, setItem: () => {}, removeItem: () => {} };
-        }
-        return localStorage;
-      }),
-    }
-  )
-);
 
 function getByPath(obj: any, path: string): any {
   return path.split('.').reduce((acc, k) => (acc != null ? acc[k] : undefined), obj);
@@ -64,6 +25,18 @@ export function translate(
   const enV = getByPath(DICTIONARIES.en, key);
   if (typeof enV === 'string') return enV;
   return fallback ?? key;
+}
+
+const translators = new Map<Locale, (key: string, fallback?: string) => string>();
+
+/** The same function for the same locale, so it is safe in a dependency array. */
+export function translator(locale: Locale): (key: string, fallback?: string) => string {
+  let t = translators.get(locale);
+  if (!t) {
+    t = (key, fallback) => translate(locale, key, fallback);
+    translators.set(locale, t);
+  }
+  return t;
 }
 
 export function interpolate(template: string, vars?: Record<string, string | number>): string {

@@ -10,8 +10,9 @@ from alembic import context
 from shared.core.config import get_settings
 from sqlmodel import SQLModel
 
-# Import all models
-from shared.core.models import *  # noqa
+# The app itself is the only complete list of tables: some live next to their
+# router, and two model modules define the same table and cannot both load.
+import main  # noqa: F401
 
 config = context.config
 settings = get_settings()

@@ -1,7 +1,8 @@
 'use client';
 
-import { useState, useEffect, useCallback, useMemo } from 'react';
+import { use, useState, useEffect, useCallback, useMemo } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import {
   ArrowLeft,
   Video,
@@ -35,8 +36,11 @@ import {
   ErrorState,
   Breadcrumb,
   useToast,
+  Modal,
+  TextareaField,
 } from '@/components';
-import { useLocaleStore, translate, formatDate, type Locale } from '@/stores/locale-store';
+import { useLocaleStore, translator, formatDate, type Locale } from '@/stores/locale-store';
+import { useText } from '@/hooks/use-text';
 
 function formatTime(iso: string, locale: Locale): string {
   if (!iso) return '';
@@ -120,9 +124,10 @@ interface JobInfo {
   status?: string;
 }
 
-export default function InterviewDetailPage({ params }: { params: { id: string } }) {
+export default function InterviewDetailPage(props: { params: Promise<{ id: string }> }) {
+  const params = use(props.params);
   const locale = useLocaleStore((s) => s.locale);
-  const t = (key: string, fb?: string) => translate(locale, key, fb);
+  const t = translator(locale);
   const [interview, setInterview] = useState<InterviewDetail | null>(null);
   const [candidate, setCandidate] = useState<CandidateInfo | null>(null);
   const [job, setJob] = useState<JobInfo | null>(null);
@@ -131,6 +136,10 @@ export default function InterviewDetailPage({ params }: { params: { id: string }
   const [error, setError] = useState<string | null>(null);
   const [actionLoading, setActionLoading] = useState<string | null>(null);
   const { push } = useToast();
+  const router = useRouter();
+  const text = useText();
+  const [cancelOpen, setCancelOpen] = useState(false);
+  const [cancelReason, setCancelReason] = useState('');
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -278,20 +287,15 @@ export default function InterviewDetailPage({ params }: { params: { id: string }
   };
 
   const handleReschedule = () => {
-    push('info', t('interviewDetail.rescheduleSoon', 'Rescheduling will be available soon'));
+    router.push(`/dashboard/interviews?edit=${interview!.id}`);
   };
 
   const handleCancel = async () => {
-    if (!confirm(t('interviewDetail.cancelConfirm', 'Are you sure you want to cancel this interview?'))) return;
     setActionLoading('cancel');
     try {
-      await fetch(`${process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000'}/api/v1/interviews/${interview!.id}`, {
-        method: 'DELETE',
-        headers: {
-          'Content-Type': 'application/json',
-          ...(api.getToken() ? { Authorization: `Bearer ${api.getToken()}` } : {}),
-        },
-      });
+      await api.interviews.cancel(interview!.id, cancelReason.trim());
+      setCancelOpen(false);
+      setCancelReason('');
       push('success', t('interviewDetail.cancelled', 'Interview cancelled'));
       await load();
     } catch (err) {
@@ -512,7 +516,7 @@ export default function InterviewDetailPage({ params }: { params: { id: string }
                 size="sm"
                 leftIcon={<Edit3 className="h-4 w-4" />}
                 onClick={handleReschedule}
-                disabled={!canCancel}
+                disabled={!canStart}
                 aria-label={t('interviewDetail.reschedule', 'Reschedule')}
               >
                 {t('interviewDetail.reschedule', 'Reschedule')}
@@ -531,8 +535,7 @@ export default function InterviewDetailPage({ params }: { params: { id: string }
                   variant="danger"
                   size="sm"
                   leftIcon={<XCircle className="h-4 w-4" />}
-                  onClick={handleCancel}
-                  loading={actionLoading === 'cancel'}
+                  onClick={() => setCancelOpen(true)}
                   aria-label={t('interviewDetail.cancel', 'Cancel interview')}
                 >
                   {t('interviewDetail.cancel', 'Cancel')}
@@ -542,6 +545,36 @@ export default function InterviewDetailPage({ params }: { params: { id: string }
           </header>
         </CardContent>
       </Card>
+
+      <Modal
+        isOpen={cancelOpen}
+        onClose={() => actionLoading !== 'cancel' && setCancelOpen(false)}
+        title={text({ en: 'Cancel this interview?', fr: 'Annuler cet entretien ?' })}
+        description={text({
+          en: 'It cannot be reopened. The candidate is not notified: tell them yourself.',
+          fr: 'Il ne pourra pas être rouvert. Le candidat n’est pas prévenu : contactez-le vous-même.',
+        })}
+        footer={
+          <div className="flex w-full justify-end gap-2">
+            <Button variant="ghost" onClick={() => setCancelOpen(false)} disabled={actionLoading === 'cancel'}>
+              {text({ en: 'Keep it', fr: 'Le garder' })}
+            </Button>
+            <Button variant="danger" onClick={handleCancel} disabled={!cancelReason.trim()} loading={actionLoading === 'cancel'}>
+              {text({ en: 'Cancel interview', fr: 'Annuler l’entretien' })}
+            </Button>
+          </div>
+        }
+      >
+        <TextareaField
+          label={text({ en: 'Reason', fr: 'Motif' })}
+          helpText={text({ en: 'Kept in the notes of the interview.', fr: 'Conservé dans les notes de l’entretien.' })}
+          value={cancelReason}
+          onChange={(e) => setCancelReason(e.target.value)}
+          maxLength={500}
+          rows={3}
+          required
+        />
+      </Modal>
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <div className="lg:col-span-2 space-y-6">

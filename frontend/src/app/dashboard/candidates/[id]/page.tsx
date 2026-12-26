@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { use, useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import Link from 'next/link';
 import {
   ArrowLeft,
@@ -16,8 +16,6 @@ import {
   Clock,
   User,
   Award,
-  TrendingUp,
-  Download,
   GraduationCap,
   Globe,
   Send,
@@ -29,10 +27,7 @@ import {
   ChevronDown,
   CheckCircle2,
   AlertCircle,
-  Sparkles,
-  Activity as ActivityIcon,
   LayoutGrid,
-  RefreshCw,
   Paperclip,
   Search,
 } from 'lucide-react';
@@ -55,14 +50,15 @@ import {
   InputField,
   TextareaField,
   SelectField,
+  Unavailable,
 } from '@/components';
 import type { Tab, TimelineItem } from '@/components';
-import { useLocaleStore, translate, interpolate, formatDate, formatRelativeTime } from '@/stores/locale-store';
-import { ScoreCard } from '@/components/candidates/score-card';
-import {
-  ApplicationCard,
-  normalizeApplicationStage,
-} from '@/components/pipeline/application-card';
+import { InterviewForm, interviewDetails, type InterviewFormValues } from '@/components/forms';
+import { useLocaleStore, translate, translator, interpolate, formatDate, formatRelativeTime } from '@/stores/locale-store';
+import { OPEN_STATUSES, STATUS_NOTE, statusName } from '@/lib/candidates';
+import { STAGE, daysSince, waiting } from '@/lib/applications';
+import { useText } from '@/hooks/use-text';
+import type { ApplicationTypes } from '@/services/api/types';
 
 const STATUS_VARIANT: Record<string, 'info' | 'warning' | 'success' | 'purple' | 'default' | 'danger' | 'orange' | 'teal' | 'indigo' | 'pink'> = {
   active: 'info',
@@ -72,38 +68,10 @@ const STATUS_VARIANT: Record<string, 'info' | 'warning' | 'success' | 'purple' |
   hired: 'success',
   rejected: 'danger',
   new: 'default',
-  ppe: 'warning',
   shortlisted: 'orange',
   sourced: 'teal',
   withdrawn: 'default',
 };
-
-const STATUS_OPTIONS: Array<{ value: string; key: string; fallback: string }> = [
-  { value: 'new', key: 'jobKanban.stages.applied', fallback: 'New' },
-  { value: 'active', key: 'candidateDetail.modals.addToJob.stages.active', fallback: 'Active' },
-  { value: 'screening', key: 'jobKanban.stages.screening', fallback: 'Screening' },
-  { value: 'interviewing', key: 'jobKanban.stages.interview', fallback: 'Interviewing' },
-  { value: 'offer', key: 'jobKanban.stages.offer', fallback: 'Offer' },
-  { value: 'hired', key: 'jobKanban.stages.hired', fallback: 'Hired' },
-  { value: 'rejected', key: 'jobKanban.stages.rejected', fallback: 'Rejected' },
-];
-
-const PIPELINE_STAGES = [
-  { value: 'active', fallback: 'Active' },
-  { value: 'screening', fallback: 'Screening' },
-  { value: 'interview', fallback: 'Interview' },
-  { value: 'offer', fallback: 'Offer' },
-  { value: 'hired', fallback: 'Hired' },
-  { value: 'rejected', fallback: 'Rejected' },
-];
-
-const INTERVIEW_TYPES = [
-  { value: 'phone', fallback: 'Phone screen' },
-  { value: 'video', fallback: 'Video interview' },
-  { value: 'onsite', fallback: 'On-site' },
-  { value: 'technical', fallback: 'Technical' },
-  { value: 'panel', fallback: 'Panel' },
-];
 
 const EMAIL_TEMPLATES = [
   {
@@ -147,15 +115,14 @@ interface CandidateDetail {
   status: string;
   skills: string[];
   experience_years?: number | null;
-  score?: number | null;
   headline?: string | null;
   linkedin?: string | null;
   portfolio?: string | null;
   notes?: string | null;
-  match_scores?: Record<string, number> | null;
   created_at?: string;
   updated_at?: string;
   enrichment?: Record<string, unknown> | null;
+  shortlisted?: boolean;
   profile?: {
     summary?: string;
     experience?: Array<{
@@ -172,17 +139,6 @@ interface CandidateDetail {
       portfolio?: string | null;
     };
   } | null;
-}
-
-interface ResumeSummary {
-  id: string;
-  candidate_id: string;
-  file_name: string;
-  mime_type: string;
-  size_bytes: number;
-  uploaded_at: string;
-  parsed: boolean;
-  url?: string;
 }
 
 interface InterviewItem {
@@ -206,49 +162,17 @@ interface NoteItem {
   pinned?: boolean;
 }
 
-interface ApplicationItem {
-  job_id: string;
-  job_title: string;
-  company?: string;
-  status?: string;
-  stage?: string;
-  applied_at?: string;
-  updated_at?: string;
-  match_score?: number;
-}
+type TabId = 'overview' | 'resume' | 'timeline' | 'notes' | 'applications';
 
-interface JobMatch {
-  job_id: string;
-  title: string;
-  company?: string;
-  score: number;
-  matched_skills: string[];
-  missing_skills: string[];
-  rationale?: string;
-}
-
-interface ActivityEntry {
-  id: string;
-  action: string;
-  action_label?: string;
-  description?: string;
-  actor?: { id?: string; name?: string; email?: string };
-  target?: { type?: string; id?: string; label?: string } | null;
-  created_at: string;
-}
-
-type TabId = 'overview' | 'resume' | 'timeline' | 'notes' | 'applications' | 'score' | 'activity';
-
-export default function CandidateDetailPage({ params }: { params: { id: string } }) {
+export default function CandidateDetailPage(props: { params: Promise<{ id: string }> }) {
+  const params = use(props.params);
   const locale = useLocaleStore((s) => s.locale);
-  const t = (key: string, fb?: string) => translate(locale, key, fb);
+  const t = translator(locale);
+  const text = useText();
   const [candidate, setCandidate] = useState<CandidateDetail | null>(null);
   const [interviews, setInterviews] = useState<InterviewItem[]>([]);
-  const [resumes, setResumes] = useState<ResumeSummary[]>([]);
   const [notes, setNotes] = useState<NoteItem[]>([]);
-  const [applications, setApplications] = useState<ApplicationItem[]>([]);
-  const [matchResults, setMatchResults] = useState<JobMatch[]>([]);
-  const [activity, setActivity] = useState<ActivityEntry[]>([]);
+  const [applications, setApplications] = useState<ApplicationTypes.OfCandidate[]>([]);
   const [jobs, setJobs] = useState<Array<{ id: string; title: string; company?: string }>>([]);
   const [loading, setLoading] = useState(true);
   const [notFound, setNotFound] = useState(false);
@@ -268,7 +192,7 @@ export default function CandidateDetailPage({ params }: { params: { id: string }
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const saved = window.localStorage.getItem(TAB_STORAGE_KEY) as TabId | null;
-    if (saved && ['overview', 'resume', 'timeline', 'notes', 'applications', 'score', 'activity'].includes(saved)) {
+    if (saved && ['overview', 'resume', 'timeline', 'notes', 'applications'].includes(saved)) {
       setActiveTab(saved);
     }
   }, []);
@@ -290,43 +214,21 @@ export default function CandidateDetailPage({ params }: { params: { id: string }
         setCandidate(null);
       } else {
         setCandidate(detail);
-        const enrTags = (detail.enrichment as any)?.tags;
-        if (Array.isArray(enrTags)) {
-          setStarred(enrTags.includes('shortlisted'));
-        }
+        setStarred(!!detail.shortlisted);
       }
-      try {
-        const iv: any = await api.listInterviews({ candidate_id: params.id });
-        const items = iv?.data?.items || iv?.items || iv?.data || iv || [];
-        setInterviews(Array.isArray(items) ? items : []);
-      } catch {
-        setInterviews([]);
-      }
-      try {
-        const res: any = await api.resumes.list({ candidate_id: params.id });
-        const rList = res?.data?.items || res?.items || res?.data || res || [];
-        setResumes(Array.isArray(rList) ? rList : []);
-      } catch {
-        setResumes([]);
-      }
-      try {
-        const jl: any = await api.listJobs({ limit: '100' });
-        const jItems = jl?.data?.items || jl?.items || jl?.data || jl || [];
-        setJobs(
-          Array.isArray(jItems)
-            ? jItems.filter((j: any) => j?.id).map((j: any) => ({ id: String(j.id), title: j.title || '', company: j.company }))
-            : []
-        );
-      } catch {
-        setJobs([]);
-      }
-      try {
-        const aRes: any = await api.listActivityFeed({ target_id: params.id, page_size: 50 });
-        const aItems = aRes?.data || aRes?.items || [];
-        setActivity(Array.isArray(aItems) ? aItems : []);
-      } catch {
-        setActivity([]);
-      }
+      const list = (r: any): any[] => {
+        const items = r?.data?.items || r?.items || r?.data || r;
+        return Array.isArray(items) ? items : [];
+      };
+      const orEmpty = (request: Promise<any>) => request.then(list, () => []);
+      const [applied, held, open] = await Promise.all([
+        orEmpty(api.applications.ofCandidate(params.id)),
+        orEmpty(api.listInterviews({ candidate_id: params.id })),
+        orEmpty(api.listJobs({ limit: '100' })),
+      ]);
+      setApplications(applied);
+      setInterviews(held);
+      setJobs(open.filter((j) => j?.id).map((j) => ({ id: String(j.id), title: j.title || '', company: j.company })));
     } catch (err) {
       const e = err as APIError;
       if (e?.status === 404) {
@@ -346,69 +248,6 @@ export default function CandidateDetailPage({ params }: { params: { id: string }
     load();
   }, [load]);
 
-  useEffect(() => {
-    if (!candidate) {
-      setMatchResults([]);
-      return;
-    }
-    let cancelled = false;
-    (async () => {
-      try {
-        const res: any = await api.candidates.match(candidate.id);
-        const matches: JobMatch[] = (res?.matches || res?.data?.matches || res?.result?.matches || []) as JobMatch[];
-        if (!cancelled) setMatchResults(Array.isArray(matches) ? matches : []);
-      } catch {
-        if (!cancelled) {
-          if (candidate.match_scores && typeof candidate.match_scores === 'object') {
-            const inferred: JobMatch[] = Object.entries(candidate.match_scores).map(([job, score]) => ({
-              job_id: job,
-              title: job,
-              score: typeof score === 'number' ? (score <= 1 ? score * 100 : score) : 0,
-              matched_skills: [],
-              missing_skills: [],
-            }));
-            setMatchResults(inferred);
-          } else {
-            setMatchResults([]);
-          }
-        }
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [candidate]);
-
-  const applicationsDerived = useMemo<ApplicationItem[]>(() => {
-    if (!candidate) return [];
-    const fromMatches: ApplicationItem[] = matchResults.map((m) => ({
-      job_id: m.job_id,
-      job_title: m.title,
-      company: m.company,
-      status: 'matched',
-      stage: 'screening',
-      applied_at: candidate.created_at,
-      match_score: m.score,
-    }));
-    const knownJobIds = new Set(fromMatches.map((a) => a.job_id));
-    const fromPipeline = jobs
-      .filter((j) => !knownJobIds.has(j.id))
-      .slice(0, 10)
-      .map<ApplicationItem>((j) => ({
-        job_id: j.id,
-        job_title: j.title,
-        company: j.company,
-        status: 'sourced',
-        stage: 'active',
-        applied_at: candidate.created_at,
-      }));
-    return [...fromMatches, ...fromPipeline];
-  }, [candidate, matchResults, jobs]);
-
-  useEffect(() => {
-    setApplications(applicationsDerived);
-  }, [applicationsDerived]);
-
   const initials = useMemo(() => {
     if (!candidate?.full_name) return '?';
     return candidate.full_name
@@ -419,18 +258,6 @@ export default function CandidateDetailPage({ params }: { params: { id: string }
       .slice(0, 2)
       .toUpperCase();
   }, [candidate?.full_name]);
-
-  const matchScore = useMemo(() => {
-    if (!candidate) return null;
-    if (typeof candidate.score === 'number') return candidate.score;
-    if (candidate.match_scores && typeof candidate.match_scores === 'object') {
-      const values = Object.values(candidate.match_scores).filter((v) => typeof v === 'number');
-      if (values.length === 0) return null;
-      const max = Math.max(...values);
-      return Math.round(max * 100);
-    }
-    return null;
-  }, [candidate]);
 
   const experienceList = useMemo<Array<{
     company: string;
@@ -476,16 +303,6 @@ export default function CandidateDetailPage({ params }: { params: { id: string }
         color: iv.status === 'completed' ? 'green' : iv.status === 'cancelled' ? 'red' : 'blue',
       });
     });
-    resumes.forEach((r) => {
-      items.push({
-        id: `resume-${r.id}`,
-        title: t('candidateDetail.resume.title', 'Resume'),
-        description: r.file_name,
-        timestamp: r.uploaded_at,
-        icon: <FileText className="h-3.5 w-3.5" />,
-        color: 'amber',
-      });
-    });
     notes.forEach((n) => {
       items.push({
         id: `note-${n.id}`,
@@ -517,16 +334,15 @@ export default function CandidateDetailPage({ params }: { params: { id: string }
       });
     }
     return items.sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
-  }, [interviews, resumes, notes, candidate, t]);
+  }, [interviews, notes, candidate, t]);
 
   const handleStatusChange = async (newStatus: string) => {
     if (!candidate || candidate.status === newStatus) return;
     setStatusUpdating(true);
     try {
-      const updated: any = await api.updateCandidate(candidate.id, { status: newStatus } as any);
-      const detail: CandidateDetail = updated?.data || updated;
-      setCandidate(detail);
-      push('success', interpolate(t('candidateDetail.statusChanged', 'Status changed to {status}'), { status: newStatus }));
+      await api.updateCandidate(candidate.id, { status: newStatus } as any);
+      setCandidate({ ...candidate, status: newStatus });
+      push('success', interpolate(t('candidateDetail.statusChanged', 'Status changed to {status}'), { status: text(statusName(newStatus)) }));
     } catch (err) {
       const e = err as APIError;
       push('error', e?.message || t('candidateDetail.statusChangeFailed', 'Failed to change status'));
@@ -540,18 +356,12 @@ export default function CandidateDetailPage({ params }: { params: { id: string }
     const next = !starred;
     setStarred(next);
     try {
-      const tags = Array.isArray((candidate.enrichment as any)?.tags) ? (candidate.enrichment as any).tags as string[] : [];
-      const nextTags = next
-        ? Array.from(new Set([...tags, 'shortlisted']))
-        : tags.filter((tg) => tg !== 'shortlisted');
-      const updated: any = await api.updateCandidate(candidate.id, { profile: { ...(candidate.profile as any), tags: nextTags } } as any);
-      const detail: CandidateDetail = updated?.data || updated;
-      setCandidate(detail);
+      await api.updateCandidate(candidate.id, { shortlisted: next });
       push('success', next ? t('candidateDetail.shortlistAdded', 'Added to shortlist') : t('candidateDetail.shortlistRemoved', 'Removed from shortlist'));
     } catch (err) {
       setStarred(!next);
       const e = err as APIError;
-      push('error', e?.message || t('candidateDetail.pipelineFailed', 'Failed to update shortlist'));
+      push('error', e?.message || text({ en: 'The shortlist was not changed.', fr: 'La présélection n’a pas changé.' }));
     }
   };
 
@@ -565,21 +375,6 @@ export default function CandidateDetailPage({ params }: { params: { id: string }
 
   const handleAddToJob = () => {
     setAddToJobOpen(true);
-  };
-
-  const handleAddToPipeline = async () => {
-    if (!candidate) return;
-    setActionLoading('pipeline');
-    try {
-      await api.updateCandidate(candidate.id, { status: 'active' } as any);
-      push('success', t('candidateDetail.addedToPipeline', 'Added to pipeline'));
-      await load();
-    } catch (err) {
-      const e = err as APIError;
-      push('error', e?.message || t('candidateDetail.pipelineFailed', 'Failed to add to pipeline'));
-    } finally {
-      setActionLoading(null);
-    }
   };
 
   const handleAddNote = (body: string, title?: string, id?: string) => {
@@ -745,12 +540,6 @@ export default function CandidateDetailPage({ params }: { params: { id: string }
       icon: <Calendar className="h-3.5 w-3.5" />,
       tone: 'text-emerald-600 dark:text-emerald-300',
     },
-    {
-      label: t('candidateDetail.stats.match', 'Best match'),
-      value: matchScore != null ? `${matchScore}%` : '—',
-      icon: <TrendingUp className="h-3.5 w-3.5" />,
-      tone: 'text-pink-600 dark:text-pink-300',
-    },
   ];
 
   const tabs: Tab[] = [
@@ -759,7 +548,6 @@ export default function CandidateDetailPage({ params }: { params: { id: string }
       id: 'resume',
       label: t('candidateDetail.tabs.resume', 'Resume'),
       icon: <FileText className="h-4 w-4" />,
-      badge: resumes.length > 0 ? <span className="text-[10px] font-bold">{resumes.length}</span> : undefined,
     },
     {
       id: 'timeline',
@@ -778,17 +566,6 @@ export default function CandidateDetailPage({ params }: { params: { id: string }
       label: t('candidateDetail.tabs.applications', 'Applications'),
       icon: <Briefcase className="h-4 w-4" />,
       badge: applications.length > 0 ? <span className="text-[10px] font-bold">{applications.length}</span> : undefined,
-    },
-    {
-      id: 'score',
-      label: t('candidateDetail.tabs.score', 'Score'),
-      icon: <Sparkles className="h-4 w-4" />,
-    },
-    {
-      id: 'activity',
-      label: t('candidateDetail.tabs.activity', 'Activity'),
-      icon: <ActivityIcon className="h-4 w-4" />,
-      badge: activity.length > 0 ? <span className="text-[10px] font-bold">{activity.length}</span> : undefined,
     },
   ];
 
@@ -835,12 +612,6 @@ export default function CandidateDetailPage({ params }: { params: { id: string }
                   onChange={handleStatusChange}
                   disabled={statusUpdating}
                 />
-                {matchScore !== null && (
-                  <Badge variant="info">
-                    <Star className="h-3 w-3 fill-current mr-0.5" aria-hidden="true" />
-                    {t('candidateDetail.matchScore', 'Match')} {matchScore}%
-                  </Badge>
-                )}
                 {experienceYears != null && (
                   <Badge variant="outline">
                     <Briefcase className="h-3 w-3 mr-0.5" aria-hidden="true" />
@@ -956,8 +727,6 @@ export default function CandidateDetailPage({ params }: { params: { id: string }
           experienceList={experienceList}
           educationList={educationList}
           skills={candidate.skills || []}
-          matchScore={matchScore}
-          matchResults={matchResults}
           notes={notes}
           primaryNote={primaryNote}
           onPrimaryNoteSave={handlePrimaryNoteSave}
@@ -967,11 +736,9 @@ export default function CandidateDetailPage({ params }: { params: { id: string }
       )}
 
       {activeTab === 'resume' && (
-        <ResumeTab
-          candidateId={candidate.id}
-          resumes={resumes}
-          onRefresh={load}
-          t={t}
+        <Unavailable
+          title={t('candidateDetail.resume.notShared', 'No resume has been shared')}
+          description={t('candidateDetail.resume.notSharedDesc', 'A resume belongs to the person who uploaded it. AIROS has no way for a candidate to share one with you yet.')}
         />
       )}
 
@@ -998,27 +765,9 @@ export default function CandidateDetailPage({ params }: { params: { id: string }
       {activeTab === 'applications' && (
         <ApplicationsTab
           applications={applications}
-          candidateId={candidate.id}
+          jobs={jobs}
           t={t}
         />
-      )}
-
-      {activeTab === 'score' && (
-        <div className="space-y-6">
-          <ScoreCard
-            candidateId={candidate.id}
-            defaultJobId={
-              candidate.match_scores && typeof candidate.match_scores === 'object'
-                ? Object.keys(candidate.match_scores)[0] || undefined
-                : undefined
-            }
-          />
-          <ScoreBreakdownTab matches={matchResults} t={t} />
-        </div>
-      )}
-
-      {activeTab === 'activity' && (
-        <ActivityTab activity={activity} t={t} />
       )}
 
       {(createdDate || lastUpdated) && (
@@ -1056,12 +805,14 @@ export default function CandidateDetailPage({ params }: { params: { id: string }
         open={interviewOpen}
         onClose={() => setInterviewOpen(false)}
         candidate={candidate}
+        jobs={jobs}
+        firstJobId={applications[0]?.job_id}
         onScheduled={() => {
           setInterviewOpen(false);
+          push('success', interpolate(t('interviews.scheduledWith', 'Interview scheduled with {name}'), { name: candidate.full_name }));
           load();
         }}
         onError={(msg) => push('error', msg)}
-        onInfo={(msg) => push('info', msg)}
         t={t}
       />
 
@@ -1117,7 +868,8 @@ function StatusBadge({
   disabled?: boolean;
 }) {
   const locale = useLocaleStore((s) => s.locale);
-  const t = (key: string, fb?: string) => translate(locale, key, fb);
+  const t = translator(locale);
+  const text = useText();
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
 
@@ -1140,7 +892,7 @@ function StatusBadge({
         className="inline-flex items-center gap-1 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded-full"
       >
         <Badge variant={STATUS_VARIANT[status] || 'default'} dot>
-          {status}
+          {text(statusName(status))}
           <ChevronDown className="h-3 w-3 opacity-60" aria-hidden="true" />
         </Badge>
       </button>
@@ -1149,27 +901,30 @@ function StatusBadge({
           role="listbox"
           className="absolute z-30 mt-1 min-w-[160px] rounded-lg border border-gray-200 dark:border-surface-700 bg-white dark:bg-surface-900 shadow-lg p-1"
         >
-          {STATUS_OPTIONS.map((s) => (
-            <li key={s.value}>
+          {OPEN_STATUSES.map((value) => (
+            <li key={value}>
               <button
                 type="button"
                 role="option"
-                aria-selected={s.value === status}
+                aria-selected={value === status}
                 onClick={() => {
-                  onChange(s.value);
+                  onChange(value);
                   setOpen(false);
                 }}
-                className={`flex w-full items-center justify-between gap-2 rounded-md px-2.5 py-1.5 text-left text-xs transition ${
-                  s.value === status
+                className={`flex w-full items-center justify-between gap-2 rounded-md px-2.5 py-1.5 text-left text-sm transition ${
+                  value === status
                     ? 'bg-blue-50 text-blue-700 dark:bg-brand-500/20 dark:text-brand-200'
                     : 'text-gray-700 hover:bg-gray-50 dark:text-gray-200 dark:hover:bg-surface-800'
                 }`}
               >
-                <span>{translate(locale, s.key, s.fallback)}</span>
-                {s.value === status && <CheckCircle2 className="h-3 w-3" aria-hidden="true" />}
+                <span>{text(statusName(value))}</span>
+                {value === status && <CheckCircle2 className="h-3 w-3" aria-hidden="true" />}
               </button>
             </li>
           ))}
+          <li role="presentation" className="mt-1 max-w-[220px] border-t border-site-line px-2.5 py-2 text-sm text-site-muted">
+            {text(STATUS_NOTE)}
+          </li>
         </ul>
       )}
       <span className="sr-only">{t('candidateDetail.tabs.overview', 'Overview')}</span>
@@ -1183,8 +938,6 @@ function OverviewTab({
   experienceList,
   educationList,
   skills,
-  matchScore,
-  matchResults,
   notes,
   primaryNote,
   onPrimaryNoteSave,
@@ -1202,8 +955,6 @@ function OverviewTab({
   }>;
   educationList: Array<{ degree?: string; school?: string; year?: string }>;
   skills: string[];
-  matchScore: number | null;
-  matchResults: JobMatch[];
   notes: NoteItem[];
   primaryNote: string;
   onPrimaryNoteSave: (text: string) => Promise<void>;
@@ -1355,44 +1106,6 @@ function OverviewTab({
 
       <aside className="space-y-6">
         <ContactCard candidate={candidate} fullName={fullName} t={t} />
-
-        {matchScore !== null && (
-          <Card>
-            <CardContent className="p-6">
-              <div className="flex items-center gap-2 mb-3">
-                <TrendingUp className="h-4 w-4 text-gray-500 dark:text-gray-400" aria-hidden="true" />
-                <h2 className="text-sm font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400">
-                  {t('candidateDetail.matchScore', 'Match')}
-                </h2>
-              </div>
-              <div className="flex items-baseline gap-2">
-                <span className="text-4xl font-bold text-gray-900 dark:text-white">{matchScore}</span>
-                <span className="text-lg text-gray-500 dark:text-gray-400">/ 100</span>
-              </div>
-              <div
-                className="mt-3 w-full bg-gray-200 dark:bg-surface-800 rounded-full h-2 overflow-hidden"
-                aria-hidden="true"
-              >
-                <div
-                  className="h-full bg-gradient-to-r from-blue-500 to-purple-500 rounded-full transition-all"
-                  style={{ width: `${Math.min(100, Math.max(0, matchScore))}%` }}
-                />
-              </div>
-              {matchResults.length > 0 && (
-                <ul className="mt-4 space-y-2">
-                  {matchResults.slice(0, 5).map((m) => (
-                    <li key={m.job_id} className="flex items-center justify-between text-xs gap-2">
-                      <span className="text-gray-600 dark:text-gray-400 truncate">{m.title}</span>
-                      <span className="font-semibold text-gray-900 dark:text-white shrink-0">
-                        {Math.round(m.score)}%
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </CardContent>
-          </Card>
-        )}
 
         {notes.length > 0 && (
           <Card>
@@ -1593,107 +1306,6 @@ function PrimaryNoteCard({
   );
 }
 
-function ResumeTab({
-  candidateId,
-  resumes,
-  onRefresh,
-  t,
-}: {
-  candidateId: string;
-  resumes: ResumeSummary[];
-  onRefresh: () => void;
-  t: (k: string, fb?: string) => string;
-}) {
-  const [reparsing, setReparsing] = useState<string | null>(null);
-  const { push } = useToast();
-
-  const handleReparse = async (resumeId: string) => {
-    setReparsing(resumeId);
-    try {
-      await api.resumes.reparse(resumeId);
-      push('success', t('candidateDetail.resume.reparseStarted', 'Re-parsing started'));
-      onRefresh();
-    } catch (err) {
-      const e = err as APIError;
-      push('error', e?.message || t('candidateDetail.resume.reparseFailed', 'Re-parse failed'));
-    } finally {
-      setReparsing(null);
-    }
-  };
-
-  const formatBytes = (bytes: number) => {
-    if (!bytes) return '—';
-    if (bytes < 1024) return `${bytes} B`;
-    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-    return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
-  };
-
-  if (resumes.length === 0) {
-    return (
-      <Card>
-        <CardContent className="p-0">
-          <EmptyState
-            icon={<FileText className="h-12 w-12" />}
-            title={t('candidateDetail.resume.noResume', 'No resume on file')}
-            description={t('candidateDetail.resume.noResumeDesc', 'Upload a resume to see parsed experience, education, and skills here.')}
-          />
-        </CardContent>
-      </Card>
-    );
-  }
-
-  return (
-    <div className="space-y-4">
-      <Card>
-        <CardContent className="p-0">
-          <div className="p-4 sm:p-6 border-b border-gray-200 dark:border-surface-700">
-            <h2 className="text-sm font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400">
-              {t('candidateDetail.resume.files', 'Files')}
-            </h2>
-          </div>
-          <ul className="divide-y divide-gray-100 dark:divide-surface-700">
-            {resumes.map((r) => (
-              <li key={r.id} className="p-4 sm:p-6 flex flex-wrap gap-4 items-center">
-                <div className="h-10 w-10 rounded-lg bg-blue-100 dark:bg-brand-500/20 flex items-center justify-center shrink-0">
-                  <FileText className="h-5 w-5 text-blue-600 dark:text-brand-300" aria-hidden="true" />
-                </div>
-                <div className="flex-1 min-w-0">
-                  <p className="text-sm font-semibold text-gray-900 dark:text-white truncate">{r.file_name}</p>
-                  <p className="text-xs text-gray-500 dark:text-gray-400">
-                    {t('candidateDetail.resume.size', 'Size')}: {formatBytes(r.size_bytes)} ·{' '}
-                    {t('candidateDetail.resume.uploadedAt', 'Uploaded')}: {formatRelativeTime(r.uploaded_at, useLocaleStore.getState().locale)}
-                  </p>
-                </div>
-                <Badge variant={r.parsed ? 'success' : 'warning'} size="sm">
-                  {r.parsed ? t('candidateDetail.resume.parsed', 'Parsed') : t('candidateDetail.resume.notParsed', 'Not parsed yet')}
-                </Badge>
-                <div className="flex gap-2 ml-auto">
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    leftIcon={<RefreshCw className="h-3.5 w-3.5" />}
-                    onClick={() => handleReparse(r.id)}
-                    loading={reparsing === r.id}
-                  >
-                    {t('candidateDetail.resume.reparse', 'Re-parse')}
-                  </Button>
-                  {r.url && (
-                    <a href={r.url} target="_blank" rel="noopener noreferrer">
-                      <Button size="sm" variant="outline" leftIcon={<Download className="h-3.5 w-3.5" />}>
-                        {t('candidateDetail.resume.download', 'Download')}
-                      </Button>
-                    </a>
-                  )}
-                </div>
-              </li>
-            ))}
-          </ul>
-        </CardContent>
-      </Card>
-    </div>
-  );
-}
-
 function TimelineTab({
   items,
   groupByDay,
@@ -1879,13 +1491,14 @@ function NotesTab({
 
 function ApplicationsTab({
   applications,
-  candidateId,
+  jobs,
   t,
 }: {
-  applications: ApplicationItem[];
-  candidateId: string;
+  applications: ApplicationTypes.OfCandidate[];
+  jobs: Array<{ id: string; title: string }>;
   t: (k: string, fb?: string) => string;
 }) {
+  const text = useText();
   if (applications.length === 0) {
     return (
       <Card>
@@ -1900,205 +1513,21 @@ function ApplicationsTab({
   }
 
   return (
-    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-      {applications.map((a) => {
-        const stage = normalizeApplicationStage(a.stage || a.status);
-        const score = typeof a.match_score === 'number' ? a.match_score : null;
-        const ref = a.updated_at || a.applied_at;
-        const refDate = ref ? new Date(ref) : null;
-        const daysInStage =
-          refDate && !isNaN(refDate.getTime())
-            ? Math.max(0, Math.floor((Date.now() - refDate.getTime()) / 86_400_000))
-            : 0;
-        const application = {
-          id: `${a.job_id}-${a.applied_at || a.job_id}`,
-          candidate_id: candidateId,
-          candidate_name: a.job_title || t('candidateDetail.applications.viewJob', 'View job'),
-          job_id: a.job_id,
-          job_title: a.job_title,
-          job_company: a.company ?? null,
-          stage,
-          status_raw: a.status,
-          score,
-          days_in_stage: daysInStage,
-          applied_at: a.applied_at || null,
-          last_activity_at: a.updated_at || a.applied_at || null,
-        };
-        return (
-          <div key={`${a.job_id}-${a.applied_at || ''}`}>
-            <ApplicationCard
-              application={application as any}
-              variant="list"
-              showJob
-              onClick={(app) => {
-                if (typeof window !== 'undefined') {
-                  window.location.href = `/dashboard/jobs/${app.job_id}?tab=applicants`;
-                }
-              }}
-            />
-          </div>
-        );
-      })}
-    </div>
-  );
-}
-
-function ScoreBreakdownTab({ matches, t }: { matches: JobMatch[]; t: (k: string, fb?: string) => string }) {
-  if (matches.length === 0) {
-    return (
-      <Card>
-        <CardContent className="p-6">
-          <EmptyState
-            icon={<Sparkles className="h-12 w-12" />}
-            title={t('candidateDetail.scoreTab.empty', 'No match scores yet.')}
-            description={t('candidateDetail.scoreTab.subtitle', 'How this candidate matches against every open job.')}
-          />
-        </CardContent>
-      </Card>
-    );
-  }
-  const sorted = [...matches].sort((a, b) => b.score - a.score);
-  return (
-    <div className="space-y-3">
-      {sorted.map((m) => (
-        <Card key={m.job_id}>
-          <CardContent className="p-4 sm:p-5">
-            <div className="flex flex-wrap items-start gap-4">
-              <div className="h-12 w-12 rounded-full bg-gradient-to-br from-blue-500 to-purple-500 flex items-center justify-center text-white font-bold shrink-0">
-                {Math.round(m.score)}
-              </div>
-              <div className="flex-1 min-w-0">
-                <div className="flex flex-wrap items-baseline gap-2">
-                  <p className="text-sm font-semibold text-gray-900 dark:text-white truncate">{m.title}</p>
-                  {m.company && <p className="text-xs text-gray-500 dark:text-gray-400">{m.company}</p>}
-                </div>
-                <div className="mt-2 w-full bg-gray-200 dark:bg-surface-800 rounded-full h-1.5 overflow-hidden" aria-hidden="true">
-                  <div
-                    className={`h-full rounded-full transition-all ${
-                      m.score >= 75
-                        ? 'bg-emerald-500'
-                        : m.score >= 50
-                          ? 'bg-blue-500'
-                          : m.score >= 25
-                            ? 'bg-amber-500'
-                            : 'bg-red-500'
-                    }`}
-                    style={{ width: `${Math.min(100, Math.max(0, m.score))}%` }}
-                  />
-                </div>
-                {m.rationale && (
-                  <p className="mt-2 text-xs text-gray-600 dark:text-gray-400">{m.rationale}</p>
-                )}
-                {(m.matched_skills.length > 0 || m.missing_skills.length > 0) && (
-                  <div className="mt-2 grid grid-cols-1 sm:grid-cols-2 gap-2">
-                    {m.matched_skills.length > 0 && (
-                      <div>
-                        <p className="text-[10px] font-semibold uppercase text-emerald-700 dark:text-success-300 mb-1">
-                          {t('candidateDetail.scoreTab.matchedSkills', 'Matched skills')}
-                        </p>
-                        <div className="flex flex-wrap gap-1">
-                          {m.matched_skills.slice(0, 8).map((s) => (
-                            <span
-                              key={s}
-                              className="rounded-full bg-emerald-100 text-emerald-700 dark:bg-success-500/20 dark:text-success-300 px-2 py-0.5 text-[10px] font-medium"
-                            >
-                              {s}
-                            </span>
-                          ))}
-                        </div>
-                      </div>
-                    )}
-                    {m.missing_skills.length > 0 && (
-                      <div>
-                        <p className="text-[10px] font-semibold uppercase text-amber-700 dark:text-warning-300 mb-1">
-                          {t('candidateDetail.scoreTab.missingSkills', 'Missing skills')}
-                        </p>
-                        <div className="flex flex-wrap gap-1">
-                          {m.missing_skills.slice(0, 8).map((s) => (
-                            <span
-                              key={s}
-                              className="rounded-full bg-amber-100 text-amber-700 dark:bg-warning-500/20 dark:text-warning-300 px-2 py-0.5 text-[10px] font-medium"
-                            >
-                              {s}
-                            </span>
-                          ))}
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                )}
-              </div>
-              <Link
-                href={`/dashboard/jobs/${m.job_id}`}
-                className="text-blue-600 dark:text-brand-400 hover:underline text-xs inline-flex items-center gap-1"
-              >
-                {t('candidateDetail.applications.viewJob', 'View job')}
-                <ExternalLink className="h-3 w-3" aria-hidden="true" />
-              </Link>
-            </div>
-          </CardContent>
-        </Card>
+    <ul className="divide-y divide-site-line rounded-lg border border-site-line">
+      {applications.map((application) => (
+        <li key={application.id} className="flex flex-wrap items-center justify-between gap-x-6 gap-y-1 px-4 py-3">
+          <Link
+            href={`/dashboard/reviews/${application.id}`}
+            className="flex min-h-11 items-center font-semibold text-site-accent underline-offset-4 hover:underline"
+          >
+            {jobs.find((job) => job.id === application.job_id)?.title ?? text({ en: 'Open the review', fr: 'Ouvrir l’examen' })}
+          </Link>
+          <span className="text-site-muted">
+            {text(STAGE[application.stage])} · {text(waiting(daysSince(application.last_stage_change)))}
+          </span>
+        </li>
       ))}
-    </div>
-  );
-}
-
-function ActivityTab({ activity, t }: { activity: ActivityEntry[]; t: (k: string, fb?: string) => string }) {
-  const locale = useLocaleStore((s) => s.locale);
-  if (activity.length === 0) {
-    return (
-      <Card>
-        <CardContent className="p-0">
-          <EmptyState
-            icon={<ActivityIcon className="h-12 w-12" />}
-            title={t('candidateDetail.activity.empty', 'No activity recorded yet.')}
-          />
-        </CardContent>
-      </Card>
-    );
-  }
-  return (
-    <Card>
-      <CardContent className="p-6">
-        <div className="flex items-center gap-2 mb-4">
-          <ActivityIcon className="h-4 w-4 text-gray-500 dark:text-gray-400" aria-hidden="true" />
-          <h2 className="text-sm font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400">
-            {t('candidateDetail.activity.title', 'Activity log')}
-          </h2>
-          <span className="ml-auto text-xs text-gray-500 dark:text-gray-400">{activity.length}</span>
-        </div>
-        <ol className="space-y-3">
-          {activity.map((a) => (
-            <li
-              key={a.id}
-              className="flex items-start gap-3 p-3 rounded-lg border border-gray-200 dark:border-surface-700"
-            >
-              <div className="h-8 w-8 rounded-full bg-gradient-to-br from-gray-500 to-gray-700 flex items-center justify-center text-white text-xs font-bold shrink-0">
-                {(a.actor?.name || a.actor?.email || 'S').split(' ').map((s) => s[0]).join('').slice(0, 2).toUpperCase()}
-              </div>
-              <div className="flex-1 min-w-0">
-                <div className="flex flex-wrap items-baseline gap-2">
-                  <p className="text-sm font-medium text-gray-900 dark:text-white">
-                    {a.action_label || a.action}
-                  </p>
-                  <span className="text-[10px] text-gray-400 dark:text-gray-500 ml-auto">
-                    {formatRelativeTime(a.created_at, locale)}
-                  </span>
-                </div>
-                {a.description && (
-                  <p className="text-xs text-gray-600 dark:text-gray-400 mt-0.5">{a.description}</p>
-                )}
-                {a.actor && (
-                  <p className="text-[10px] text-gray-500 dark:text-gray-500 mt-1">
-                    {a.actor.name || a.actor.email || t('candidateDetail.activity.system', 'System')}
-                  </p>
-                )}
-              </div>
-            </li>
-          ))}
-        </ol>
-      </CardContent>
-    </Card>
+    </ul>
   );
 }
 
@@ -2305,63 +1734,36 @@ function ScheduleInterviewModal({
   open,
   onClose,
   candidate,
+  jobs,
+  firstJobId,
   onScheduled,
   onError,
-  onInfo,
   t,
 }: {
   open: boolean;
   onClose: () => void;
   candidate: CandidateDetail;
+  jobs: Array<{ id: string; title: string; company?: string }>;
+  firstJobId?: string;
   onScheduled: () => void;
   onError: (msg: string) => void;
-  onInfo: (msg: string) => void;
   t: (k: string, fb?: string) => string;
 }) {
   const locale = useLocaleStore((s) => s.locale);
-  const [type, setType] = useState('video');
-  const [duration, setDuration] = useState(45);
-  const [scheduledAt, setScheduledAt] = useState('');
-  const [interviewer, setInterviewer] = useState('');
-  const [notes, setNotes] = useState('');
   const [scheduling, setScheduling] = useState(false);
 
-  useEffect(() => {
-    if (!open) {
-      setType('video');
-      setDuration(45);
-      setScheduledAt('');
-      setInterviewer('');
-      setNotes('');
-    }
-  }, [open]);
-
-  const handleSchedule = async () => {
-    if (!scheduledAt) {
-      onError(t('candidateDetail.modals.interview.scheduleFailed', 'Failed to schedule interview'));
-      return;
-    }
+  const schedule = async (values: InterviewFormValues) => {
     setScheduling(true);
     try {
-      const localDate = new Date(scheduledAt);
-      await api.createInterview({
+      await api.interviews.create({
         candidate_id: candidate.id,
-        type,
-        duration_minutes: duration,
-        scheduled_at: localDate.toISOString(),
-        interviewer: interviewer || 'recruiter@company.com',
-        notes: notes || undefined,
-      } as any);
-      onInfo(t('candidateDetail.scheduleStarted', 'Interview scheduling opened'));
+        job_id: values.job_id,
+        is_ai_interview: false,
+        ...interviewDetails(values),
+      });
       onScheduled();
     } catch (err) {
-      const e = err as APIError;
-      if (e?.status && e.status >= 400 && e.status < 500) {
-        onInfo(t('candidateDetail.scheduleSoon', 'Interview scheduling will be available soon'));
-        onScheduled();
-      } else {
-        onError(e?.message || t('candidateDetail.modals.interview.scheduleFailed', 'Failed to schedule interview'));
-      }
+      onError((err as APIError)?.message || t('candidateDetail.modals.interview.scheduleFailed', 'Failed to schedule interview'));
     } finally {
       setScheduling(false);
     }
@@ -2370,79 +1772,22 @@ function ScheduleInterviewModal({
   return (
     <Modal
       isOpen={open}
-      onClose={onClose}
+      onClose={() => !scheduling && onClose()}
       title={interpolate(t('candidateDetail.modals.interview.title', 'Schedule interview with {name}'), {
         name: candidate.full_name,
       })}
-      size="md"
-      footer={
-        <div className="flex w-full justify-end gap-2">
-          <Button variant="ghost" onClick={onClose} disabled={scheduling}>
-            {t('common.cancel', 'Cancel')}
-          </Button>
-          <Button
-            variant="primary"
-            onClick={handleSchedule}
-            loading={scheduling}
-            leftIcon={<Calendar className="h-4 w-4" />}
-          >
-            {scheduling
-              ? t('candidateDetail.modals.interview.scheduling', 'Scheduling…')
-              : t('candidateDetail.modals.interview.schedule', 'Schedule')}
-          </Button>
-        </div>
-      }
+      size="lg"
     >
-      <div className="space-y-3">
-        <SelectField
-          label={t('candidateDetail.modals.interview.type', 'Interview type')}
-          value={type}
-          onChange={(e) => setType(e.target.value)}
-          options={INTERVIEW_TYPES.map((tp) => ({
-            value: tp.value,
-            label: translate(locale, `candidateDetail.modals.interview.types.${tp.value}`, tp.fallback),
-          }))}
-        />
-        <div className="grid grid-cols-2 gap-3">
-          <div>
-            <label
-              htmlFor="interview-datetime"
-              className="mb-1 block text-sm font-medium text-gray-700 dark:text-gray-300"
-            >
-              {t('candidateDetail.modals.interview.scheduledAt', 'Date & time')}
-            </label>
-            <input
-              id="interview-datetime"
-              type="datetime-local"
-              value={scheduledAt}
-              onChange={(e) => setScheduledAt(e.target.value)}
-              className="block w-full rounded-lg border border-gray-300 dark:border-surface-600 bg-white dark:bg-surface-900 px-3 py-2 text-sm shadow-sm focus:outline-none focus:ring-1 focus:ring-blue-500 focus:border-blue-500"
-            />
-          </div>
-          <InputField
-            label={t('candidateDetail.modals.interview.duration', 'Duration (minutes)')}
-            type="number"
-            min={15}
-            max={480}
-            value={String(duration)}
-            onChange={(e) => setDuration(Number(e.target.value) || 45)}
-          />
-        </div>
-        <InputField
-          label={t('candidateDetail.modals.interview.interviewer', 'Interviewer email')}
-          type="email"
-          value={interviewer}
-          onChange={(e) => setInterviewer(e.target.value)}
-          placeholder={t('candidateDetail.modals.interview.interviewerPlaceholder', 'recruiter@company.com')}
-        />
-        <TextareaField
-          label={t('candidateDetail.modals.interview.notes', 'Notes')}
-          value={notes}
-          onChange={(e) => setNotes(e.target.value)}
-          placeholder={t('candidateDetail.modals.interview.notesPlaceholder', 'Topics to cover, agenda, candidate context…')}
-          rows={3}
-        />
-      </div>
+      <InterviewForm
+        initial={{ candidate_id: candidate.id, job_id: firstJobId }}
+        lockCandidate
+        candidates={[{ id: candidate.id, label: candidate.full_name, sublabel: candidate.email }]}
+        jobs={jobs.map((job) => ({ id: job.id, label: job.title }))}
+        submitting={scheduling}
+        onSubmit={schedule}
+        onCancel={onClose}
+        locale={locale}
+      />
     </Modal>
   );
 }
@@ -2467,14 +1812,12 @@ function AddToJobModal({
   const locale = useLocaleStore((s) => s.locale);
   const [search, setSearch] = useState('');
   const [selectedJob, setSelectedJob] = useState<string>('');
-  const [stage, setStage] = useState('active');
   const [adding, setAdding] = useState(false);
 
   useEffect(() => {
     if (!open) {
       setSearch('');
       setSelectedJob('');
-      setStage('active');
     }
   }, [open]);
 
@@ -2493,29 +1836,10 @@ function AddToJobModal({
     }
     setAdding(true);
     try {
-      try {
-        const j: any = await api.getJob(selectedJob);
-        const detail = j?.data || j;
-        if (Array.isArray(detail?.applicants)) {
-          const exists = detail.applicants.some((a: any) => String(a.id) === String(candidate.id));
-          if (exists) {
-            onError(t('candidateDetail.modals.addToJob.addFailed', 'Failed to add to job'));
-            setAdding(false);
-            return;
-          }
-        }
-      } catch {
-        /* continue */
-      }
-      await api.updateCandidate(candidate.id, { status: stage as any } as any);
+      await api.applications.add(candidate.id, selectedJob);
       onAdded();
     } catch (err) {
-      const e = err as APIError;
-      if (e?.status && e.status >= 400 && e.status < 500) {
-        onAdded();
-      } else {
-        onError(e?.message || t('candidateDetail.modals.addToJob.addFailed', 'Failed to add to job'));
-      }
+      onError((err as APIError)?.message || t('candidateDetail.modals.addToJob.addFailed', 'Failed to add to job'));
     } finally {
       setAdding(false);
     }
@@ -2596,15 +1920,6 @@ function AddToJobModal({
             )}
           </div>
         </div>
-        <SelectField
-          label={t('candidateDetail.modals.addToJob.stage', 'Pipeline stage')}
-          value={stage}
-          onChange={(e) => setStage(e.target.value)}
-          options={PIPELINE_STAGES.map((s) => ({
-            value: s.value,
-            label: translate(locale, `candidateDetail.modals.addToJob.stages.${s.value}`, s.fallback),
-          }))}
-        />
       </div>
     </Modal>
   );

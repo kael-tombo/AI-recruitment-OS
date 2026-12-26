@@ -154,7 +154,6 @@ def _render_email(
 
 
 def _strip_html(s: str) -> str:
-    import re
     return re.sub(r"<[^>]+>", "", s).strip()
 
 
@@ -288,7 +287,13 @@ class EmailService:
         return await self._send_smtp(record)
 
     async def _send_mock(self, record: dict[str, Any]) -> dict[str, Any]:
-        """Mock send: log + store in memory."""
+        """Mock send: log + store in memory. Never in production."""
+        if settings.is_production:
+            # The body holds reset links, so it must not reach the logs.
+            logger.error("Mail %s was not sent: no mail server is configured", record["id"])
+            record.update(status="failed", mode="none", error="No mail server is configured", html="", text="")
+            SENT_EMAILS.append(record)
+            return record
         logger.info(
             f"[MOCK EMAIL] id={record['id']} to={record['to']} subject={record['subject']!r}"
         )

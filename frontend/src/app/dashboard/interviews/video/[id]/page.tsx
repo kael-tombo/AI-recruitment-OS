@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useCallback, useMemo } from 'react';
+import { use, useState, useEffect, useCallback, useMemo } from 'react';
 import Link from 'next/link';
 import {
   ArrowLeft,
@@ -39,7 +39,8 @@ const STATUS_VARIANT: Record<string, 'success' | 'warning' | 'danger' | 'info' |
   expired: 'danger',
 };
 
-export default function VideoRoomDetailPage({ params }: { params: { id: string } }) {
+export default function VideoRoomDetailPage(props: { params: Promise<{ id: string }> }) {
+  const params = use(props.params);
   const locale = useLocaleStore((s) => s.locale);
   const t = useCallback((key: string, fb?: string) => translate(locale, key, fb), [locale]);
   const { push } = useToast();

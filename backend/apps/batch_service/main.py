@@ -79,7 +79,7 @@ class BulkResponse(BaseModel):
 
 
 class HealthResponse(BaseModel):
-    status: str = "healthy"
+    status: str = "healthy"  # noqa: F811  (a field, not the fastapi import)
     service: str = "batch"
     max_items_per_request: int = MAX_ITEMS
 

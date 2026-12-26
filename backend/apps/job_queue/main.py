@@ -8,6 +8,7 @@ Provides REST API endpoints for:
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 from datetime import datetime, timezone
@@ -134,6 +135,9 @@ def _job_to_response(job: BackgroundJob) -> JobResponse:
     )
 
 
+DISPATCH_TIMEOUT_SECONDS = 5.0
+
+
 async def _dispatch_to_celery(job: BackgroundJob) -> str | None:
     try:
         from shared.jobs.celery_app import celery_app
@@ -151,10 +155,18 @@ async def _dispatch_to_celery(job: BackgroundJob) -> str | None:
         if eta:
             task_kwargs["eta"] = eta
 
-        async_result = celery_app.send_task(
-            job.task_name,
-            kwargs=payload,
-            **task_kwargs,
+        # Celery talks to the broker synchronously and retries for a long time when it is
+        # down. In a thread, with a deadline, that cannot stop every other request.
+        async_result = await asyncio.wait_for(
+            asyncio.to_thread(
+                celery_app.send_task,
+                job.task_name,
+                kwargs=payload,
+                ignore_result=True,  # results are kept in our own table
+                retry=False,
+                **task_kwargs,
+            ),
+            timeout=DISPATCH_TIMEOUT_SECONDS,
         )
         return async_result.id
     except Exception as exc:
@@ -345,11 +357,16 @@ async def enqueue_job(
     await db.refresh(job)
 
     celery_task_id = await _dispatch_to_celery(job)
-    if celery_task_id:
-        job.celery_task_id = celery_task_id
-        db.add(job)
-        await db.flush()
-        await db.refresh(job)
+    if celery_task_id is None:
+        # Raising rolls the row back: a job no worker will ever see must not look queued.
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Background jobs are not available right now. Nothing was queued.",
+        )
+    job.celery_task_id = celery_task_id
+    db.add(job)
+    await db.flush()
+    await db.refresh(job)
 
     return _job_to_response(job)
 
@@ -383,7 +400,10 @@ async def cancel_job(
     if job.celery_task_id:
         try:
             from shared.jobs.celery_app import celery_app
-            celery_app.control.revoke(job.celery_task_id, terminate=True)
+            await asyncio.wait_for(
+                asyncio.to_thread(celery_app.control.revoke, job.celery_task_id, terminate=True),
+                timeout=DISPATCH_TIMEOUT_SECONDS,
+            )
         except Exception as exc:
             logger.warning("Failed to revoke Celery task %s: %s", job.celery_task_id, exc)
 

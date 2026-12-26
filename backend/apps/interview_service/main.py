@@ -7,22 +7,47 @@ from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import select, func
 
+from shared.audit import audit
 from shared.auth.dependencies import require_authenticated_user, require_tenant_id
 from shared.core.database import get_db_dependency
+from shared.core.models.application import Application
 from shared.core.models.interview import Interview, InterviewStatus
+from shared.core.names import candidate_and_job_names
+from shared.core.times import to_stored_utc
 from shared.core.rate_limit_deps import interview_write_rate
 from shared.core.security import require_tenant
+from shared.core.withheld import withheld
 from shared.webhooks import safe_dispatch_event
 
 router = APIRouter()
 
 
-class InterviewCreate(BaseModel):
+class InterviewDetails(BaseModel):
+    duration_minutes: int = Field(default=60, ge=15, le=480)
+    interviewer: Optional[str] = Field(default=None, max_length=500, description="Names, separated by commas")
+    location: Optional[str] = Field(default=None, max_length=500)
+    notes: Optional[str] = Field(default=None, max_length=2000)
+
+
+class InterviewCreate(InterviewDetails):
     candidate_id: str
     job_id: str
     interview_type: str
     scheduled_at: Optional[str] = None
     is_ai_interview: bool = True
+
+
+class InterviewUpdate(InterviewDetails):
+    """Only the fields that are sent change. The candidate and the job stay."""
+    interview_type: str = Field(default="", min_length=1)
+    scheduled_at: str = ""
+
+
+def _stored_time(value: str) -> datetime:
+    try:
+        return to_stored_utc(value)
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, f"Invalid scheduled_at: {exc}") from exc
 
 
 class RescheduleRequest(BaseModel):
@@ -41,7 +66,7 @@ class RescheduleResponse(BaseModel):
 
 class CancelRequest(BaseModel):
     reason: str = Field(..., min_length=1, max_length=500, description="Cancellation reason")
-    notify_candidate: bool = Field(default=True)
+    notify_candidate: bool = Field(default=True, description="Not used: no message is sent to the candidate")
 
 
 class CancelResponse(BaseModel):
@@ -91,17 +116,22 @@ async def list_interviews(
     result = await db.execute(query)
     items = result.scalars().all()
 
+    people, jobs = await candidate_and_job_names(db, tenant_id, items)
     serialized = [
         {
             "id": i.id,
             "candidate_id": i.candidate_id,
+            "candidate_name": people.get(i.candidate_id),
             "job_id": i.job_id,
+            "job_title": jobs.get(i.job_id),
             "type": i.interview_type,
             "status": i.status.value if isinstance(i.status, InterviewStatus) else i.status,
             "scheduled_at": i.scheduled_at.isoformat() + "Z" if i.scheduled_at else None,
             "is_ai_interview": i.is_ai_interview,
             "interviewer": i.interviewer_id,
             "duration_minutes": i.duration_minutes,
+            "location": i.location,
+            "notes": i.notes,
         }
         for i in items
     ]
@@ -126,16 +156,20 @@ async def get_interview(
     interview = result.scalar_one_or_none()
     if not interview:
         raise HTTPException(404, "Interview not found")
+    people, jobs = await candidate_and_job_names(db, tenant_id, [interview])
     return {
         "id": interview.id,
         "candidate_id": interview.candidate_id,
+        "candidate_name": people.get(interview.candidate_id),
         "job_id": interview.job_id,
+        "job_title": jobs.get(interview.job_id),
         "type": interview.interview_type,
         "status": interview.status.value if isinstance(interview.status, InterviewStatus) else interview.status,
         "scheduled_at": interview.scheduled_at.isoformat() + "Z" if interview.scheduled_at else None,
         "is_ai_interview": interview.is_ai_interview,
         "interviewer": interview.interviewer_id,
         "duration_minutes": interview.duration_minutes,
+        "location": interview.location,
         "score": interview.score,
         "feedback": interview.feedback,
         "notes": interview.notes,
@@ -153,17 +187,24 @@ async def create_interview(
     if _rl is not None:
         pass
 
-    scheduled_at = None
-    if data.scheduled_at:
-        scheduled_at = datetime.fromisoformat(data.scheduled_at.replace("Z", "+00:00"))
-
+    application_id = await db.scalar(
+        select(Application.id).where(
+            Application.tenant_id == tenant_id,
+            Application.candidate_id == data.candidate_id,
+            Application.job_id == data.job_id,
+        )
+    )
     interview = Interview(
         tenant_id=tenant_id,
         candidate_id=data.candidate_id,
         job_id=data.job_id,
-        application_id="",
+        application_id=application_id or "",
         interview_type=data.interview_type,
-        scheduled_at=scheduled_at,
+        scheduled_at=_stored_time(data.scheduled_at) if data.scheduled_at else None,
+        duration_minutes=data.duration_minutes,
+        interviewer_id=data.interviewer or None,
+        location=data.location or None,
+        notes=data.notes or None,
         is_ai_interview=data.is_ai_interview,
         status=InterviewStatus.SCHEDULED,
     )
@@ -179,6 +220,36 @@ async def create_interview(
         "status": "scheduled",
         "created": True,
     }
+
+
+@router.put("/{interview_id}")
+async def update_interview(
+    interview_id: str,
+    data: InterviewUpdate,
+    tenant_id: str = Depends(require_tenant_id),
+    user: dict = Depends(require_authenticated_user),
+    db: AsyncSession = Depends(get_db_dependency),
+):
+    """Change the time or the details of an interview that has not started."""
+    result = await db.execute(
+        select(Interview).where(Interview.id == interview_id, Interview.tenant_id == tenant_id).with_for_update()
+    )
+    interview = result.scalar_one_or_none()
+    if not interview:
+        raise HTTPException(404, "Interview not found")
+    if interview.status != InterviewStatus.SCHEDULED:
+        raise HTTPException(status.HTTP_409_CONFLICT, "Only an interview that has not started can be changed")
+
+    changes = data.model_dump(exclude_unset=True)
+    if "scheduled_at" in changes:
+        interview.scheduled_at = _stored_time(changes.pop("scheduled_at"))
+    if "interviewer" in changes:
+        interview.interviewer_id = changes.pop("interviewer") or None
+    for field, value in changes.items():
+        setattr(interview, field, value or None)
+    interview.updated_at = datetime.now(timezone.utc).replace(tzinfo=None)
+    await db.commit()
+    return {"id": interview.id, "updated": True}
 
 
 @router.post("/{interview_id}/start")
@@ -242,23 +313,11 @@ async def complete_interview(
 
 
 @router.post("/{interview_id}/feedback")
-async def submit_feedback(
-    interview_id: str,
-    tenant_id: str = Depends(require_tenant_id),
-    user: dict = Depends(require_authenticated_user),
-    db: AsyncSession = Depends(get_db_dependency),
-):
-    result = await db.execute(
-        select(Interview).where(
-            Interview.id == interview_id,
-            Interview.tenant_id == tenant_id,
-        )
+async def submit_feedback(interview_id: str, _tenant_id: str = Depends(require_tenant_id)):
+    withheld(
+        "interview_feedback",
+        "Feedback was not saved, and the score was always 8.2. Write what you saw as evidence in the application review.",
     )
-    interview = result.scalar_one_or_none()
-    if not interview:
-        raise HTTPException(404, "Interview not found")
-
-    return {"id": interview_id, "feedback_submitted": True, "overall_score": 8.2}
 
 
 @router.get("/{interview_id}/transcript")
@@ -329,7 +388,7 @@ async def reschedule_interview(
 ) -> RescheduleResponse:
     """Reschedule an interview, returning the previous and new time."""
     try:
-        datetime.fromisoformat(data.scheduled_at.replace("Z", "+00:00"))
+        new_scheduled = to_stored_utc(data.scheduled_at)
     except ValueError as exc:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
@@ -347,7 +406,6 @@ async def reschedule_interview(
         raise HTTPException(404, "Interview not found")
 
     previous = interview.scheduled_at.isoformat() + "Z" if interview.scheduled_at else None
-    new_scheduled = datetime.fromisoformat(data.scheduled_at.replace("Z", "+00:00")).replace(tzinfo=None)
     interview.scheduled_at = new_scheduled
     if data.duration_minutes:
         interview.duration_minutes = data.duration_minutes
@@ -395,8 +453,21 @@ async def cancel_interview(
             status_code=status.HTTP_409_CONFLICT,
             detail="Interview is already cancelled",
         )
+    if interview.status not in (InterviewStatus.SCHEDULED, InterviewStatus.IN_PROGRESS):
+        raise HTTPException(status.HTTP_409_CONFLICT, "This interview is over and can no longer be cancelled")
 
     interview.status = InterviewStatus.CANCELLED
+    interview.notes = "\n\n".join(filter(None, [interview.notes, f"Cancelled: {data.reason}"]))
+    await audit(
+        db,
+        tenant_id=tenant_id,
+        action="interview.cancel",
+        resource_type="interview",
+        resource_id=interview.id,
+        actor_id=user.get("id"),
+        actor_email=user.get("email"),
+        details={"reason": data.reason},
+    )
     interview.updated_at = datetime.now(timezone.utc).replace(tzinfo=None)
     db.add(interview)
     await db.commit()

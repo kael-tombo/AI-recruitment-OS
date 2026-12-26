@@ -2,9 +2,13 @@
 
 Provides a single async entry point (``LLMRouter.complete``) that picks the
 right provider for a given model, dispatches the request, and tracks cost
-and latency.  When no real API key is configured the router transparently
-falls back to a deterministic in-process mock so that the rest of the system
-can be developed and tested without network access.
+and latency.
+
+Fail-closed policy: the deterministic in-process mock is a development and
+test aid only.  It is OFF by default (``LLM_ALLOW_MOCK=false``), cannot be
+enabled in production, and every mock response is marked ``"mock": true``
+so callers can refuse it.  In production with no reachable provider the
+router raises :class:`LLMUnavailable` instead of returning text.
 """
 from __future__ import annotations
 
@@ -92,6 +96,19 @@ class LLMUnavailable(RuntimeError):
     """Raised when no LLM provider can be reached and no mock is allowed."""
 
 
+def resolve_allow_mock(explicit: bool | None, settings: Any) -> bool:
+    """Decide whether the mock provider may be used.
+
+    ``explicit=False`` always wins.  In production the mock is never allowed,
+    even if configuration or a caller asks for it.
+    """
+    if settings is not None and getattr(settings, "is_production", False):
+        return False
+    if explicit is not None:
+        return explicit
+    return bool(getattr(settings, "LLM_ALLOW_MOCK", False))
+
+
 class LLMRouter:
     """Routes completion requests to the right provider with metrics + cache."""
 
@@ -104,7 +121,7 @@ class LLMRouter:
         anthropic_api_key: str | None = None,
         cache: Any | None = None,
         default_model: str | None = None,
-        allow_mock: bool = True,
+        allow_mock: bool | None = None,
     ) -> None:
         self.metrics: dict[str, dict[str, Any]] = {
             "openai": {"calls": 0, "tokens": 0, "cost": 0.0, "errors": 0},
@@ -114,7 +131,11 @@ class LLMRouter:
         self._openai: Any = None
         self._anthropic: Any = None
         self._cache = cache
-        self._allow_mock = allow_mock
+
+        from shared.core.config import get_settings
+
+        settings = get_settings()
+        self._allow_mock = resolve_allow_mock(allow_mock, settings)
 
         if openai_api_key and _OPENAI_AVAILABLE:
             try:
@@ -127,9 +148,6 @@ class LLMRouter:
             except Exception as exc:  # pragma: no cover - defensive
                 logger.warning("anthropic client init failed: %s", exc)
 
-        from shared.core.config import get_settings
-
-        settings = get_settings()
         self._openai_key = openai_api_key or settings.OPENAI_API_KEY or os.getenv("OPENAI_API_KEY", "")
         self._anthropic_key = anthropic_api_key or settings.ANTHROPIC_API_KEY or os.getenv("ANTHROPIC_API_KEY", "")
         self._default_model = default_model or settings.OPENAI_MODEL_PRIMARY
@@ -185,7 +203,10 @@ class LLMRouter:
                 "llm.dispatch.failed provider=%s model=%s err=%s", provider, model, exc
             )
             if not self._allow_mock:
-                raise
+                raise LLMUnavailable(
+                    f"No model provider is available for '{model}'. "
+                    "Mock completions are disabled; configure a real provider."
+                ) from exc
             response = self._mock_response(model, messages, str(exc))
 
         if use_cache and self._cache is not None:
@@ -234,7 +255,10 @@ class LLMRouter:
             self.metrics[provider]["errors"] += 1
             logger.warning("llm.embed.failed provider=%s model=%s err=%s", provider, model, exc)
             if not self._allow_mock:
-                raise
+                raise LLMUnavailable(
+                    f"No embedding provider is available for '{model}'. "
+                    "Mock embeddings are disabled; configure a real provider."
+                ) from exc
             embedding = self._mock_embedding(text)
 
         if self._cache is not None:

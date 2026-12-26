@@ -72,6 +72,12 @@ export namespace AuthTypes {
     password: string;
   }
 
+  /** The password was right, but the account also needs a code. */
+  export interface PendingLogin {
+    mfa_required: true;
+    pending_token: string;
+  }
+
   export interface LoginResponse {
     access_token: string;
     refresh_token: string;
@@ -85,7 +91,6 @@ export namespace AuthTypes {
     full_name: string;
     password: string;
     role?: string;
-    bypass_password_complexity?: boolean;
   }
 
   export interface RegisterResponse {
@@ -301,6 +306,16 @@ export namespace TenantTypes {
     branding: Record<string, unknown>;
   }
 
+  /** What the operator sees for each customer. */
+  export interface Workspace {
+    id: string;
+    name: string;
+    plan: string;
+    status: string;
+    members: number;
+    admin_email: string | null;
+  }
+
   export interface TenantCreateRequest {
     name: string;
     slug: string;
@@ -340,13 +355,9 @@ export namespace TenantTypes {
   }
 
   export interface TenantUsage {
+    users: number;
     candidates: number;
     jobs: number;
-    interviews: number;
-    storage_mb: number;
-    api_calls: number;
-    period_start: ISODateString;
-    period_end: ISODateString;
   }
 
   export interface TenantUsageHistory {
@@ -372,23 +383,24 @@ export namespace UserTypes {
     status: string;
     tenant_id: UUID;
     created_at: ISODateString;
-    last_active_at: ISODateString | null;
-    avatar_url: string | null;
+    last_login_at: ISODateString | null;
+  }
+
+  /** The password is in this one answer and is never shown again. */
+  export interface UserWithPassword extends User {
+    temporary_password: string;
   }
 
   export interface UserCreateRequest {
     email: Email;
     full_name: string;
     role: string;
-    password?: string;
-    status?: string;
   }
 
   export interface UserUpdateRequest {
     full_name?: string;
     role?: string;
     status?: string;
-    avatar_url?: string | null;
   }
 
   export interface UserActivity {
@@ -574,57 +586,64 @@ export namespace TagTypes {
 // ---------------------------------------------------------------------------
 
 export namespace ResumeTypes {
-  export interface ResumeSummary {
+  export interface Document {
     id: UUID;
-    candidate_id: UUID;
     file_name: string;
-    mime_type: string;
+    content_type: string;
     size_bytes: number;
-    uploaded_at: ISODateString;
-    parsed: boolean;
+    /** "no_text" means the file opens but holds no text, usually a scan. */
+    text_status: 'extracted' | 'no_text';
+    created_at: ISODateString;
   }
 
-  export interface ResumeDetail extends ResumeSummary {
-    url: string;
-    parsed_at: ISODateString | null;
-    parse_errors: string[];
+  export interface DocumentList {
+    data: Document[];
+    total: number;
   }
 
-  export type ResumeListResponse = PaginatedResponse<ResumeSummary>;
-
-  export interface ResumeUploadRequest {
-    candidate_id: UUID;
-    file_name: string;
-    mime_type: string;
-    content_base64: string;
-  }
-
-  export interface ResumeUploadResponse {
+  export interface Extraction {
     id: UUID;
-    candidate_id: UUID;
-    file_name: string;
-    size_bytes: number;
-    parsed: boolean;
+    document_id: UUID;
+    status: 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled';
+    error: string | null;
+    input_tokens: number | null;
+    output_tokens: number | null;
+    /** null means the price is unknown, not zero. */
+    cost_usd: number | null;
+    /** The AI platform postponed the run until then. */
+    waiting_until: ISODateString | null;
+    created_at: ISODateString;
+    finished_at: ISODateString | null;
   }
 
-  export interface ParsedResumeResponse {
-    resume_id: UUID;
-    candidate_id: UUID;
-    parsed: {
-      contact: CandidateTypes.ContactInfo;
-      summary: string;
-      skills: string[];
-      experience: CandidateTypes.ExperienceEntry[];
-      education: Array<Record<string, unknown>>;
-      languages: string[];
-    };
-    parsed_at: ISODateString;
+  export interface Claim {
+    id: UUID;
+    kind: 'skill' | 'experience' | 'education' | 'credential' | 'language' | 'project';
+    label: string;
+    organization: string | null;
+    period: string | null;
+    normalized_skill: string | null;
+    quote: string;
+    /** quoted: the quote names the claim. inferred: it does not. unsupported: not in the document. */
+    evidence_status: 'quoted' | 'inferred' | 'unsupported';
+    review_status: 'pending' | 'accepted' | 'corrected' | 'rejected';
+    corrected_label: string | null;
+    reviewed_at: ISODateString | null;
   }
 
-  export interface ResumeReparseResponse {
-    resume_id: UUID;
-    status: string;
-    started_at: ISODateString;
+  export interface DocumentDetail extends Document {
+    extraction: Extraction | null;
+    claims: Claim[];
+  }
+
+  export type ClaimReview =
+    | { decision: 'accepted' | 'rejected' }
+    | { decision: 'corrected'; corrected_label: string };
+
+  export interface DeletionResult {
+    deleted: boolean;
+    remaining_copies: number;
+    message: string;
   }
 }
 
@@ -632,12 +651,205 @@ export namespace ResumeTypes {
 // Jobs
 // ---------------------------------------------------------------------------
 
+/** Applications as a person reviews them: evidence per criterion, then a recorded decision. */
+export namespace ApplicationTypes {
+  export type Stage = 'applied' | 'screening' | 'interview' | 'offer' | 'hired' | 'rejected';
+  export type Source = 'resume' | 'work_sample' | 'interview' | 'reference' | 'other';
+
+  export interface OfCandidate {
+    id: UUID;
+    job_id: UUID;
+    stage: Stage;
+    last_stage_change: ISODateString;
+  }
+
+  export interface Summary {
+    id: UUID;
+    candidate_id: UUID;
+    candidate_name: string;
+    job_id: UUID;
+    job_title: string;
+    stage: Stage;
+    applied_at: ISODateString;
+    last_stage_change: ISODateString;
+    criteria_total: number;
+    criteria_with_evidence: number;
+  }
+
+  export interface List {
+    data: Summary[];
+    total: number;
+    by_stage: Record<Stage, number>;
+  }
+
+  export interface Evidence {
+    id: UUID;
+    criterion: string;
+    source: Source;
+    supports: boolean;
+    excerpt: string;
+    author_id: UUID;
+    author_name: string;
+    created_at: ISODateString;
+  }
+
+  export interface Decision {
+    id: UUID;
+    from_stage: Stage;
+    to_stage: Stage;
+    reason: string;
+    decided_by_name: string;
+    evidence_snapshot: { criterion: string; evidence: { source: Source; supports: boolean; excerpt: string; author: string }[] }[];
+    created_at: ISODateString;
+    letter: LetterTypes.Letter | null;
+  }
+
+  export interface Detail extends Summary {
+    candidate_email: string;
+    candidate_location: string | null;
+    can_decide: boolean;
+    criteria: string[];
+    evidence: Evidence[];
+    decisions: Decision[];
+  }
+
+  export type EvidenceCreate = Pick<Evidence, 'criterion' | 'source' | 'supports' | 'excerpt'>;
+  export type DecisionCreate = Pick<Decision, 'from_stage' | 'to_stage' | 'reason'>;
+}
+
+export namespace LetterTypes {
+  interface Conversation {
+    expires_at: ISODateString;
+    answer: string | null;
+    answered_at: ISODateString | null;
+    reply: string | null;
+    replied_by_name: string | null;
+    replied_at: ISODateString | null;
+  }
+
+  /** What the workspace sees. */
+  export interface Letter extends Conversation {
+    id: UUID;
+    created_at: ISODateString;
+    revoked_at: ISODateString | null;
+    first_opened_at: ISODateString | null;
+  }
+
+  export interface Waiting {
+    application_id: UUID;
+    candidate_name: string;
+    job_title: string;
+    answered_at: ISODateString;
+  }
+
+  /** What the candidate sees. */
+  export interface Open extends Conversation {
+    candidate_name: string;
+    workspace_name: string | null;
+    job_title: string;
+    outcome: ApplicationTypes.Stage;
+    decided_at: ISODateString;
+    decided_by_name: string;
+    reason: string;
+    /** A reference has no excerpt. */
+    criteria: { criterion: string; evidence: { source: ApplicationTypes.Source; supports: boolean; excerpt: string | null }[] }[];
+    replaced: boolean;
+  }
+}
+
+export namespace GuideTypes {
+  export interface Question {
+    criterion: string;
+    question: string;
+    look_for: string;
+    follow_up: string | null;
+  }
+
+  export interface Warning {
+    code: 'no_question' | 'not_in_job' | 'protected_topic';
+    criterion: string;
+    topic: string | null;
+    position: number | null;
+  }
+
+  export interface Guide {
+    id: UUID;
+    job_id: UUID;
+    origin: 'ai' | 'person';
+    /** State of the AI run. "succeeded" and no approval means a draft. */
+    status: 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled';
+    error: string | null;
+    /** The AI platform postponed the run until then. */
+    waiting_until: ISODateString | null;
+    questions: Question[];
+    warnings: Warning[];
+    requested_by_name: string;
+    edited_by_name: string | null;
+    created_at: ISODateString;
+    version: number | null;
+    approved_by_name: string | null;
+    approved_at: ISODateString | null;
+  }
+
+  export interface OfJob {
+    criteria: string[];
+    can_edit: boolean;
+    approved: Guide | null;
+    draft: Guide | null;
+  }
+}
+
+export namespace ShareTypes {
+  /** What stands behind a claim. None of them means verified. */
+  export type Evidence = 'resume_states_it' | 'resume_suggests_it' | 'own_statement';
+
+  export interface Claim {
+    id: UUID;
+    document_name: string;
+    kind: ResumeTypes.Claim['kind'];
+    label: string;
+    organization: string | null;
+    period: string | null;
+    evidence: Evidence;
+  }
+
+  export interface Share {
+    id: UUID;
+    recipient: string;
+    show_quotes: boolean;
+    created_at: ISODateString;
+    expires_at: ISODateString;
+    revoked_at: ISODateString | null;
+    active: boolean;
+    claims: number;
+    views: { viewer_name: string; workspace_name: string | null; viewed_at: ISODateString }[];
+  }
+
+  export interface Create {
+    recipient: string;
+    claim_ids: UUID[];
+    days: number;
+    show_quotes: boolean;
+  }
+
+  export interface Opened {
+    owner_name: string;
+    recipient: string;
+    expires_at: ISODateString;
+    claims: (Omit<Claim, 'id' | 'document_name'> & { quote: string | null })[];
+  }
+}
+
 export namespace JobTypes {
   export interface JobSummary {
     id: UUID;
     title: string;
+    department?: string | null;
+    job_type: string;
+    remote_policy: string | null;
+    criteria_count: number;
     company: string;
-    location: string;
+    location: string | null;
     employment_type: string;
     status: string;
     applicants_count: number;
@@ -659,15 +871,21 @@ export namespace JobTypes {
     remote: boolean;
     tenant_id: UUID;
     posted_by: UUID;
+    /** What an applicant must show. Evidence is collected against each one. */
+    required_skills: string[];
   }
 
   export type JobListResponse = PaginatedResponse<JobSummary>;
 
   export interface JobCreateRequest {
     title: string;
-    company: string;
-    location: string;
+    company?: string;
+    department?: string | null;
+    job_type?: string;
+    remote_policy?: string;
+    location?: string | null;
     description: string;
+    required_skills?: string[];
     requirements?: string[];
     skills?: string[];
     employment_type?: string;
@@ -683,7 +901,10 @@ export namespace JobTypes {
 
   export interface JobUpdateRequest {
     title?: string;
-    location?: string;
+    department?: string | null;
+    remote_policy?: string;
+    required_skills?: string[];
+    location?: string | null;
     description?: string;
     requirements?: string[];
     skills?: string[];
@@ -750,10 +971,15 @@ export namespace InterviewTypes {
     job_id: UUID;
     scheduled_at: ISODateString;
     duration_minutes: number;
-    type: string;
-    interviewer: string;
+    interview_type: string;
+    is_ai_interview: boolean;
+    interviewer?: string;
+    location?: string;
     notes?: string;
   }
+
+  /** The candidate and the job of an interview do not change. */
+  export type InterviewUpdate = Partial<Omit<InterviewCreate, 'candidate_id' | 'job_id' | 'is_ai_interview'>>;
 
   export interface InterviewFeedback {
     score: number;
@@ -1547,14 +1773,14 @@ export namespace ComplianceTypes {
 
   export interface AuditEntry {
     id: UUID;
-    actor_id: UUID;
+    actor_id: UUID | null;
+    actor_email: Email | null;
     action: string;
-    resource: string;
-    resource_id: string;
-    timestamp: ISODateString;
-    ip_address: string | null;
-    user_agent: string | null;
-    meta: Record<string, unknown>;
+    resource_type: string;
+    resource_id: string | null;
+    outcome: 'success' | 'failure' | 'denied';
+    details: Record<string, unknown>;
+    created_at: ISODateString;
   }
 
   export type AuditEntryIn = Partial<AuditEntry>;
@@ -1638,7 +1864,7 @@ export namespace BillingTypes {
     popular: boolean;
   }
 
-  export type PlanListResponse = Plan[];
+  export type PlanListResponse = { data: Plan[]; total: number };
 
   export interface Subscription {
     id: UUID;

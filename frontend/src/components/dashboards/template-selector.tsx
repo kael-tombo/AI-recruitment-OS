@@ -11,7 +11,7 @@ import {
   Check,
 } from 'lucide-react';
 import { Modal } from '@/components/ui/modal';
-import { useLocaleStore, translate } from '@/stores/locale-store';
+import { useLocaleStore, translator } from '@/stores/locale-store';
 import { cn } from '@/lib/utils';
 import type { DashboardTemplate } from './designer';
 
@@ -72,7 +72,7 @@ export function TemplateSelector({
   onDeleteUser,
 }: TemplateSelectorProps) {
   const locale = useLocaleStore((s) => s.locale);
-  const t = (key: string, fb?: string) => translate(locale, key, fb);
+  const t = translator(locale);
   const [selectedBuiltin, setSelectedBuiltin] = useState<string | null>(null);
 
   return (

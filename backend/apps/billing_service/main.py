@@ -18,6 +18,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, Header, HTTPException, Path, Query, Request, status
 from pydantic import BaseModel
 
+from shared.core.withheld import withheld
 from shared.core.config import get_settings
 from shared.core.security import decode_token
 from shared.auth import require_tenant_id
@@ -117,7 +118,8 @@ def _current_user(
                 "user_id": user_id,
                 "email": email or "",
                 "role": role or "candidate",
-                "tenant_id": tenant_id,
+                # The header never overrides the tenant in the verified token.
+                "tenant_id": payload.get("tenant_id") or "default",
                 "is_authenticated": True,
             }
     # Anonymous — keep the legacy global state working.
@@ -591,10 +593,11 @@ def _require_admin(user: dict[str, Any]) -> None:
             headers={"WWW-Authenticate": "Bearer"},
         )
     role = (user.get("role") or "").lower()
-    if role not in ("super_admin", "tenant_admin", "admin"):
+    # Refunds and credits are ours to give. A customer's own admin must not grant them.
+    if role != "super_admin":
         raise HTTPException(
             status_code=403,
-            detail="Admin role required (super_admin, tenant_admin, or admin).",
+            detail="Platform operator role required.",
         )
 
 
@@ -914,124 +917,25 @@ def bootstrap_coupons() -> None:
 
 
 
-# ── Legacy endpoints (backward compatible) ────────────────────────────────────
+# ── Legacy endpoints ──────────────────────────────────────────────────────────
+#
+# These kept one subscription, invoice list and card list for every customer, and
+# returned made-up usage figures. The per-person routes below replace them.
 
 
-@router.get("/subscription", tags=["Billing"], summary="Get current subscription (legacy)")
-async def get_subscription_legacy() -> dict[str, Any]:
-    return store.get_legacy_subscription()
+def _legacy_withheld() -> None:
+    withheld("Legacy billing", "It shared one account between all customers and returned invented figures.")
 
 
-@router.post("/subscribe", tags=["Billing"], summary="Subscribe (legacy)")
-async def subscribe_legacy(
-    plan: str | None = Query(default=None),
-    seats: int | None = Query(default=None, ge=1),
-    billing_cycle: str | None = Query(default=None),
-    body: dict[str, Any] | None = None,
-) -> dict[str, Any]:
-    # Accept either query params OR a JSON body (for backward compat).
-    payload: dict[str, Any] = {}
-    if body:
-        payload.update(body)
-    if plan is not None:
-        payload["plan"] = plan
-    if seats is not None:
-        payload["seats"] = seats
-    if billing_cycle is not None:
-        payload["billing_cycle"] = billing_cycle
-    plan_id = payload.get("plan") or "pro"
-    seats_n = int(payload.get("seats") or 1)
-    cycle = payload.get("billing_cycle") or "monthly"
-    p = get_plan(plan_id)
-    if not p:
-        raise HTTPException(status_code=404, detail=f"Plan '{plan_id}' not found")
-    sub = store.get_legacy_subscription()
-    sub.update({
-        "plan": plan_id,
-        "plan_id": plan_id,
-        "status": "active",
-        "monthly_price": p["monthly_price_cents"] / 100,
-        "seats": seats_n,
-        "billing_cycle": cycle,
-        "current_period_start": _utcnow().isoformat()[:10],
-    })
-    return {"id": sub["id"], "plan": plan_id, "created": True}
-
-
-@router.get("/invoices", tags=["Billing"], summary="List invoices (legacy)")
-async def list_invoices_legacy() -> dict[str, Any]:
-    items = list(store.get_legacy_invoices().values())
-    return {"data": items, "total": len(items)}
-
-
-@router.get("/invoices/{invoice_id}", tags=["Billing"], summary="Get invoice (legacy)")
-async def get_invoice_legacy(invoice_id: str) -> dict[str, Any]:
-    # Avoid catching the new endpoint paths.
-    if invoice_id in {"mine", "list", "get", "setup"}:
-        raise HTTPException(status_code=404, detail="Invoice not found")
-    invs = store.get_legacy_invoices()
-    if invoice_id not in invs:
-        raise HTTPException(status_code=404, detail="Invoice not found")
-    inv = dict(invs[invoice_id])
-    inv.setdefault("line_items", [
-        {"description": "Enterprise Plan (50 seats)", "amount": 44900},
-        {"description": "AI Token Overage (250K tokens)", "amount": 5000},
-    ])
-    inv.setdefault("subtotal", inv.get("amount_cents", 49900))
-    inv.setdefault("tax", 0)
-    inv.setdefault("total", inv.get("amount_cents", 49900))
-    return inv
-
-
-@router.get("/usage", tags=["Billing"], summary="Get usage stats (legacy)")
-async def get_usage_legacy() -> dict[str, Any]:
-    return {
-        "period": _utcnow().strftime("%Y-%m"),
-        "ai_tokens": 1250000,
-        "candidates": 156,
-        "interviews": 42,
-        "storage_gb": 12.5,
-    }
-
-
-@router.get("/payment-methods", tags=["Billing"], summary="List payment methods (legacy)")
-async def list_payment_methods_legacy() -> dict[str, Any]:
-    items = list(store.get_legacy_payment_methods().values())
-    return {"data": items, "total": len(items)}
-
-
-@router.post("/payment-methods", tags=["Billing"], summary="Add payment method (legacy)")
-async def add_payment_method_legacy(
-    type: str = Query(default="card"),
-    last_four: str | None = Query(default=None),
-    exp_month: int | None = Query(default=None, ge=1, le=12),
-    exp_year: int | None = Query(default=None, ge=2024),
-) -> dict[str, Any]:
-    import uuid
-    pm_id = f"pm_{uuid.uuid4().hex[:8]}"
-    pm = {
-        "id": pm_id,
-        "type": type,
-        "last_four": last_four or "0000",
-        "exp_month": exp_month or 12,
-        "exp_year": exp_year or 2026,
-        "is_default": False,
-        "created_at": _utcnow().isoformat(),
-    }
-    store.get_legacy_payment_methods()[pm_id] = pm
-    return {"id": pm_id, "type": type, "created": True}
-
-
-@router.delete("/payment-methods/{method_id}", tags=["Billing"], summary="Delete PM (legacy)")
-async def delete_payment_method_legacy(method_id: str) -> dict[str, Any]:
-    # Avoid catching the new endpoint paths.
-    if method_id in {"mine", "list", "setup"}:
-        raise HTTPException(status_code=404, detail="Payment method not found")
-    invs = store.get_legacy_payment_methods()
-    if method_id not in invs:
-        raise HTTPException(status_code=404, detail="Payment method not found")
-    del invs[method_id]
-    return {"id": method_id, "deleted": True}
+for _method, _path in (
+    ("GET", "/subscription"),
+    ("POST", "/subscribe"),
+    ("GET", "/invoices"),
+    ("GET", "/usage"),
+    ("GET", "/payment-methods"),
+    ("POST", "/payment-methods"),
+):
+    router.add_api_route(_path, _legacy_withheld, methods=[_method], tags=["Billing"], summary="Withheld (legacy)")
 
 
 # ── New authenticated endpoints ───────────────────────────────────────────────

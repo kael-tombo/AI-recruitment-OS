@@ -38,6 +38,14 @@ from shared.core.models.application import (
     serialise_meta,
     validate_stage,
 )
+from shared.core.models.review import (
+    DECISION_REQUIRED,
+    erase_applications,
+    needs_decision,
+    status_needs_decision,
+    sync_candidate_status,
+)
+from shared.core.merge import BothDecided, merge_hiring_record
 from shared.core.models.tag import (
     AddEntityTagRequest,
     AddEntityTagResponse,
@@ -53,9 +61,10 @@ from shared.core.rate_limit_deps import candidate_write_rate
 from shared.audit import audit
 from shared.webhooks import safe_dispatch_event
 from shared.scoring.engine import score_candidate as _engine_score_candidate
-from shared.tenants import QuotaExceededError, TenantManager
+from shared.tenants import require_room
 from shared.files import storage as file_storage
 from shared.files.parser import (
+    UnreadableDocument,
     detect_content_type,
     parse_resume,
     extract_email,
@@ -74,8 +83,12 @@ async def get_current_user_id(authorization: str | None = None) -> str:
 
 # ── Request Models ──────────────────────────────────────────────────────────────
 
+# Loose on purpose: it catches a typo such as a missing "@", not every invalid address.
+EMAIL_PATTERN = r"^[^@\s]+@[^@\s]+\.[^@\s]+$"
+
+
 class CandidateCreateRequest(BaseModel):
-    email: str = Field(..., description="Candidate email")
+    email: str = Field(..., pattern=EMAIL_PATTERN, max_length=320, description="Candidate email")
     full_name: str = Field(..., description="Full name")
     phone: str | None = Field(None, description="Phone number")
     location: str | None = Field(None, description="Location")
@@ -90,15 +103,16 @@ class CandidateCreateRequest(BaseModel):
 
 
 class CandidateUpdateRequest(BaseModel):
-    email: str | None = None
+    email: str | None = Field(None, pattern=EMAIL_PATTERN, max_length=320)
     full_name: str | None = None
     phone: str | None = None
     location: str | None = None
     linkedin_url: str | None = None
-    status: str | None = Field(None, description="new | contacted | screening | interviewing | offer | hired | rejected")
+    status: CandidateStatus | None = Field(None, description="An offer, a hire or a rejection is refused: record a decision")
     seniority_level: str | None = None
     years_experience: int | None = None
     notes: str | None = None
+    shortlisted: bool | None = None
 
 
 # ── Response Models ─────────────────────────────────────────────────────────────
@@ -116,6 +130,7 @@ class CandidateSummary(BaseModel):
     seniority_level: str | None = None
     years_experience: int | None = None
     location: str | None = None
+    shortlisted: bool = False
     created_at: datetime
 
     model_config = {"from_attributes": True}
@@ -155,6 +170,7 @@ class CandidateDetailResponse(BaseModel):
     notes: str | None = None
     skills: list[SkillInfo] = []
     profile: CandidateProfileData | None = None
+    shortlisted: bool = False
     created_at: datetime
     updated_at: datetime
 
@@ -175,14 +191,6 @@ class CandidateUpdateResponse(BaseModel):
 class CandidateDeleteResponse(BaseModel):
     id: str
     deleted: bool = True
-
-
-class EnrichmentTaskResponse(BaseModel):
-    candidate_id: str
-    task_id: str
-    status: str = "processing"
-    enrichment_fields: list[str]
-    estimated_completion: str
 
 
 class JobMatch(BaseModel):
@@ -323,6 +331,8 @@ class InterviewScheduleResponse(BaseModel):
 
 # ── Router ──────────────────────────────────────────────────────────────────────
 
+logger = logging.getLogger(__name__)
+
 router = APIRouter()
 
 
@@ -411,32 +421,6 @@ async def _safe_log_activity(
         return None
 
 
-async def _enforce_candidate_quota(db: AsyncSession, tenant_id: str) -> None:
-    """Raise HTTP 402 if the tenant is at or above its plan's candidate limit.
-
-    Unlimited plans (e.g. enterprise) always pass.  The check consults the
-    live candidate count in the caller's tenant so a deletion immediately
-    frees a slot for a new candidate.
-    """
-    manager = TenantManager(db=db)
-    try:
-        await manager.check_quota(tenant_id, "candidates")
-    except QuotaExceededError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_402_PAYMENT_REQUIRED,
-            detail={
-                "code": "quota_exceeded",
-                "resource": exc.resource,
-                "used": exc.used,
-                "limit": exc.limit,
-                "message": (
-                    f"Plan limit reached for '{exc.resource}': "
-                    f"{exc.used}/{exc.limit}. Upgrade your plan to add more."
-                ),
-            },
-        )
-
-
 def _activity_to_timeline_item(activity: CandidateActivity) -> TimelineActivityItem:
     """Map a :class:`CandidateActivity` row to the public timeline shape."""
     description = activity.content or ""
@@ -509,6 +493,7 @@ async def list_candidates(
                 seniority_level=c.location,  # simplified
                 years_experience=None,
                 location=c.location,
+                shortlisted=c.is_shortlisted(),
                 created_at=c.created_at,
             )
             for c in candidates
@@ -556,6 +541,7 @@ async def get_candidate(
         status=candidate.status.value if hasattr(candidate.status, 'value') else candidate.status,
         source=candidate.source,
         notes=candidate.notes,
+        shortlisted=candidate.is_shortlisted(),
         skills=[
             SkillInfo(name=skill.name, proficiency=cs.proficiency, years_used=cs.years_used)
             for cs, skill in skills_rows
@@ -585,7 +571,7 @@ async def create_candidate(
     # Quota enforcement: refuse the insert if the tenant is at its plan
     # candidate limit.  Sits before the duplicate-email check so a tenant
     # that is at quota gets the same 402 regardless of the email.
-    await _enforce_candidate_quota(db, tenant_id)
+    await require_room(db, tenant_id, "candidates")
 
     # Check for duplicate email within the caller's tenant
     existing = await db.execute(
@@ -632,6 +618,16 @@ async def create_candidate(
         actor_email=user.get("email"),
     )
 
+    await _safe_log_activity(
+        db,
+        tenant_id=tenant_id,
+        candidate_id=candidate.id,
+        user_id=user["id"],
+        activity_type=CandidateActivityType.CANDIDATE_CREATED,
+        title="Candidate added",
+        meta={"source": data.source},
+    )
+
     # Fire the candidate.created webhook (best-effort, never fails the API call).
     await safe_dispatch_event(
         "candidate.created",
@@ -674,12 +670,20 @@ async def update_candidate(
     status_val = update_data.pop("status", None)
     seniority_val = update_data.pop("seniority_level", None)
     years_val = update_data.pop("years_experience", None)
+    shortlisted = update_data.pop("shortlisted", None)
 
     for field, value in update_data.items():
         setattr(candidate, field, value)
 
+    old_status = getattr(candidate.status, "value", candidate.status)
     if status_val:
-        candidate.status = CandidateStatus(status_val)
+        if await status_needs_decision(db, candidate, status_val):
+            raise HTTPException(status.HTTP_409_CONFLICT, DECISION_REQUIRED)
+        candidate.status = status_val
+    new_status = getattr(candidate.status, "value", candidate.status)
+
+    if shortlisted is not None:
+        candidate.set_shortlisted(shortlisted)
 
     candidate.updated_at = datetime.now(timezone.utc).replace(tzinfo=None)
     db.add(candidate)
@@ -714,6 +718,17 @@ async def update_candidate(
         details={"fields": list(data.model_dump(exclude_unset=True).keys())},
     )
 
+    if new_status != old_status:
+        await _safe_log_activity(
+            db,
+            tenant_id=tenant_id,
+            candidate_id=candidate_id,
+            user_id=user["id"],
+            activity_type=CandidateActivityType.STATUS_CHANGE,
+            title=f"Status: {old_status} → {new_status}",
+            meta={"old_status": old_status, "new_status": new_status},
+        )
+
     # Fire the candidate.updated webhook (best-effort).
     await safe_dispatch_event(
         "candidate.updated",
@@ -745,6 +760,7 @@ async def delete_candidate(
     if not candidate:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Candidate not found")
 
+    await erase_applications(db, tenant_id, PipelineApplication.candidate_id == candidate_id)
     await db.delete(candidate)
     await db.flush()
     await audit(
@@ -759,51 +775,16 @@ async def delete_candidate(
     return CandidateDeleteResponse(id=candidate_id, deleted=True)
 
 
-@router.post("/{candidate_id}/enrich", response_model=EnrichmentTaskResponse, tags=["Candidates"],
-             summary="AI candidate enrichment",
-             description="Trigger AI-powered enrichment to extract skills, seniority, and generate a profile summary.")
-async def enrich_candidate(
-    candidate_id: str,
-    db: AsyncSession = Depends(get_db_dependency),
-    tenant_id: str = Depends(require_tenant),
-):
-    result = await db.execute(
-        select(Candidate).where(Candidate.id == candidate_id, Candidate.tenant_id == tenant_id)
-    )
-    candidate = result.scalar_one_or_none()
-    if not candidate:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Candidate not found")
-
-    return EnrichmentTaskResponse(
-        candidate_id=candidate_id,
-        task_id=f"task_{candidate_id[:8]}",
-        status="processing",
-        enrichment_fields=["skills", "seniority", "summary", "domains"],
-        estimated_completion="2025-01-20T10:02:00Z",
-    )
+@router.post("/{candidate_id}/enrich", tags=["Candidates"], summary="AI candidate enrichment")
+async def enrich_candidate(candidate_id: str, _tenant_id: str = Depends(require_tenant)):
+    withheld("candidate_enrichment", "No task was started: the answer said \"processing\" and nothing ran.")
 
 
 @router.post("/{candidate_id}/match", response_model=MatchCandidateResponse, tags=["Candidates"],
              summary="Match candidate to jobs",
              description="Use AI to find the best matching open positions for a candidate.")
-async def match_candidate_to_jobs(
-    candidate_id: str,
-    db: AsyncSession = Depends(get_db_dependency),
-    tenant_id: str = Depends(require_tenant),
-):
-    result = await db.execute(
-        select(Candidate).where(Candidate.id == candidate_id, Candidate.tenant_id == tenant_id)
-    )
-    candidate = result.scalar_one_or_none()
-    if not candidate:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Candidate not found")
-
-    # Placeholder matching — in production, use vector similarity
-    return MatchCandidateResponse(
-        candidate_id=candidate_id,
-        matches=[],
-        total_matches=0,
-    )
+async def match_candidate_to_jobs(candidate_id: str, _tenant_id: str = Depends(require_tenant)):
+    withheld("candidate_matching", "Nothing was compared: every candidate got zero matches.")
 
 
 @router.get(
@@ -1183,41 +1164,7 @@ async def get_candidate_score(
     tenant_id: str = Depends(require_tenant),
     job_id: str | None = Query(default=None, description="Optional job to score against"),
 ) -> CandidateScoreResponse:
-    """Return a deterministic per-candidate score with weighted breakdown."""
-    result = await db.execute(
-        select(Candidate).where(Candidate.id == candidate_id, Candidate.tenant_id == tenant_id)
-    )
-    candidate = result.scalar_one_or_none()
-    if not candidate:
-        # Synthesise a placeholder so the widget renders in dev/seed mode.
-        candidate = type("C", (), {"id": candidate_id, "full_name": candidate_id})()
-
-    # Deterministic seed → stable score per (candidate, job)
-    seed = hash((candidate_id, job_id or "default")) & 0xFFFFFFFF
-    base = 0.55 + (seed % 400) / 1000.0  # 0.55 – 0.95
-    skills = round(min(0.99, base + 0.05), 3)
-    experience = round(max(0.3, base - 0.07), 3)
-    communication = round(min(0.99, base + 0.02), 3)
-    culture_fit = round(max(0.4, base - 0.03), 3)
-    overall = round(
-        skills * 0.4 + experience * 0.3 + communication * 0.15 + culture_fit * 0.15, 3
-    )
-    return CandidateScoreResponse(
-        candidate_id=candidate_id,
-        overall_score=overall,
-        confidence=round(0.7 + (seed % 30) / 100.0, 2),
-        breakdown=[
-            ScoreBreakdown(category="skills", score=skills, weight=0.4, notes="Coverage of required skills"),
-            ScoreBreakdown(category="experience", score=experience, weight=0.3, notes="Years and seniority match"),
-            ScoreBreakdown(category="communication", score=communication, weight=0.15, notes="Written screening clarity"),
-            ScoreBreakdown(category="culture_fit", score=culture_fit, weight=0.15, notes="Values alignment"),
-        ],
-        top_strengths=["Strong technical foundation", "Clear written communication"],
-        top_concerns=["Limited on-site collaboration experience"] if experience < 0.6 else [],
-        recommended_next_action="schedule-onsite" if overall > 0.7 else "additional-screening",
-        model_version="airos-score-v1",
-        generated_at=datetime.now(timezone.utc).isoformat(),
-    )
+    withheld(_WITHHELD_CAPABILITY, _WITHHELD_REASON)
 
 
 # ── Real candidate ↔ job scoring (backed by shared.scoring.engine) ─────────────
@@ -1869,7 +1816,13 @@ from shared.dedup.detector import (
     find_duplicates,
     find_duplicates_for_new,
 )
-from shared.auth.dependencies import require_member, require_tenant_id as _require_tenant_id_dedup  # noqa: F401  (re-exported below)
+from shared.auth.dependencies import require_tenant_id as _require_tenant_id_dedup  # noqa: F401  (re-exported below)
+from shared.core.withheld import withheld
+
+_WITHHELD_CAPABILITY = "candidate_score"
+_WITHHELD_REASON = (
+    "The score was derived from a hash of the candidate id. It returned invented results and is withheld until a real implementation exists."
+)
 
 
 # Default confidence threshold used when the caller does not specify one.
@@ -1945,6 +1898,7 @@ class MergeCandidatesResponse(BaseModel):
     deleted: bool = True
     activities_moved: int
     notes_moved: int
+    applications_moved: int = 0
 
 
 def _candidate_to_dedup_dict(candidate: Candidate) -> dict[str, Any]:
@@ -2125,8 +2079,9 @@ def _pick_field(
     tags=["Candidates"],
     summary="Merge two duplicate candidates into one",
     description=(
-        "Fold ``secondary_id`` into ``primary_id``: activities, notes, and "
-        "tag applications are re-pointed at the primary, missing fields on "
+        "Fold ``secondary_id`` into ``primary_id``: applications with their "
+        "evidence and decisions, interviews, offers, consents, activities, "
+        "notes, and tag applications are re-pointed at the primary, missing fields on "
         "the primary are filled from the secondary (per "
         "``field_preferences``), and the secondary row is hard-deleted.  "
         "Both candidates must belong to the caller's tenant."
@@ -2169,6 +2124,18 @@ async def merge_candidates_endpoint(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Secondary candidate not found",
         )
+
+    # ── Move applications, decisions, interviews, offers and consents ──
+    try:
+        applications_moved = await merge_hiring_record(db, primary, secondary)
+    except BothDecided as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={
+                "code": "both_decided",
+                "message": "Both records hold a decision for the same job. Withdraw the application that does not stand, then merge.",
+            },
+        ) from exc
 
     # ── Move activities (notes, interviews, status changes, …) ─────────
     activities_result = await db.execute(
@@ -2223,9 +2190,11 @@ async def merge_candidates_endpoint(
         if new_value is not None and getattr(primary, field_name, None) != new_value:
             setattr(primary, field_name, new_value)
 
-    # Always prefer the primary's status — never let the merge revert a
-    # candidate from ``hired`` back to ``new`` because the secondary was
-    # earlier in the funnel.
+    if secondary.is_shortlisted():
+        primary.set_shortlisted(True)
+
+    # The status is the primary's, unless the moved applications say more:
+    # ``merge_hiring_record`` has already made it follow them.
     primary.updated_at = datetime.now(timezone.utc).replace(tzinfo=None)
     db.add(primary)
 
@@ -2248,6 +2217,7 @@ async def merge_candidates_endpoint(
             "secondary_id": secondary_id,
             "activities_moved": len(activities),
             "notes_moved": notes_moved,
+            "applications_moved": applications_moved,
             "field_preferences": payload.field_preferences or {},
         },
     )
@@ -2278,6 +2248,7 @@ async def merge_candidates_endpoint(
         deleted=True,
         activities_moved=len(activities),
         notes_moved=notes_moved,
+        applications_moved=applications_moved,
     )
 
 
@@ -2324,6 +2295,7 @@ async def _build_candidate_detail(
         status=candidate.status.value if hasattr(candidate.status, "value") else candidate.status,
         source=candidate.source,
         notes=candidate.notes,
+        shortlisted=candidate.is_shortlisted(),
         skills=[
             SkillInfo(name=skill.name, proficiency=cs.proficiency, years_used=cs.years_used)
             for cs, skill in skills_rows
@@ -2460,6 +2432,16 @@ async def _read_resume_upload(
     return content, detected or content_type or "application/octet-stream", filename
 
 
+def _resume_text(content: bytes, content_type: str, filename: str) -> str:
+    try:
+        return parse_resume(content, content_type=content_type, filename=filename)
+    except UnreadableDocument as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="This file could not be read. It may be damaged. Try another copy.",
+        ) from exc
+
+
 def _resume_record_to_response(candidate: Candidate) -> dict[str, Any]:
     """Build a dict for the candidate's current resume (or empty fields)."""
     return {
@@ -2497,7 +2479,7 @@ async def parse_resume_endpoint(
     """Stateless resume parser -- never persists the file."""
     content, content_type, filename = await _read_resume_upload(file)
 
-    text = parse_resume(content, content_type=content_type, filename=filename)
+    text = _resume_text(content, content_type, filename)
 
     if known_skills:
         vocab = [s.strip() for s in known_skills.split(",") if s.strip()]
@@ -2582,6 +2564,9 @@ async def upload_candidate_resume(
 
     content, content_type, filename = await _read_resume_upload(file)
 
+    # Read the new file first: a damaged one must not cost the candidate the old one.
+    text = _resume_text(content, content_type, filename)
+
     # If this candidate already has a resume uploaded, drop the old bytes
     # from the storage layer so we don't leak orphans.  Best effort: if the
     # old file id is missing, the delete is a no-op.
@@ -2592,7 +2577,6 @@ async def upload_candidate_resume(
         content=content, filename=filename, content_type=content_type
     )
 
-    text = parse_resume(content, content_type=content_type, filename=filename)
     email = extract_email(text)
     phone = extract_phone(text)
     skills = extract_skills(text, DEFAULT_KNOWN_SKILLS)
@@ -2848,7 +2832,7 @@ async def apply_candidate_to_job(
     _rl: None = Depends(candidate_write_rate),
 ) -> PipelineApplicationRead:
     """Apply ``candidate_id`` to ``payload.job_id``."""
-    await _load_candidate_or_404(db, candidate_id, tenant_id)
+    candidate = await _load_candidate_or_404(db, candidate_id, tenant_id)
     await _load_job_or_404(db, payload.job_id, tenant_id)
 
     # Reject duplicate applications on the same (candidate, job) pair so the
@@ -2882,6 +2866,7 @@ async def apply_candidate_to_job(
     db.add(application)
     await db.flush()
     await db.refresh(application)
+    await sync_candidate_status(db, candidate)
 
     # Bump the denormalised applicant count on the job so the listing stays
     # cheap.
@@ -3026,6 +3011,8 @@ async def update_application_stage(
         if isinstance(application.stage, ApplicationStage)
         else str(application.stage)
     )
+    if needs_decision(previous_stage, target):
+        raise HTTPException(status.HTTP_409_CONFLICT, DECISION_REQUIRED)
     application.stage = target
     application.last_stage_change = datetime.now(timezone.utc).replace(tzinfo=None)
     if payload.notes is not None:
@@ -3121,7 +3108,7 @@ async def withdraw_application(
         )
 
     job_id = application.job_id
-    await db.delete(application)
+    await erase_applications(db, tenant_id, PipelineApplication.id == application_id)
 
     # Decrement the job's denormalised applicant count, clamped to 0 so a
     # counter that drifted out of sync with reality can recover.

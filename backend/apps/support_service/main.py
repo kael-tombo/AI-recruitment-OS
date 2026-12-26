@@ -1,18 +1,18 @@
-"""Support Service — lightweight in-app ticket system."""
+"""Support tickets. The author and the platform operator can read one, nobody else."""
 from __future__ import annotations
 
-import uuid
 from datetime import datetime, timezone
 from typing import Any, Literal, Optional
 
-from fastapi import APIRouter, Header, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
+from sqlalchemy import delete, func, select
+from sqlalchemy.ext.asyncio import AsyncSession
 
-
-# ── In-Memory Store ────────────────────────────────────────────────────────────
-
-_tickets: dict[str, dict[str, Any]] = {}
-_messages: dict[str, list[dict[str, Any]]] = {}
+from shared.auth import require_tenant_id
+from shared.auth.dependencies import require_authenticated_user
+from shared.core.database import get_db_dependency
+from shared.core.models.support import SupportMessage, SupportTicket
 
 
 # ── Models ─────────────────────────────────────────────────────────────────────
@@ -31,7 +31,7 @@ class TicketCreate(BaseModel):
 
 
 class TicketUpdate(BaseModel):
-    subject: Optional[str] = None
+    subject: Optional[str] = Field(None, min_length=2, max_length=200)
     status: Optional[TicketStatus] = None
     priority: Optional[TicketPriority] = None
     category: Optional[TicketCategory] = None
@@ -40,7 +40,6 @@ class TicketUpdate(BaseModel):
 
 class MessageCreate(BaseModel):
     body: str = Field(..., min_length=1, max_length=5000)
-    is_staff: bool = False
     attachments: Optional[list[str]] = None
 
 
@@ -86,41 +85,78 @@ class HealthResponse(BaseModel):
 
 # ── Helpers ────────────────────────────────────────────────────────────────────
 
+_CLOSED = ("closed", "resolved")
+
+router = APIRouter()
+_User = Depends(require_authenticated_user)
+_Db = Depends(get_db_dependency)
+
 
 def _now() -> datetime:
-    return datetime.now(timezone.utc)
+    return datetime.now(timezone.utc).replace(tzinfo=None)
 
 
-def _user_key(authorization: Optional[str], x_user_id: Optional[str]) -> str:
-    if x_user_id:
-        return x_user_id
-    if authorization:
-        return f"auth_{hash(authorization) & 0xffff:04x}"
-    return "anonymous"
+def _iso(moment: datetime) -> str:
+    return moment.replace(tzinfo=timezone.utc).isoformat()
 
 
-def _to_ticket(t: dict[str, Any]) -> Ticket:
+def _is_operator(user: dict[str, Any]) -> bool:
+    return user.get("role") == "super_admin"
+
+
+def _to_ticket(t: SupportTicket, message_count: int) -> Ticket:
     return Ticket(
-        id=t["id"],
-        subject=t["subject"],
-        description=t["description"],
-        status=t["status"],
-        priority=t["priority"],
-        category=t["category"],
-        created_by=t["created_by"],
-        assigned_to=t.get("assigned_to"),
-        created_at=t["created_at"],
-        updated_at=t["updated_at"],
-        closed_at=t.get("closed_at"),
-        message_count=len(_messages.get(t["id"], [])),
-        metadata=t.get("metadata", {}),
+        **t.model_dump(include={"id", "subject", "description", "status", "priority", "category", "created_by", "assigned_to"}),
+        created_at=_iso(t.created_at),
+        updated_at=_iso(t.updated_at),
+        closed_at=_iso(t.closed_at) if t.closed_at else None,
+        message_count=message_count,
+        metadata=t.details,
     )
 
 
-# ── Router ─────────────────────────────────────────────────────────────────────
+def _to_message(m: SupportMessage) -> TicketMessage:
+    return TicketMessage(**m.model_dump(exclude={"created_at"}), created_at=_iso(m.created_at))
 
 
-router = APIRouter()
+async def _count_messages(db: AsyncSession, ticket_ids: list[str]) -> dict[str, int]:
+    rows = await db.execute(
+        select(SupportMessage.ticket_id, func.count())
+        .where(SupportMessage.ticket_id.in_(ticket_ids))
+        .group_by(SupportMessage.ticket_id)
+    )
+    return dict(rows.tuples().all())
+
+
+async def _own_ticket(ticket_id: str, user: dict[str, Any], db: AsyncSession) -> SupportTicket:
+    """The ticket, for its author or the platform operator. 404 for anyone else."""
+    ticket = await db.get(SupportTicket, ticket_id)
+    if ticket is None or not (
+        _is_operator(user) or (ticket.created_by == user["id"] and ticket.tenant_id == user["tenant_id"])
+    ):
+        raise HTTPException(status_code=404, detail="Ticket not found")
+    return ticket
+
+
+def _set_status(ticket: SupportTicket, status: str) -> None:
+    ticket.status = status
+    ticket.closed_at = (ticket.closed_at or _now()) if status in _CLOSED else None
+
+
+def _message(ticket_id: str, user: dict[str, Any], body: str, attachments: list[str] | None = None) -> SupportMessage:
+    staff = _is_operator(user)  # decided by the role, never by the request body
+    return SupportMessage(
+        ticket_id=ticket_id, author="support_staff" if staff else user["id"], is_staff=staff, body=body, attachments=attachments or []
+    )
+
+
+async def _save(ticket: SupportTicket, db: AsyncSession) -> Ticket:
+    ticket.updated_at = _now()
+    await db.commit()
+    return _to_ticket(ticket, (await _count_messages(db, [ticket.id])).get(ticket.id, 0))
+
+
+# ── Routes ─────────────────────────────────────────────────────────────────────
 
 
 @router.get("/health", response_model=HealthResponse, tags=["Support"])
@@ -130,38 +166,16 @@ async def health() -> HealthResponse:
 
 @router.post("/tickets", response_model=Ticket, tags=["Support"])
 async def create_ticket(
-    data: TicketCreate,
-    authorization: Optional[str] = Header(None),
-    x_user_id: Optional[str] = Header(None, alias="X-User-ID"),
+    data: TicketCreate, user: dict = _User, tenant_id: str = Depends(require_tenant_id), db: AsyncSession = _Db
 ):
-    ticket_id = f"tkt_{uuid.uuid4().hex[:14]}"
-    now = _now().isoformat()
-    user_key = _user_key(authorization, x_user_id)
-    ticket = {
-        "id": ticket_id,
-        "subject": data.subject,
-        "description": data.description,
-        "status": "open",
-        "priority": data.priority,
-        "category": data.category,
-        "created_by": user_key,
-        "assigned_to": None,
-        "created_at": now,
-        "updated_at": now,
-        "closed_at": None,
-        "metadata": data.metadata or {},
-    }
-    _tickets[ticket_id] = ticket
-    _messages[ticket_id] = [{
-        "id": f"msg_{uuid.uuid4().hex[:12]}",
-        "ticket_id": ticket_id,
-        "author": user_key,
-        "is_staff": False,
-        "body": data.description,
-        "attachments": [],
-        "created_at": now,
-    }]
-    return _to_ticket(ticket)
+    ticket = SupportTicket(
+        tenant_id=tenant_id, created_by=user["id"], details=data.metadata or {}, **data.model_dump(exclude={"metadata"})
+    )
+    db.add(ticket)
+    await db.flush()  # the message refers to the ticket
+    db.add(SupportMessage(ticket_id=ticket.id, author=user["id"], body=data.description))
+    await db.commit()
+    return _to_ticket(ticket, 1)
 
 
 @router.get("/tickets", response_model=TicketListResponse, tags=["Support"])
@@ -171,128 +185,98 @@ async def list_tickets(
     mine_only: bool = Query(True),
     limit: int = Query(50, ge=1, le=200),
     offset: int = Query(0, ge=0),
-    authorization: Optional[str] = Header(None),
-    x_user_id: Optional[str] = Header(None, alias="X-User-ID"),
+    user: dict = _User,
+    db: AsyncSession = _Db,
 ):
-    user_key = _user_key(authorization, x_user_id)
-    items = list(_tickets.values())
-    if mine_only:
-        items = [t for t in items if t["created_by"] == user_key]
+    wanted = []
+    if mine_only or not _is_operator(user):
+        wanted += [SupportTicket.created_by == user["id"], SupportTicket.tenant_id == user["tenant_id"]]
     if status_filter:
-        items = [t for t in items if t["status"] == status_filter]
+        wanted.append(SupportTicket.status == status_filter)
     if priority:
-        items = [t for t in items if t["priority"] == priority]
-    items.sort(key=lambda t: t["updated_at"], reverse=True)
-    return TicketListResponse(
-        data=[_to_ticket(t) for t in items[offset : offset + limit]],
-        total=len(items),
-    )
+        wanted.append(SupportTicket.priority == priority)
+    total = (await db.execute(select(func.count()).select_from(SupportTicket).where(*wanted))).scalar_one()
+    newest = select(SupportTicket).where(*wanted).order_by(SupportTicket.updated_at.desc(), SupportTicket.id)
+    tickets = (await db.execute(newest.offset(offset).limit(limit))).scalars().all()
+    counts = await _count_messages(db, [t.id for t in tickets])
+    return TicketListResponse(data=[_to_ticket(t, counts.get(t.id, 0)) for t in tickets], total=total)
 
 
 @router.get("/tickets/{ticket_id}", response_model=TicketDetail, tags=["Support"])
-async def get_ticket(ticket_id: str):
-    if ticket_id not in _tickets:
-        raise HTTPException(status_code=404, detail="Ticket not found")
-    t = _tickets[ticket_id]
-    messages = [TicketMessage(**m) for m in _messages.get(ticket_id, [])]
-    base = _to_ticket(t).model_dump()
-    return TicketDetail(**base, messages=messages)
+async def get_ticket(ticket_id: str, user: dict = _User, db: AsyncSession = _Db):
+    ticket = await _own_ticket(ticket_id, user, db)
+    rows = await db.execute(
+        select(SupportMessage).where(SupportMessage.ticket_id == ticket_id).order_by(SupportMessage.created_at)
+    )
+    messages = [_to_message(m) for m in rows.scalars()]
+    return TicketDetail(**_to_ticket(ticket, len(messages)).model_dump(), messages=messages)
 
 
 @router.put("/tickets/{ticket_id}", response_model=Ticket, tags=["Support"])
-async def update_ticket(ticket_id: str, data: TicketUpdate):
-    if ticket_id not in _tickets:
-        raise HTTPException(status_code=404, detail="Ticket not found")
-    t = _tickets[ticket_id]
-    updates = data.model_dump(exclude_unset=True)
-    for k, v in updates.items():
-        t[k] = v
-    if data.status in ("closed", "resolved"):
-        t["closed_at"] = _now().isoformat()
-    t["updated_at"] = _now().isoformat()
-    return _to_ticket(t)
+async def update_ticket(ticket_id: str, data: TicketUpdate, user: dict = _User, db: AsyncSession = _Db):
+    ticket = await _own_ticket(ticket_id, user, db)
+    if "assigned_to" in data.model_fields_set:
+        if not _is_operator(user):
+            raise HTTPException(status_code=403, detail="Only support staff can assign a ticket")
+        ticket.assigned_to = data.assigned_to
+    for field, value in data.model_dump(exclude_none=True, exclude={"assigned_to", "status"}).items():
+        setattr(ticket, field, value)
+    if data.status:
+        _set_status(ticket, data.status)
+    return await _save(ticket, db)
 
 
 @router.post("/tickets/{ticket_id}/messages", response_model=TicketMessage, tags=["Support"])
-async def add_message(
-    ticket_id: str,
-    data: MessageCreate,
-    authorization: Optional[str] = Header(None),
-    x_user_id: Optional[str] = Header(None, alias="X-User-ID"),
-):
-    if ticket_id not in _tickets:
-        raise HTTPException(status_code=404, detail="Ticket not found")
-    msg = {
-        "id": f"msg_{uuid.uuid4().hex[:12]}",
-        "ticket_id": ticket_id,
-        "author": "support_staff" if data.is_staff else _user_key(authorization, x_user_id),
-        "is_staff": data.is_staff,
-        "body": data.body,
-        "attachments": data.attachments or [],
-        "created_at": _now().isoformat(),
-    }
-    _messages.setdefault(ticket_id, []).append(msg)
-    t = _tickets[ticket_id]
-    t["updated_at"] = msg["created_at"]
-    if data.is_staff and t["status"] == "open":
-        t["status"] = "in_progress"
-    return TicketMessage(**msg)
+async def add_message(ticket_id: str, data: MessageCreate, user: dict = _User, db: AsyncSession = _Db):
+    ticket = await _own_ticket(ticket_id, user, db)
+    message = _message(ticket_id, user, data.body, data.attachments)
+    db.add(message)
+    if message.is_staff and ticket.status == "open":
+        ticket.status = "in_progress"
+    await _save(ticket, db)
+    return _to_message(message)
 
 
 @router.post("/tickets/{ticket_id}/close", response_model=Ticket, tags=["Support"])
-async def close_ticket(ticket_id: str, resolution: Optional[str] = Query(None)):
-    if ticket_id not in _tickets:
-        raise HTTPException(status_code=404, detail="Ticket not found")
-    t = _tickets[ticket_id]
-    t["status"] = "closed"
-    now = _now().isoformat()
-    t["closed_at"] = now
-    t["updated_at"] = now
+async def close_ticket(
+    ticket_id: str,
+    resolution: Optional[str] = Query(None, max_length=5000),
+    user: dict = _User,
+    db: AsyncSession = _Db,
+):
+    ticket = await _own_ticket(ticket_id, user, db)
+    _set_status(ticket, "closed")
     if resolution:
-        _messages.setdefault(ticket_id, []).append({
-            "id": f"msg_{uuid.uuid4().hex[:12]}",
-            "ticket_id": ticket_id,
-            "author": "support_staff",
-            "is_staff": True,
-            "body": f"[Resolution] {resolution}",
-            "attachments": [],
-            "created_at": now,
-        })
-    return _to_ticket(t)
+        db.add(_message(ticket_id, user, f"[Resolution] {resolution}"))
+    return await _save(ticket, db)
 
 
 @router.post("/tickets/{ticket_id}/reopen", response_model=Ticket, tags=["Support"])
-async def reopen_ticket(ticket_id: str):
-    if ticket_id not in _tickets:
-        raise HTTPException(status_code=404, detail="Ticket not found")
-    t = _tickets[ticket_id]
-    t["status"] = "open"
-    t["closed_at"] = None
-    t["updated_at"] = _now().isoformat()
-    return _to_ticket(t)
+async def reopen_ticket(ticket_id: str, user: dict = _User, db: AsyncSession = _Db):
+    ticket = await _own_ticket(ticket_id, user, db)
+    _set_status(ticket, "open")
+    return await _save(ticket, db)
 
 
 @router.delete("/tickets/{ticket_id}", tags=["Support"])
-async def delete_ticket(ticket_id: str):
-    if ticket_id not in _tickets:
-        raise HTTPException(status_code=404, detail="Ticket not found")
-    _tickets.pop(ticket_id)
-    _messages.pop(ticket_id, None)
+async def delete_ticket(ticket_id: str, user: dict = _User, db: AsyncSession = _Db):
+    ticket = await _own_ticket(ticket_id, user, db)
+    await db.execute(delete(SupportMessage).where(SupportMessage.ticket_id == ticket_id))
+    await db.delete(ticket)
+    await db.commit()
     return {"id": ticket_id, "deleted": True}
 
 
-@router.get("/stats", tags=["Support"])
-async def get_stats(
-    authorization: Optional[str] = Header(None),
-    x_user_id: Optional[str] = Header(None, alias="X-User-ID"),
-):
-    user_key = _user_key(authorization, x_user_id)
-    mine = [t for t in _tickets.values() if t["created_by"] == user_key]
-    by_status = {}
-    for t in mine:
-        by_status[t["status"]] = by_status.get(t["status"], 0) + 1
+@router.get("/stats", tags=["Support"], summary="Count the caller's own tickets")
+async def get_stats(user: dict = _User, db: AsyncSession = _Db):
+    rows = await db.execute(
+        select(SupportTicket.status, func.count())
+        .where(SupportTicket.created_by == user["id"], SupportTicket.tenant_id == user["tenant_id"])
+        .group_by(SupportTicket.status)
+    )
+    by_status = dict(rows.tuples().all())
     return {
-        "total": len(mine),
+        "total": sum(by_status.values()),
         "by_status": by_status,
         "open": by_status.get("open", 0) + by_status.get("in_progress", 0),
     }

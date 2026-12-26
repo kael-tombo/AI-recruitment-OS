@@ -2,7 +2,7 @@
 
 import { Bookmark, BookmarkCheck } from 'lucide-react';
 import { useSavedJobs, type SavedJob } from '@/lib/public-job-store';
-import { useLocaleStore, translate } from '@/stores/locale-store';
+import { useLocaleStore, translator } from '@/stores/locale-store';
 import { cn } from '@/lib/utils';
 
 export type SaveJobInput = Pick<
@@ -30,7 +30,7 @@ export function SaveJobButton({
   showLabel = false,
 }: SaveJobButtonProps) {
   const locale = useLocaleStore((s) => s.locale);
-  const t = (key: string, fb?: string) => translate(locale, key, fb);
+  const t = translator(locale);
   const { isSaved, toggle, hydrated } = useSavedJobs();
   const saved = hydrated && isSaved(job.id);
 

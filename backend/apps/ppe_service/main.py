@@ -1,15 +1,18 @@
 """PPE Service — Pair Programming Evaluation with real state management."""
 from __future__ import annotations
 
-import uuid
 from datetime import datetime, timezone
 from enum import Enum
 from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel
+from sqlalchemy.ext.asyncio import AsyncSession
 
+from shared.assessments.access import SessionAccessDenied, check_session_access
 from shared.auth.dependencies import require_authenticated_user, require_tenant_id
+from shared.core.database import get_db_dependency
+from shared.core.models.assessment_session import AssessmentSession
 
 
 class Difficulty(str, Enum):
@@ -97,7 +100,52 @@ PROBLEMS_DB: dict[str, dict] = {
     },
 }
 
-SESSIONS_DB: dict[str, dict] = {}
+# Sessions are rows in `assessment_sessions` (ASSESS-002). They survive a
+# restart and every worker sees the same state.
+
+EXECUTION_UNAVAILABLE_DETAIL = (
+    "Assessment execution is unavailable. No verified isolated runner and no "
+    "versioned hidden-test suite are configured. A submission can be saved, "
+    "but no test result is produced."
+)
+
+
+async def _load_session(
+    db: AsyncSession,
+    session_id: str,
+    tenant_id: str,
+    user_id: str | None,
+    *,
+    allow_tenant_staff: bool = False,
+) -> AssessmentSession:
+    """Return the session only when the caller may access it.
+
+    Cross-tenant access returns 404 so that no metadata leaks.
+    """
+    row = await db.get(AssessmentSession, session_id)
+    owner = None if row is None else {
+        "id": row.id,
+        "tenant_id": row.tenant_id,
+        "user_id": row.user_id,
+    }
+    try:
+        check_session_access(
+            owner,
+            tenant_id=tenant_id,
+            user_id=user_id,
+            allow_tenant_staff=allow_tenant_staff,
+        )
+    except SessionAccessDenied as exc:
+        if exc.cross_tenant:
+            # Generic message: never echo the id or any metadata to another tenant.
+            raise HTTPException(status_code=404, detail="Session not found")
+        raise HTTPException(status_code=403, detail="You may not access this session")
+    assert row is not None
+    return row
+
+
+def _user_id(user: dict) -> str | None:
+    return user.get("id") or user.get("sub")
 
 
 class PPESessionCreate(BaseModel):
@@ -164,33 +212,30 @@ async def create_session(
     data: PPESessionCreate,
     tenant_id: str = Depends(require_tenant_id),
     user: dict = Depends(require_authenticated_user),
+    db: AsyncSession = Depends(get_db_dependency),
 ):
     if data.problem_id not in PROBLEMS_DB:
         raise HTTPException(status_code=404, detail=f"Problem {data.problem_id} not found")
 
-    session_id = f"ppe_{uuid.uuid4().hex[:12]}"
-    problem = PROBLEMS_DB[data.problem_id]
+    owner = _user_id(user)
+    if not owner:
+        raise HTTPException(status_code=403, detail="A session needs a signed-in owner")
 
-    session = {
-        "id": session_id,
-        "problem_id": data.problem_id,
-        "language": data.language,
-        "status": SessionStatus.created.value,
-        "hints_used": 0,
-        "code_submissions": 0,
-        "tests_passed": 0,
-        "tests_total": 3,
-        "started_at": None,
-        "completed_at": None,
-        "created_at": datetime.now(timezone.utc).isoformat(),
-    }
-    SESSIONS_DB[session_id] = session
+    session = AssessmentSession(
+        tenant_id=tenant_id,
+        user_id=owner,
+        problem_id=data.problem_id,
+        language=data.language,
+        status=SessionStatus.created.value,
+    )
+    db.add(session)
+    await db.commit()
 
     return {
-        "id": session_id,
-        "problem_id": data.problem_id,
-        "language": data.language,
-        "status": "created",
+        "id": session.id,
+        "problem_id": session.problem_id,
+        "language": session.language,
+        "status": session.status,
     }
 
 
@@ -199,22 +244,21 @@ async def get_session(
     session_id: str,
     tenant_id: str = Depends(require_tenant_id),
     user: dict = Depends(require_authenticated_user),
+    db: AsyncSession = Depends(get_db_dependency),
 ):
-    session = SESSIONS_DB.get(session_id)
-    if not session:
-        raise HTTPException(status_code=404, detail=f"Session {session_id} not found")
-    problem = PROBLEMS_DB.get(session["problem_id"], {})
+    session = await _load_session(db, session_id, tenant_id, _user_id(user))
+    problem = PROBLEMS_DB.get(session.problem_id, {})
     return {
-        "id": session["id"],
-        "problem_id": session["problem_id"],
+        "id": session.id,
+        "problem_id": session.problem_id,
         "problem_title": problem.get("title", "Unknown"),
-        "language": session["language"],
-        "status": session["status"],
-        "hints_used": session["hints_used"],
-        "code_submissions": session["code_submissions"],
-        "tests_passed": session["tests_passed"],
-        "started_at": session["started_at"],
-        "created_at": session["created_at"],
+        "language": session.language,
+        "status": session.status,
+        "hints_used": session.hints_used,
+        "code_submissions": session.code_submissions,
+        "tests_passed": session.tests_passed,
+        "started_at": session.started_at,
+        "created_at": session.created_at,
     }
 
 
@@ -224,48 +268,31 @@ async def execute_code(
     submission: CodeSubmission,
     tenant_id: str = Depends(require_tenant_id),
     user: dict = Depends(require_authenticated_user),
+    db: AsyncSession = Depends(get_db_dependency),
 ):
-    session = SESSIONS_DB.get(session_id)
-    if not session:
-        raise HTTPException(status_code=404, detail=f"Session {session_id} not found")
-    if session["status"] == SessionStatus.completed.value:
+    session = await _load_session(db, session_id, tenant_id, _user_id(user))
+    if session.status == SessionStatus.completed.value:
         raise HTTPException(status_code=400, detail="Session already completed")
 
-    if session["status"] == SessionStatus.created.value:
-        session["status"] = SessionStatus.active.value
-        session["started_at"] = datetime.now(timezone.utc).isoformat()
+    if session.status == SessionStatus.created.value:
+        session.status = SessionStatus.active.value
+        session.started_at = datetime.now(timezone.utc).replace(tzinfo=None)
 
-    session["code_submissions"] += 1
-    code_lower = submission.code.lower().strip()
+    session.code_submissions += 1
+    # Save before answering: the submission is recorded even though it is not run.
+    await db.commit()
 
-    all_passed = False
-    passed = 0
-    total = session["tests_total"]
-
-    if code_lower and code_lower != "pass" and len(code_lower) > 20 and "def " in code_lower:
-        passed = total
-        all_passed = True
-    elif code_lower and len(code_lower) > 10:
-        passed = min(2, total)
-
-    session["tests_passed"] = max(session["tests_passed"], passed)
-
-    if all_passed:
-        agent_msg = f"All {total} tests pass! Great job."
-    elif passed > 0:
-        agent_msg = f"{passed}/{total} tests pass. Consider edge cases and boundary conditions."
-    else:
-        agent_msg = "No tests pass yet. Check the problem description and try a different approach."
-
-    return {
-        "session_id": session_id,
-        "execution": {
-            "exit_code": 0,
-            "tests_passed": f"{passed}/{total}",
-            "all_tests_passed": all_passed,
+    # Fail closed. Heuristic "looks like a function" scoring was removed: it
+    # reported test passes without running anything. Until a verified isolated
+    # runner and versioned hidden tests exist, no result is produced.
+    raise HTTPException(
+        status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+        detail={
+            "code": "assessment_execution_unavailable",
+            "message": EXECUTION_UNAVAILABLE_DETAIL,
+            "submission_saved": True,
         },
-        "agent_response": {"role": "agent", "content": agent_msg},
-    }
+    )
 
 
 @router.post("/sessions/{session_id}/hint")
@@ -274,22 +301,24 @@ async def request_hint(
     data: Optional[HintRequest] = None,
     tenant_id: str = Depends(require_tenant_id),
     user: dict = Depends(require_authenticated_user),
+    db: AsyncSession = Depends(get_db_dependency),
 ):
-    session = SESSIONS_DB.get(session_id)
-    if not session:
-        raise HTTPException(status_code=404, detail=f"Session {session_id} not found")
+    session = await _load_session(db, session_id, tenant_id, _user_id(user))
 
-    problem = PROBLEMS_DB.get(session["problem_id"], {})
+    problem = PROBLEMS_DB.get(session.problem_id, {})
     hints = problem.get("hints", [])
     if not hints:
         raise HTTPException(status_code=404, detail="No hints available")
 
-    hint_idx = data.hint_index if data and data.hint_index is not None else session["hints_used"]
+    hint_idx = data.hint_index if data and data.hint_index is not None else session.hints_used
+    if hint_idx < 0:
+        raise HTTPException(status_code=422, detail="hint_index must be 0 or greater")
     if hint_idx >= len(hints):
         hint_idx = len(hints) - 1
 
-    session["hints_used"] = max(session["hints_used"], hint_idx + 1)
-    hints_remaining = len(hints) - session["hints_used"]
+    session.hints_used = max(session.hints_used, hint_idx + 1)
+    await db.commit()
+    hints_remaining = len(hints) - session.hints_used
 
     return {
         "session_id": session_id,

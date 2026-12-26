@@ -1,88 +1,66 @@
-"""Integration tests for PPE service API endpoints."""
+"""The coding session endpoints of the deployed app."""
 
 from __future__ import annotations
 
 import pytest
-from httpx import AsyncClient
+import pytest_asyncio
+from httpx import ASGITransport, AsyncClient
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from shared.core.database import get_db_dependency
+from shared.core.security import create_access_token
 
 pytestmark = [pytest.mark.integration, pytest.mark.ppe]
 
+PPE = "/api/v1/ppe/sessions"
+RECRUITER = {
+    "Authorization": "Bearer "
+    + create_access_token({"sub": "r-1", "email": "r@example.com", "role": "recruiter", "tenant_id": "t-1"})
+}
+
+
+@pytest_asyncio.fixture
+async def client(db_engine):
+    """The deployed app, on an empty database."""
+    from main import app
+
+    factory = async_sessionmaker(db_engine, class_=AsyncSession, expire_on_commit=False)
+
+    async def _db():
+        async with factory() as session:
+            yield session
+            await session.commit()
+
+    app.dependency_overrides[get_db_dependency] = _db
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
+        yield ac
+    app.dependency_overrides.pop(get_db_dependency, None)
+
 
 @pytest.mark.asyncio
-async def test_health_check(client: AsyncClient):
-    response = await client.get("/health")
-    assert response.status_code == 200
+async def test_sessions_need_a_signed_in_person(client: AsyncClient):
+    nobody = {"Authorization": "Bearer not-a-token"}
+    assert (await client.post(PPE, json={}, headers=nobody)).status_code == 401
+    assert (await client.get(f"{PPE}/any", headers=nobody)).status_code == 401
 
 
 @pytest.mark.asyncio
-async def test_create_ppe_session(client: AsyncClient):
-    response = await client.post(
-        "/ppe/sessions",
-        json={
-            "interview_id": "test-interview-id",
-            "language": "python",
-            "difficulty": "medium",
-        },
+async def test_creating_a_session_checks_its_input(client: AsyncClient):
+    assert (await client.post(PPE, json={}, headers=RECRUITER)).status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_an_unknown_session_gives_nothing_away(client: AsyncClient):
+    assert (await client.get(f"{PPE}/unknown", headers=RECRUITER)).status_code in (403, 404)
+    for action in ("start", "hint", "complete"):
+        resp = await client.post(f"{PPE}/unknown/{action}", headers=RECRUITER)
+        assert resp.status_code in (403, 404, 501), (action, resp.text)
+
+
+@pytest.mark.asyncio
+async def test_code_is_never_run_without_a_runner(client: AsyncClient):
+    resp = await client.post(
+        f"{PPE}/unknown/execute", json={"code": "print('hello')", "language": "python"}, headers=RECRUITER
     )
-    assert response.status_code in [200, 201, 422, 501]
-
-
-@pytest.mark.asyncio
-async def test_create_ppe_session_invalid_duration(client: AsyncClient):
-    response = await client.post(
-        "/ppe/sessions",
-        json={
-            "interview_id": "test-interview-id",
-            "max_duration_seconds": 100,
-        },
-    )
-    assert response.status_code in [400, 422]
-
-
-@pytest.mark.asyncio
-async def test_get_ppe_session(client: AsyncClient):
-    response = await client.get("/ppe/sessions/test-session-id")
-    assert response.status_code in [200, 404, 501]
-
-
-@pytest.mark.asyncio
-async def test_start_ppe_session(client: AsyncClient):
-    response = await client.post("/ppe/sessions/test-session-id/start")
-    assert response.status_code in [200, 404, 501]
-
-
-@pytest.mark.asyncio
-async def test_execute_code(client: AsyncClient):
-    response = await client.post(
-        "/ppe/sessions/test-session-id/execute",
-        json={
-            "code": "print('hello')",
-            "language": "python",
-        },
-    )
-    assert response.status_code in [200, 404, 501]
-
-
-@pytest.mark.asyncio
-async def test_request_hint(client: AsyncClient):
-    response = await client.post("/ppe/sessions/test-session-id/hint")
-    assert response.status_code in [200, 404, 501]
-
-
-@pytest.mark.asyncio
-async def test_complete_ppe_session(client: AsyncClient):
-    response = await client.post("/ppe/sessions/test-session-id/complete")
-    assert response.status_code in [200, 404, 501]
-
-
-@pytest.mark.asyncio
-async def test_get_ppe_evaluation(client: AsyncClient):
-    response = await client.get("/ppe/sessions/test-session-id/evaluation")
-    assert response.status_code in [200, 404, 501]
-
-
-@pytest.mark.asyncio
-async def test_create_session_missing_interview_id(client: AsyncClient):
-    response = await client.post("/ppe/sessions", json={})
-    assert response.status_code == 422
+    assert resp.status_code in (403, 404, 501, 503), resp.text
+    assert "hello" not in resp.text

@@ -184,7 +184,7 @@ export default function AdminMembersPage() {
   const handleInvite = useCallback(
     async (email: string, role: string) => {
       try {
-        await api.users.create({ email, full_name: email.split('@')[0], role, status: 'invited' });
+        await api.users.create({ email, full_name: email.split('@')[0], role });
         push('success', t('members.invited', 'Invitation sent to {email}').replace('{email}', email));
         setInviteOpen(false);
         await load(true);
@@ -656,15 +656,15 @@ function MemberRow({
   onEdit: () => void;
   onRemove: () => void;
   onResend: () => void;
-  menuRef?: React.RefObject<HTMLDivElement>;
+  menuRef?: React.RefObject<HTMLDivElement | null>;
   t: (key: string, fb?: string) => string;
   locale: Locale;
 }) {
   const initials = getInitials(member.full_name, member.email);
   const role = normalizeRole(member.role);
   const status = normalizeStatus(member);
-  const lastActive = member.last_active_at
-    ? formatRelativeTime(member.last_active_at, locale)
+  const lastActive = member.last_login_at
+    ? formatRelativeTime(member.last_login_at, locale)
     : t('members.never', 'Never');
 
   return (
@@ -764,15 +764,15 @@ function MemberCard({
   onEdit: () => void;
   onRemove: () => void;
   onResend: () => void;
-  menuRef?: React.RefObject<HTMLDivElement>;
+  menuRef?: React.RefObject<HTMLDivElement | null>;
   t: (key: string, fb?: string) => string;
   locale: Locale;
 }) {
   const initials = getInitials(member.full_name, member.email);
   const role = normalizeRole(member.role);
   const status = normalizeStatus(member);
-  const lastActive = member.last_active_at
-    ? formatRelativeTime(member.last_active_at, locale)
+  const lastActive = member.last_login_at
+    ? formatRelativeTime(member.last_login_at, locale)
     : t('members.never', 'Never');
 
   return (

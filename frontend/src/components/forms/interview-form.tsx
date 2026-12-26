@@ -4,7 +4,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { Calendar as CalendarIcon, Plus, X, Users as UsersIcon } from 'lucide-react';
 import { Button, InputField, TextareaField, SelectField } from '@/components';
 import type { Locale } from '@/stores/locale-store';
-import { translate } from '@/stores/locale-store';
+import { translator } from '@/stores/locale-store';
 
 export const INTERVIEW_TYPES = ['phone', 'video', 'onsite', 'technical', 'panel'] as const;
 export type InterviewType = (typeof INTERVIEW_TYPES)[number];
@@ -38,6 +38,16 @@ export interface InterviewFormValues {
   notes: string;
 }
 
+/** The part of the form that can still change once the interview exists. */
+export const interviewDetails = (values: InterviewFormValues) => ({
+  scheduled_at: values.scheduled_at,
+  duration_minutes: values.duration_minutes,
+  interview_type: values.type,
+  interviewer: values.interviewers.join(', '),
+  location: values.location,
+  notes: values.notes,
+});
+
 export interface InterviewFormInitial {
   id?: string;
   candidate_id?: string | null;
@@ -66,6 +76,8 @@ export interface InterviewFormProps {
   jobs?: InterviewOption[];
   interviewers?: string[];
   loadingOptions?: boolean;
+  /** Opened from a candidate's own page. */
+  lockCandidate?: boolean;
 }
 
 function toStr(v: string | null | undefined): string {
@@ -249,8 +261,9 @@ export function InterviewForm({
   jobs = [],
   interviewers = [],
   loadingOptions = false,
+  lockCandidate = false,
 }: InterviewFormProps) {
-  const t = (key: string, fb?: string) => translate(locale, key, fb);
+  const t = translator(locale);
 
   const candidateIdFieldId = useId();
   const jobIdFieldId = useId();
@@ -272,19 +285,6 @@ export function InterviewForm({
 
   const [errors, setErrors] = useState<Partial<Record<keyof InterviewFormValues, string>>>({});
   const [formError, setFormError] = useState<string | null>(null);
-
-  useEffect(() => {
-    setCandidateId(toStr(initial?.candidate_id));
-    setJobId(toStr(initial?.job_id));
-    setScheduledAt(isoToLocalInput(initial?.scheduled_at));
-    setDuration(toInt(initial?.duration_minutes, 60));
-    setType(toStr(initial?.type) || 'video');
-    setInterviewerList(toArr(initial?.interviewer));
-    setLocation(toStr(initial?.location));
-    setNotes(toStr(initial?.notes));
-    setErrors({});
-    setFormError(null);
-  }, [initial]);
 
   const validate = (): boolean => {
     const next: Partial<Record<keyof InterviewFormValues, string>> = {};
@@ -377,7 +377,7 @@ export function InterviewForm({
           value={candidateId}
           onChange={(e) => setCandidateId(e.target.value)}
           options={candidateOptions}
-          disabled={submitting || loadingOptions}
+          disabled={submitting || loadingOptions || isEdit || lockCandidate}
           placeholder={
             loadingOptions
               ? t('common.loading', 'Loading…')
@@ -392,7 +392,7 @@ export function InterviewForm({
           value={jobId}
           onChange={(e) => setJobId(e.target.value)}
           options={jobOptions}
-          disabled={submitting || loadingOptions}
+          disabled={submitting || loadingOptions || isEdit}
           placeholder={
             loadingOptions
               ? t('common.loading', 'Loading…')

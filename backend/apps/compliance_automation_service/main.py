@@ -7,6 +7,12 @@ from typing import Any
 
 from fastapi import APIRouter
 from pydantic import BaseModel, Field
+from shared.core.withheld import withheld
+
+_WITHHELD_CAPABILITY = "compliance_automation"
+_WITHHELD_REASON = (
+    "No audit, certification or GDPR processing took place behind this endpoint. It returned invented results and is withheld until a real implementation exists."
+)
 
 
 # ── In-Memory Store ─────────────────────────────────────────────────────────────
@@ -66,49 +72,22 @@ async def health():
 
 @router.get("/status", tags=["Compliance Automation"], summary="Get compliance status")
 async def get_compliance_status():
-    return _compliance_status
+    withheld(_WITHHELD_CAPABILITY, _WITHHELD_REASON)
 
 
 @router.post("/audit", tags=["Compliance Automation"], summary="Run compliance audit")
 async def run_compliance_audit(data: AuditRequest):
-    audit_id = f"audit_{uuid.uuid4().hex[:12]}"
-    now = datetime.now(timezone.utc).isoformat()
-    result = {
-        "audit_id": audit_id,
-        "status": "completed",
-        "scope": data.scope,
-        "findings": [
-            {"severity": "low", "description": "Minor documentation gap in access control", "framework": "soc2"},
-            {"severity": "info", "description": "All data retention policies are current", "framework": "gdpr"},
-        ],
-        "overall_score": 94,
-        "completed_at": now,
-    }
-    _audits[audit_id] = result
-    return result
+    withheld(_WITHHELD_CAPABILITY, _WITHHELD_REASON)
 
 
 @router.get("/retention", tags=["Compliance Automation"], summary="Get data retention policies")
 async def get_data_retention_policies():
-    return {"policies": _retention_policies}
+    withheld(_WITHHELD_CAPABILITY, _WITHHELD_REASON)
 
 
 @router.post("/gdpr", tags=["Compliance Automation"], summary="Process GDPR request")
 async def process_gdpr_request(data: GdprRequest):
-    request_id = f"gdr_{uuid.uuid4().hex[:12]}"
-    now = datetime.now(timezone.utc).isoformat()
-    result = {
-        "request_id": request_id,
-        "candidate_id": data.candidate_id,
-        "request_type": data.request_type,
-        "status": "processing",
-        "export_url": f"https://storage.airos.com/exports/gdpr_{data.candidate_id}.zip",
-        "data_included": ["profile", "resumes", "interviews", "evaluations", "communications"],
-        "created_at": now,
-        "expires_at": "2025-02-01T00:00:00Z",
-    }
-    _gdpr_exports[request_id] = result
-    return result
+    withheld(_WITHHELD_CAPABILITY, _WITHHELD_REASON)
 
 
 @router.get("/audits", tags=["Compliance Automation"], summary="List all audits")

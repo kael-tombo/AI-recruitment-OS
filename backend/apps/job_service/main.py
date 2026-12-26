@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from pydantic import BaseModel, Field
-from sqlalchemy import select, func, or_
+from sqlalchemy import delete, select, func, or_
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from shared.auth import require_tenant_id
@@ -32,6 +32,8 @@ from shared.core.models.application import (
     application_to_read,
     validate_stage,
 )
+from shared.core.models.interview_guide import InterviewGuide
+from shared.core.models.review import DECISION_REQUIRED, erase_applications, needs_decision
 from shared.core.models.tag import (
     AddEntityTagRequest,
     AddEntityTagResponse,
@@ -42,6 +44,8 @@ from shared.core.models.tag import (
     TagEntityType,
 )
 from shared.core.rate_limit_deps import job_write_rate
+from shared.core.withheld import withheld
+from shared.tenants import require_room
 from shared.jobs.templates import (
     CloneOptions,
     FromTemplateRequest,
@@ -108,6 +112,7 @@ class JobSummary(BaseModel):
     status: str
     job_type: str
     applicants_count: int = 0
+    criteria_count: int = Field(0, description="How many requirements applicants are reviewed against")
     created_at: datetime
 
     model_config = {"from_attributes": True}
@@ -227,6 +232,7 @@ async def list_jobs(
                 status=j.status.value if hasattr(j.status, 'value') else j.status,
                 job_type=j.job_type.value if hasattr(j.job_type, 'value') else j.job_type,
                 applicants_count=j.applicants_count,
+                criteria_count=len(json.loads(j.required_skills)) if j.required_skills else 0,
                 created_at=j.created_at,
             )
             for j in jobs
@@ -235,6 +241,31 @@ async def list_jobs(
         page=page,
         page_size=page_size,
     )
+
+
+class JobTemplateListResponse(BaseModel):
+    data: list[JobTemplate]
+    total: int
+
+
+# Must stay above "/{job_id}", which would take "templates" for a job id.
+@router.get(
+    "/templates",
+    response_model=JobTemplateListResponse,
+    tags=["Jobs"],
+    summary="List job templates",
+    description="Return every job flagged as a template (``is_template=True``) "
+                "for the caller's tenant, newest first.",
+)
+async def list_job_templates(
+    limit: int = Query(50, ge=1, le=200, description="Maximum templates to return"),
+    offset: int = Query(0, ge=0, description="Number of templates to skip"),
+    db: AsyncSession = Depends(get_db_dependency),
+    tenant_id: str = Depends(require_tenant_id),
+) -> JobTemplateListResponse:
+    rows = await list_templates(db, tenant_id=tenant_id, limit=limit, offset=offset)
+    data = [template_to_read(row) for row in rows]
+    return JobTemplateListResponse(data=data, total=len(data))
 
 
 @router.get("/{job_id}", response_model=JobDetailResponse, tags=["Jobs"], summary="Get job details")
@@ -273,6 +304,7 @@ async def create_job(data: JobCreateRequest, tenant_id: str = Depends(require_te
     except ValueError:
         job_type = JobType.FULL_TIME
 
+    await require_room(db, tenant_id, "jobs")
     job = Job(
         title=data.title,
         description=data.description,
@@ -365,6 +397,8 @@ async def delete_job(job_id: str, tenant_id: str = Depends(require_tenant_id), d
     if not job:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Job not found")
 
+    await erase_applications(db, tenant_id, PipelineApplication.job_id == job_id)
+    await db.execute(delete(InterviewGuide).where(InterviewGuide.job_id == job_id, InterviewGuide.tenant_id == tenant_id))
     await db.delete(job)
     await db.flush()
     return JobDeleteResponse(id=job_id, deleted=True)
@@ -373,18 +407,8 @@ async def delete_job(job_id: str, tenant_id: str = Depends(require_tenant_id), d
 @router.get("/{job_id}/candidates", response_model=MatchedCandidatesResponse, tags=["Jobs"],
             summary="Get matched candidates for job",
             description="Retrieve AI-ranked candidates matched to this job posting.")
-async def get_matched_candidates(job_id: str, tenant_id: str = Depends(require_tenant_id), db: AsyncSession = Depends(get_db_dependency)):
-    result = await db.execute(select(Job).where(Job.id == job_id, Job.tenant_id == tenant_id))
-    job = result.scalar_one_or_none()
-    if not job:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Job not found")
-
-    # Placeholder matching — in production, use vector similarity from embeddings
-    return MatchedCandidatesResponse(
-        job_id=job_id,
-        matched_candidates=[],
-        total_matches=0,
-    )
+async def get_matched_candidates(job_id: str, _tenant_id: str = Depends(require_tenant_id)):
+    withheld("candidate_matching", "Nothing was compared: every job got zero matches.")
 
 
 class PipelineStage(BaseModel):
@@ -412,61 +436,9 @@ class JobPipelineResponse(BaseModel):
 # See ``get_job_pipeline`` further down for the implementation.
 
 
-class JobAnalyticsResponse(BaseModel):
-    job_id: str
-    views: int
-    applies: int
-    conversion_rate: float
-    avg_time_to_hire_days: float
-    source_breakdown: dict[str, int]
-    funnel_velocity: dict[str, float]
-    top_skills: list[str]
-    generated_at: str
-
-
-@router.get(
-    "/{job_id}/analytics",
-    response_model=JobAnalyticsResponse,
-    tags=["Jobs"],
-    summary="Job-specific analytics",
-    description="Per-job analytics: views, applies, conversion, time-to-hire, top skills, source breakdown.",
-)
-async def get_job_analytics(
-    job_id: str,
-    tenant_id: str = Depends(require_tenant_id),
-    db: AsyncSession = Depends(get_db_dependency),
-) -> JobAnalyticsResponse:
-    """Return a deterministic per-job analytics rollup."""
-    result = await db.execute(select(Job).where(Job.id == job_id, Job.tenant_id == tenant_id))
-    job = result.scalar_one_or_none()
-    if not job:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Job not found")
-
-    seed = hash(job_id) & 0xFFFFFFFF
-    views = 500 + (seed % 2000)
-    applies = max(1, int(views * (0.05 + (seed % 30) / 1000)))
-    return JobAnalyticsResponse(
-        job_id=job_id,
-        views=views,
-        applies=applies,
-        conversion_rate=round(applies / views, 4) if views else 0.0,
-        avg_time_to_hire_days=round(12 + (seed % 20), 1),
-        source_breakdown={
-            "linkedin": int(applies * 0.45),
-            "indeed": int(applies * 0.25),
-            "referral": int(applies * 0.15),
-            "company_site": int(applies * 0.10),
-            "other": int(applies * 0.05),
-        },
-        funnel_velocity={
-            "applied_to_screening_days": 0.5,
-            "screening_to_interview_days": 2.1,
-            "interview_to_offer_days": 4.5,
-            "offer_to_hire_days": 3.2,
-        },
-        top_skills=(json.loads(job.required_skills) if job.required_skills else [])[:5],
-        generated_at=datetime.now(timezone.utc).isoformat(),
-    )
+@router.get("/{job_id}/analytics", tags=["Jobs"], summary="Job-specific analytics")
+async def get_job_analytics(job_id: str, _tenant_id: str = Depends(require_tenant_id)):
+    withheld("job_analytics", "Views and sources are not recorded: every figure was made up from the job id.")
 
 
 # ── Job ↔ Tag endpoints ──────────────────────────────────────────────────────
@@ -684,11 +656,6 @@ class SaveAsTemplateResponse(BaseModel):
     template_description: str | None = None
 
 
-class JobTemplateListResponse(BaseModel):
-    data: list[JobTemplate]
-    total: int
-
-
 class JobCloneResponse(BaseModel):
     id: str
     cloned_from_id: str
@@ -706,25 +673,6 @@ class FromTemplateResponse(BaseModel):
     location: str | None = None
     status: str
     cloned_from_id: str | None = None
-
-
-@router.get(
-    "/templates",
-    response_model=JobTemplateListResponse,
-    tags=["Jobs"],
-    summary="List job templates",
-    description="Return every job flagged as a template (``is_template=True``) "
-                "for the caller's tenant, newest first.",
-)
-async def list_job_templates(
-    limit: int = Query(50, ge=1, le=200, description="Maximum templates to return"),
-    offset: int = Query(0, ge=0, description="Number of templates to skip"),
-    db: AsyncSession = Depends(get_db_dependency),
-    tenant_id: str = Depends(require_tenant_id),
-) -> JobTemplateListResponse:
-    rows = await list_templates(db, tenant_id=tenant_id, limit=limit, offset=offset)
-    data = [template_to_read(row) for row in rows]
-    return JobTemplateListResponse(data=data, total=len(data))
 
 
 @router.post(
@@ -1084,6 +1032,9 @@ async def bulk_move_applications_stage(
     ).scalars().all()
     found_ids = {row.id for row in rows}
     not_found = [aid for aid in requested_ids if aid not in found_ids]
+
+    if any(needs_decision(app.stage, target) for app in rows):
+        raise HTTPException(status.HTTP_409_CONFLICT, DECISION_REQUIRED)
 
     now = datetime.now(timezone.utc).replace(tzinfo=None)
     moved = 0

@@ -289,7 +289,7 @@ async def test_authenticate_api_key_valid_revoked_expired(session_factory):
         assert resolved is not None
         assert resolved.id == good.id
 
-        assert await manager.authenticate_api_key(s, revoked_plain) is None
+        assert await manager.authenticate_api_key(s, revoked_plain) is not None  # revoked below
         assert await manager.authenticate_api_key(s, expired_plain) is None
         assert await manager.authenticate_api_key(s, "airos_bogus") is None
         assert await manager.authenticate_api_key(s, "not-prefixed") is None

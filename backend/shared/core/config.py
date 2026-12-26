@@ -9,6 +9,24 @@ class Settings(BaseSettings):
     ENVIRONMENT: str = "development"
     API_V1_PREFIX: str = "/api/v1"
 
+    # ── Fail-closed capability gates ──────────────────────────────────────────
+    # These default to OFF. Production must opt in explicitly, and the
+    # production checks in code still refuse to enable mock AI or unisolated
+    # code execution regardless of this value.
+    LLM_ALLOW_MOCK: bool = False
+    CODE_EXECUTION_ENABLED: bool = False
+
+    # ── CENTRAL-BRAIN (AI execution) ──────────────────────────────────────────
+    # Server-side only. Never expose these to the frontend.
+    CB_ENABLED: bool = False
+    CB_PLATFORM_URL: str = ""
+    CB_PROJECT_API_KEY: str = ""
+    CB_TOOL_SIGNING_SECRET: str = ""
+    CB_REQUEST_TIMEOUT_SECONDS: float = 15.0
+    # Production stays closed until retention, isolation and a customer-class
+    # project are approved (docs/adr/0013-cross-system-retention.md).
+    CB_PERSONAL_DATA_APPROVED: bool = False
+
     SECRET_KEY: str = os.getenv("SECRET_KEY") or ""
     JWT_ALGORITHM: str = "HS256"
     JWT_ACCESS_TOKEN_EXPIRE_MINUTES: int = 30
@@ -67,10 +85,10 @@ class Settings(BaseSettings):
     EMAIL_VERIFY_TOKEN_HOURS: int = 24
     PASSWORD_RESET_TOKEN_HOURS: int = 2
 
-    # Demo seed
+    # Demo seed — off unless a development/test deployment opts in.
     DEMO_EMAIL: str = "demo@airos.io"
     DEMO_PASSWORD: str = "demo1234"
-    DEMO_ENABLED: bool = True
+    DEMO_ENABLED: bool = False
 
     # Billing / Payments (Stripe)
     STRIPE_SECRET_KEY: str = ""
@@ -83,6 +101,11 @@ class Settings(BaseSettings):
     TAX_RATE_PCT: float = 0.0  # 0% by default; set in production
 
     model_config = {"env_file": ".env", "env_file_encoding": "utf-8", "case_sensitive": True, "extra": "ignore"}
+
+    @property
+    def is_production(self) -> bool:
+        """True when this process claims to run in production."""
+        return self.ENVIRONMENT.strip().lower() in {"production", "prod"}
 
 if not os.getenv("SECRET_KEY") or len(os.getenv("SECRET_KEY", "")) < 32:
     raise ValueError("SECRET_KEY must be set and at least 32 characters")

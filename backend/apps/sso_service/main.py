@@ -43,6 +43,7 @@ from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from shared.auth.personal_tenant import new_personal_tenant_id
 from shared.audit import audit
 from shared.auth.dependencies import (
     require_authenticated_user,
@@ -50,6 +51,7 @@ from shared.auth.dependencies import (
 )
 from shared.core.config import get_settings
 from shared.core.database import get_db_dependency
+from shared.tenants.access import SUSPENDED, is_suspended
 from shared.core.models.identity import Credential, User, UserRole, UserStatus
 from shared.core.security import (
     create_access_token,
@@ -360,7 +362,7 @@ async def _find_or_create_user(
     email: str | None,
     full_name: str,
     avatar_url: str | None,
-    tenant_id: str = "default",
+    tenant_id: str | None = None,
 ) -> tuple[User, bool]:
     """Find an existing user (by email or by provider credential) or create
     a new one. Returns ``(user, is_new)``.
@@ -398,7 +400,7 @@ async def _find_or_create_user(
     safe_name = full_name or f"SSO User ({provider})"
     user = User(
         id=str(uuid.uuid4()),
-        tenant_id=tenant_id,
+        tenant_id=tenant_id or new_personal_tenant_id(),
         email=safe_email,
         full_name=safe_name,
         hashed_password=hash_password(secrets.token_urlsafe(24)),
@@ -586,7 +588,7 @@ async def provider_callback(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="State/provider mismatch",
         )
-    tenant_id = state_data.get("tenant_id") or "default"
+    tenant_id = state_data.get("tenant_id")  # absent for a first sign-in
 
     # 1) Pull the user profile (real or mock).
     if _is_mock_mode():
@@ -620,6 +622,12 @@ async def provider_callback(
         avatar_url=normalized.get("avatar_url"),
         tenant_id=tenant_id,
     )
+    if user.status != UserStatus.ACTIVE or user.deactivated_at is not None:
+        await db.rollback()
+        raise HTTPException(status_code=403, detail="This account is switched off")
+    if await is_suspended(db, user.tenant_id, user.role.value):
+        await db.rollback()
+        raise HTTPException(status_code=403, detail=SUSPENDED)
 
     # 3) Persist the access / refresh tokens on the credential (best-effort).
     expires_at: datetime | None = None

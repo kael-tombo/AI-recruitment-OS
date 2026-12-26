@@ -16,7 +16,7 @@ import json
 import logging
 from typing import Any
 
-from fastapi import Header, HTTPException, status
+from fastapi import Depends, Header, HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -52,6 +52,12 @@ async def authenticate_with_api_key(
     ``require_user``'s output, or ``None`` if the key is invalid."""
     if not x_api_key:
         return None
+    from shared.api_keys import manager
+
+    current = await manager.authenticate_api_key(db, x_api_key)
+    if current is not None:
+        return manager.to_user_dict(current)
+    # Keys made by the older /auth/api-keys routes live in their own table.
     record = await resolve_api_key(db, x_api_key)
     if not record:
         return None
@@ -73,7 +79,7 @@ async def authenticate_with_api_key(
 async def require_api_key_or_user(
     authorization: str | None = Header(default=None),
     x_api_key: str | None = Header(default=None, alias="X-API-Key"),
-    db: AsyncSession = get_db_dependency,
+    db: AsyncSession = Depends(get_db_dependency),
 ) -> dict[str, Any]:
     """FastAPI dependency that accepts either Bearer JWT or X-API-Key.
 

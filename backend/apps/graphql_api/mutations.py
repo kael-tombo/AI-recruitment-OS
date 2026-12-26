@@ -8,6 +8,7 @@ from datetime import datetime, timezone
 from typing import Optional
 
 import strawberry
+from graphql import GraphQLError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -25,9 +26,37 @@ from apps.graphql_api.types import (
     CreateApplicationInput,
     UpdateApplicationStatusInput,
 )
-from shared.core.models.candidate import Candidate
-from shared.core.models.recruitment import Job, Application
+from shared.core.models.candidate import Candidate, CandidateStatus
+from shared.core.models.recruitment import Application, ApplicationStatus, Job
 from shared.core.models.interview import Interview, InterviewStatus
+from shared.core.models.review import DECISION_REQUIRED, DECISION_STATUSES, status_needs_decision
+from shared.core.times import to_stored_utc
+from shared.tenants import QuotaExceededError, TenantManager
+
+_DECIDED_APPLICATION = {
+    ApplicationStatus.OFFER_PENDING,
+    ApplicationStatus.OFFERED,
+    ApplicationStatus.HIRED,
+    ApplicationStatus.REJECTED,
+}
+
+
+def _decision_required() -> GraphQLError:
+    return GraphQLError(DECISION_REQUIRED["message"], extensions={"code": DECISION_REQUIRED["code"]})
+
+
+async def _require_room(db: AsyncSession, tenant_id: str, resource: str) -> None:
+    try:
+        await TenantManager(db).check_quota(tenant_id, resource)
+    except QuotaExceededError as exc:
+        raise GraphQLError(exc.detail["message"], extensions={"code": exc.detail["code"]}) from exc
+
+
+def _parse(kind, value: str):
+    try:
+        return kind(value)
+    except ValueError:
+        raise GraphQLError(f"Unknown status: {value}") from None
 
 
 def _now() -> datetime:
@@ -136,6 +165,10 @@ class Mutation:
         ctx = info.context
         db: AsyncSession = ctx["db"]
         tenant_id: str = ctx["tenant_id"]
+        candidate_status = _parse(CandidateStatus, input.status or "new")
+        if candidate_status in DECISION_STATUSES:
+            raise _decision_required()
+        await _require_room(db, tenant_id, "candidates")
 
         candidate = Candidate(
             id=str(uuid.uuid4()),
@@ -146,7 +179,7 @@ class Mutation:
             location=input.location,
             linkedin_url=input.linkedin_url,
             source=input.source,
-            status=input.status or "new",
+            status=candidate_status,
             created_at=_now(),
             updated_at=_now(),
         )
@@ -175,6 +208,11 @@ class Mutation:
         if not candidate:
             return None
 
+        if input.status is not None:
+            candidate_status = _parse(CandidateStatus, input.status)
+            if await status_needs_decision(db, candidate, candidate_status):
+                raise _decision_required()
+            candidate.status = candidate_status
         if input.full_name is not None:
             candidate.full_name = input.full_name
         if input.phone is not None:
@@ -183,8 +221,6 @@ class Mutation:
             candidate.location = input.location
         if input.linkedin_url is not None:
             candidate.linkedin_url = input.linkedin_url
-        if input.status is not None:
-            candidate.status = input.status
         if input.notes is not None:
             candidate.notes = input.notes
         candidate.updated_at = _now()
@@ -204,6 +240,7 @@ class Mutation:
         db: AsyncSession = ctx["db"]
         tenant_id: str = ctx["tenant_id"]
 
+        await _require_room(db, tenant_id, "jobs")
         job = Job(
             id=str(uuid.uuid4()),
             tenant_id=tenant_id,
@@ -287,7 +324,7 @@ class Mutation:
             job_id=input.job_id,
             interview_type=input.interview_type,
             status=InterviewStatus.SCHEDULED,
-            scheduled_at=input.scheduled_at,
+            scheduled_at=to_stored_utc(input.scheduled_at) if input.scheduled_at else None,
             duration_minutes=input.duration_minutes or 60,
             interviewer_id=input.interviewer_id,
             is_ai_interview=input.is_ai_interview or False,
@@ -371,7 +408,14 @@ class Mutation:
         if not application:
             return None
 
-        application.status = input.status
+        target = _parse(ApplicationStatus, input.status)
+        stages = {ApplicationStatus(application.status), target}
+        named = {application.current_stage, input.current_stage}
+        if (stages & _DECIDED_APPLICATION and len(stages) > 1) or (
+            len(named - {None}) > 1 and named & {"offer", *_DECIDED_APPLICATION}
+        ):
+            raise _decision_required()
+        application.status = target
         if input.current_stage is not None:
             application.current_stage = input.current_stage
         application.updated_at = _now()

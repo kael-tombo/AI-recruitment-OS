@@ -1,6 +1,8 @@
 # AI-Native Recruitment Operating System (AI-ROS)
 
-An autonomous AI-native enterprise recruitment platform with multi-agent orchestration, live coding interviews, and real-time collaboration.
+A recruitment platform that links what a job needs to what a person has shown. A person makes every decision.
+
+> In development. `feature-registry.yaml` states what works today. Parts of this README describe older plans and are not claims.
 
 ---
 
@@ -74,6 +76,25 @@ docker compose down
 
 ---
 
+### Browser tests
+
+They need the API and a **test** database. Each test signs in to a synthetic
+workspace of its own; run the seed script again when they are used up.
+
+```bash
+cd backend
+python -m alembic upgrade head
+python scripts/seed_browser_tests.py ../frontend/tests/.workspaces.json
+AUTH_LOGIN_RATE_LIMIT_PER_MIN=1000 python -m uvicorn main:app --port 8000
+
+cd ../frontend
+npx playwright install chromium
+npx playwright test
+```
+
+For an app that already runs elsewhere, set `E2E_BASE_URL`, and put the same
+address in the API's `CORS_ORIGINS`.
+
 ## Access Points
 
 | Service | URL | Credentials |
@@ -125,7 +146,6 @@ docker compose down
 - **100+ API endpoints** covering all recruitment workflows
 - **Multi-agent AI system** with LangGraph orchestration
 - **Event-driven architecture** with Kafka
-- **Real-time collaboration** via WebSockets
 - **Async-first** with SQLAlchemy + asyncpg
 
 ### Frontend (Next.js/React)
@@ -179,11 +199,9 @@ docker compose down
 ### Tenants
 - `POST /api/v1/tenants/` — Create tenant
 - `GET /api/v1/tenants/{id}` — Get tenant
-- `PUT /api/v1/tenants/{id}` — Update tenant
-- `GET /api/v1/tenants/{id}/settings` — Get settings
-- `PUT /api/v1/tenants/{id}/settings` — Update settings
-- `GET /api/v1/tenants/{id}/branding` — Get branding
-- `PUT /api/v1/tenants/{id}/branding` — Update branding
+- `PUT /api/v1/tenants/{id}` — Rename a tenant; the plan and the status are operator only
+- `GET /api/v1/tenants/current` — The caller's own tenant, also `/usage` and `/limits`
+- `/settings` and `/branding` answer 501: nothing reads them
 
 ### Users
 - `GET /api/v1/users/` — List users
@@ -310,7 +328,6 @@ Full API reference: [docs/API.md](docs/API.md)
 - Fraud detection and anomaly scoring
 - GDPR/SOC2 compliance automation
 - Intelligent scheduling engine
-- Real-time WebSocket collaboration
 - Event-driven workflow automation
 - Multi-tenant isolation and RBAC
 
@@ -503,7 +520,7 @@ make clean-all             # Remove everything including images
 | Compliance | `/api/v1/compliance` | GDPR/SOC2, audit logging |
 | Billing | `/api/v1/billing` | Subscriptions, invoices, usage |
 | Search | `/api/v1/search` | Vector embeddings, similarity search |
-| WebSocket | `/api/v1/ws` | Real-time collaboration |
+| WebSocket | `/api/v1/ws` | Dashboard connection; signs in with its first message |
 | Resume Analysis | `/api/v1/resume-analysis` | Advanced resume processing |
 | Scheduling | `/api/v1/scheduling` | Interview scheduling engine |
 | Fraud Detection | `/api/v1/fraud` | Anomaly scoring |

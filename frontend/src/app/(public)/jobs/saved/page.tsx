@@ -20,7 +20,7 @@ import {
 import { useSavedJobs } from '@/lib/public-job-store';
 import {
   useLocaleStore,
-  translate,
+  translate, translator,
   formatRelativeTime,
   interpolate,
 } from '@/stores/locale-store';
@@ -57,7 +57,7 @@ function formatSalaryRange(
 
 export default function SavedJobsPage() {
   const locale = useLocaleStore((s) => s.locale);
-  const t = (key: string, fb?: string) => translate(locale, key, fb);
+  const t = translator(locale);
   const { push } = useToast();
   const { list, clear, hydrated } = useSavedJobs();
 
@@ -269,7 +269,7 @@ export default function SavedJobsPage() {
 
 function EmptyState() {
   const locale = useLocaleStore((s) => s.locale);
-  const t = (key: string, fb?: string) => translate(locale, key, fb);
+  const t = translator(locale);
   return (
     <div className="rounded-2xl border border-dashed border-gray-300 bg-white px-6 py-20 text-center dark:border-surface-700 dark:bg-surface-900">
       <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-brand-50 text-brand-600 dark:bg-brand-500/10 dark:text-brand-300">

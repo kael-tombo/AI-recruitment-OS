@@ -1,20 +1,53 @@
-"""Code execution sandbox for coding assessments."""
+"""Code execution for coding assessments.
+
+SECURITY: this class runs untrusted candidate code in a subprocess on the API
+host. That is NOT an isolation boundary. It is therefore disabled by default
+and refuses to run unless the operator explicitly enables it for a local,
+trusted development environment (``CODE_EXECUTION_ENABLED=true``). Production
+execution must use an independent, hardened runner; see
+``docs/engineering/RUNNER_SECURITY.md``.
+"""
 from __future__ import annotations
 
 import os
 import subprocess
+import sys
 import tempfile
 import time
 from typing import Any
 
+UNAVAILABLE_REASON = (
+    "Code execution is disabled. A verified isolated runner is required; "
+    "candidate code is never executed on the API host."
+)
+
+
+def resolve_execution_enabled(explicit: bool | None = None) -> bool:
+    """Return True only when execution is explicitly allowed and not production."""
+    if explicit is False:
+        return False
+    try:
+        from shared.core.config import get_settings
+
+        settings = get_settings()
+    except Exception:
+        return False
+    if getattr(settings, "is_production", False):
+        return False
+    if explicit is True:
+        return True
+    return bool(getattr(settings, "CODE_EXECUTION_ENABLED", False))
+
 
 class CodeSandbox:
-    """Execute code in a sandboxed environment."""
+    """Execute code in a subprocess. Disabled unless explicitly enabled."""
 
     SUPPORTED_LANGUAGES: dict[str, dict[str, Any]] = {
         "python": {
             "extension": ".py",
-            "command": ["python3"],
+            # sys.executable works on all platforms, including Windows where
+            # `python3` may not exist.
+            "command": [sys.executable or "python3"],
             "timeout": 10,
         },
         "javascript": {
@@ -24,6 +57,9 @@ class CodeSandbox:
         },
     }
 
+    def __init__(self, enabled: bool | None = None) -> None:
+        self.enabled = resolve_execution_enabled(enabled)
+
     def execute(
         self,
         code: str,
@@ -31,6 +67,17 @@ class CodeSandbox:
         test_cases: list[dict[str, Any]],
         timeout: int = 10,
     ) -> dict[str, Any]:
+        if not self.enabled:
+            return {
+                "status": "unavailable",
+                "error": UNAVAILABLE_REASON,
+                "reason": "code_execution_disabled",
+                "test_results": [],
+                # No test ran, so no test count is reported.
+                "total_tests": 0,
+                "passed_tests": 0,
+            }
+
         if language not in self.SUPPORTED_LANGUAGES:
             return {
                 "status": "error",

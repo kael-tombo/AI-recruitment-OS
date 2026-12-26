@@ -24,14 +24,6 @@ def _make_mock_session():
     return session
 
 
-@pytest.fixture(scope="module")
-def event_loop():
-    import asyncio
-    loop = asyncio.new_event_loop()
-    yield loop
-    loop.close()
-
-
 @pytest_asyncio.fixture(scope="module")
 async def client():
     from main import app
@@ -104,13 +96,17 @@ class TestHealth:
 # 3. CORS Headers
 # ============================================================================
 
+# The first origin the running configuration allows.
+ORIGIN = os.getenv("CORS_ORIGINS", "http://localhost:3000").split(",")[0]
+
+
 class TestCORS:
     @pytest.mark.asyncio
     async def test_cors_allows_origin(self, client: AsyncClient):
         r = await client.options(
             "/health",
             headers={
-                "Origin": "http://localhost:3000",
+                "Origin": ORIGIN,
                 "Access-Control-Request-Method": "GET",
             },
         )
@@ -118,7 +114,7 @@ class TestCORS:
 
     @pytest.mark.asyncio
     async def test_health_has_cors_headers(self, client: AsyncClient):
-        r = await client.get("/health", headers={"Origin": "http://localhost:3000"})
+        r = await client.get("/health", headers={"Origin": ORIGIN})
         assert "access-control-allow-origin" in {k.lower() for k in r.headers.keys()}
 
 
@@ -127,23 +123,12 @@ class TestCORS:
 # ============================================================================
 
 class TestRateLimiter:
-    def test_rate_limiter_allows_within_limit(self):
+    async def test_stops_at_the_limit_and_keeps_keys_apart(self):
         from shared.core.ratelimit import RateLimiter
-        rl = RateLimiter(max_requests=5, window_seconds=60)
-        for _ in range(5):
-            assert rl.is_allowed("test_key") is True
-        assert rl.is_allowed("test_key") is False
 
-    def test_rate_limiter_get_remaining(self):
-        from shared.core.ratelimit import RateLimiter
-        rl = RateLimiter(max_requests=10, window_seconds=60)
-        assert rl.get_remaining("test_key") == 10
-        rl.is_allowed("test_key")
-        assert rl.get_remaining("test_key") == 9
-
-    def test_rate_limiter_is_global_singleton(self):
-        from shared.core.ratelimit import rate_limiter
-        assert rate_limiter.max_requests == 100
+        limiter = RateLimiter("test", max_requests=2, window_seconds=60)
+        assert [(await limiter.check("a"))[0] for _ in range(3)] == [True, True, False]
+        assert (await limiter.check("b"))[0] is True
 
 
 # ============================================================================

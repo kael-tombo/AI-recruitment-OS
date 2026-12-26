@@ -1,90 +1,69 @@
-"""Integration tests for candidate service API endpoints."""
+"""The candidate endpoints of the deployed app."""
 
 from __future__ import annotations
 
 import pytest
-from httpx import AsyncClient
+import pytest_asyncio
+from httpx import ASGITransport, AsyncClient
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from shared.core.database import get_db_dependency
+from shared.core.security import create_access_token
 
 pytestmark = [pytest.mark.integration, pytest.mark.candidates]
 
-
-@pytest.mark.asyncio
-async def test_health_check(client: AsyncClient):
-    response = await client.get("/health")
-    assert response.status_code == 200
-
-
-@pytest.mark.asyncio
-async def test_create_candidate(client: AsyncClient):
-    response = await client.post(
-        "/candidates",
-        json={
-            "email": "newcandidate@test.com",
-            "full_name": "New Candidate",
-        },
-    )
-    assert response.status_code in [200, 201, 422, 501]
+CANDIDATES = "/api/v1/candidates/"
+RECRUITER = {
+    "Authorization": "Bearer "
+    + create_access_token({"sub": "r-1", "email": "r@example.com", "role": "recruiter", "tenant_id": "t-1"})
+}
 
 
-@pytest.mark.asyncio
-async def test_list_candidates(client: AsyncClient):
-    response = await client.get("/candidates")
-    assert response.status_code in [200, 501]
+@pytest_asyncio.fixture
+async def client(db_engine):
+    """The deployed app, on an empty database."""
+    from main import app
 
+    factory = async_sessionmaker(db_engine, class_=AsyncSession, expire_on_commit=False)
 
-@pytest.mark.asyncio
-async def test_list_candidates_with_limit(client: AsyncClient):
-    response = await client.get("/candidates?limit=10")
-    assert response.status_code in [200, 501]
+    async def _db():
+        async with factory() as session:
+            yield session
+            await session.commit()
+
+    app.dependency_overrides[get_db_dependency] = _db
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
+        yield ac
+    app.dependency_overrides.pop(get_db_dependency, None)
 
 
 @pytest.mark.asyncio
-async def test_get_candidate(client: AsyncClient):
-    response = await client.get("/candidates/test-candidate-id")
-    assert response.status_code in [200, 404, 501]
+async def test_candidate_from_creation_to_deletion(client: AsyncClient):
+    person = {"email": "new.candidate@example.com", "full_name": "New Candidate"}
+    created = await client.post(CANDIDATES, json=person, headers=RECRUITER)
+    assert created.status_code in (200, 201), created.text
+    url = CANDIDATES + created.json()["id"]
+
+    listed = await client.get(CANDIDATES, params={"limit": 10}, headers=RECRUITER)
+    assert [c["email"] for c in listed.json()["data"]] == [person["email"]]
+    assert (await client.post(CANDIDATES, json=person, headers=RECRUITER)).status_code == 409
+
+    updated = await client.put(url, json={"full_name": "Updated Name"}, headers=RECRUITER)
+    assert updated.status_code == 200
+    assert (await client.get(url, headers=RECRUITER)).json()["full_name"] == "Updated Name"
+
+    assert (await client.delete(url, headers=RECRUITER)).status_code in (200, 204)
+    assert (await client.get(url, headers=RECRUITER)).status_code == 404
 
 
 @pytest.mark.asyncio
-async def test_update_candidate(client: AsyncClient):
-    response = await client.put(
-        "/candidates/test-candidate-id",
-        json={"full_name": "Updated Name"},
-    )
-    assert response.status_code in [200, 404, 422, 501]
+@pytest.mark.parametrize("body", [{}, {"email": "not-email", "full_name": "Test"}])
+async def test_bad_input_is_refused(client: AsyncClient, body: dict):
+    assert (await client.post(CANDIDATES, json=body, headers=RECRUITER)).status_code == 422
 
 
 @pytest.mark.asyncio
-async def test_delete_candidate(client: AsyncClient):
-    response = await client.delete("/candidates/test-candidate-id")
-    assert response.status_code in [200, 204, 404, 501]
-
-
-@pytest.mark.asyncio
-async def test_enrich_candidate(client: AsyncClient):
-    response = await client.post("/candidates/test-candidate-id/enrich")
-    assert response.status_code in [200, 202, 404, 501]
-
-
-@pytest.mark.asyncio
-async def test_get_candidate_skills(client: AsyncClient):
-    response = await client.get("/candidates/test-candidate-id/skills")
-    assert response.status_code in [200, 404, 501]
-
-
-@pytest.mark.asyncio
-async def test_create_candidate_invalid_email(client: AsyncClient):
-    response = await client.post(
-        "/candidates",
-        json={
-            "email": "not-email",
-            "full_name": "Test",
-        },
-    )
-    assert response.status_code in [400, 422]
-
-
-@pytest.mark.asyncio
-async def test_create_candidate_missing_fields(client: AsyncClient):
-    response = await client.post("/candidates", json={})
-    assert response.status_code == 422
+async def test_unknown_candidates_are_not_found(client: AsyncClient):
+    for method, path in (("GET", ""), ("DELETE", ""), ("GET", "/skills")):
+        resp = await client.request(method, f"{CANDIDATES}unknown{path}", headers=RECRUITER)
+        assert resp.status_code == 404, (method, path, resp.text)

@@ -83,7 +83,7 @@ class TestUserModel:
         assert req.email == "user@test.com"
 
     def test_register_request(self):
-        req = RegisterRequest(email="user@test.com", full_name="User", password="pass123")
+        req = RegisterRequest(email="user@test.com", full_name="User", password="Passw0rd!")
         assert req.role == UserRole.CANDIDATE
 
 

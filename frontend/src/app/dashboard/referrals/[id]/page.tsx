@@ -29,7 +29,7 @@ import {
   SelectField,
 } from '@/components';
 import type { TimelineItem } from '@/components';
-import { useLocaleStore, translate, formatDate } from '@/stores/locale-store';
+import { useLocaleStore, translator, formatDate } from '@/stores/locale-store';
 import type { ReferralTypes } from '@/services/api/types';
 
 const STATUS_VARIANT: Record<string, 'info' | 'warning' | 'success' | 'default' | 'danger' | 'purple'> = {
@@ -57,7 +57,7 @@ export default function ReferralDetailPage() {
   const router = useRouter();
   const referralId = params.id as string;
   const locale = useLocaleStore((s) => s.locale);
-  const t = (key: string, fb?: string) => translate(locale, key, fb);
+  const t = translator(locale);
   const { push: showToast } = useToast();
 
   const [referral, setReferral] = useState<ReferralTypes.Referral | null>(null);

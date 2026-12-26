@@ -23,6 +23,7 @@ from shared.core.validation import ValidationMiddleware
 from shared.metrics import MetricsMiddleware
 from shared.middleware.cache_headers import CacheHeadersMiddleware
 from shared.middleware.compression import CompressionMiddleware
+from shared.middleware.default_deny import DefaultDenyMiddleware
 from shared.middleware.rate_limit import RateLimitMiddleware, rate_limit_router
 from shared.middleware.versioning import APIVersioningMiddleware
 from shared.security.headers import SecurityHeadersMiddleware
@@ -49,19 +50,25 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
         await init_mw_limiters()
     except Exception as exc:
         logger.warning("Middleware rate limiter init on startup failed: %s", exc)
-    # Seed the demo account (idempotent, non-fatal on failure).
-    try:
-        from apps.auth_service.main import seed_demo_on_startup
-        await seed_demo_on_startup()
-    except Exception as exc:
-        logger.warning("Demo seed on startup failed: %s", exc)
-    # Seed billing (demo Pro plan + coupons). Idempotent and non-fatal.
-    try:
-        from apps.billing_service.main import seed_billing_on_startup_async
-        await seed_billing_on_startup_async()
-    except Exception as exc:
-        logger.warning("Billing seed on startup failed: %s", exc)
+    # Demo data is test/development only. It must never be seeded in production.
+    if settings.DEMO_ENABLED and not settings.is_production:
+        try:
+            from apps.auth_service.main import seed_demo_on_startup
+            await seed_demo_on_startup()
+        except Exception as exc:
+            logger.warning("Demo seed on startup failed: %s", exc)
+        # Seed billing (demo Pro plan + coupons). Idempotent and non-fatal.
+        try:
+            from apps.billing_service.main import seed_billing_on_startup_async
+            await seed_billing_on_startup_async()
+        except Exception as exc:
+            logger.warning("Billing seed on startup failed: %s", exc)
+    else:
+        logger.info("Demo seeding skipped (DEMO_ENABLED=%s, production=%s)", settings.DEMO_ENABLED, settings.is_production)
+    from shared.brain.reconciler import start_reconciler, stop_reconciler
+    reconciler = start_reconciler()
     yield
+    await stop_reconciler(reconciler)
     print("Shutting down...")
 
 
@@ -136,13 +143,15 @@ app.add_middleware(CacheHeadersMiddleware)
 app.add_middleware(CompressionMiddleware)
 app.add_middleware(RateLimitMiddleware)
 app.add_middleware(SecurityHeadersMiddleware)
+# Inside CORS so that a 401 still carries CORS headers; outside everything else.
+app.add_middleware(DefaultDenyMiddleware, production=settings.is_production)
 origins = os.getenv("CORS_ORIGINS", "http://localhost:3000,http://localhost:3001").split(",")
 
 app.add_middleware(
     CORSMiddleware,
     allow_origins=origins,
     allow_credentials=True,
-    allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allow_headers=["Authorization", "Content-Type", "X-Tenant-ID", "X-CSRF-Token"],
 )
 
@@ -163,6 +172,8 @@ async def airos_exception_handler(request: Request, exc: AIROSException):
 async def health_check():
     checks = await health_checker.check_all()
     overall_status = "healthy" if all(c["status"] == "healthy" for c in checks.values()) else "degraded"
+    if settings.is_production:  # public route: error texts name hosts and versions
+        checks = {name: {"status": check["status"]} for name, check in checks.items()}
     return {
         "status": overall_status,
         "version": settings.APP_VERSION,
@@ -241,8 +252,15 @@ app.openapi = custom_openapi
 # --- Import Routers ---
 # We import each router inside a try/except so missing services don't crash the app
 
+# Without these the product is unusable or unsafe, so a broken import must stop
+# the process. The auth router once disappeared behind a missing dependency while
+# the API kept answering "healthy".
+CRITICAL_ROUTERS = frozenset({"apps.auth_service.main", "apps.resume_service.main", "apps.brain_service.main"})
+SKIPPED_ROUTERS: dict[str, str] = {}
+
+
 def include_router_safe(app: FastAPI, module_path: str, attr: str, prefix: str, tags: list[str]):
-    """Safely import and include a router."""
+    """Include a router. In production, or for a critical router, failure is fatal."""
     try:
         import importlib
         module = importlib.import_module(module_path)
@@ -250,7 +268,10 @@ def include_router_safe(app: FastAPI, module_path: str, attr: str, prefix: str, 
         app.include_router(router, prefix=prefix, tags=tags)
         print(f"  Loaded: {prefix}")
     except Exception as e:
-        print(f"  Skipped: {prefix} ({e})")
+        if settings.is_production or module_path in CRITICAL_ROUTERS:
+            raise RuntimeError(f"Router {module_path} failed to load") from e
+        SKIPPED_ROUTERS[module_path] = str(e)
+        logger.error("Router %s skipped: %s", module_path, e)
 
 print("Loading routers...")
 include_router_safe(app, "apps.auth_service.main", "router", "/api/v1/auth", ["Auth"])
@@ -260,7 +281,12 @@ include_router_safe(app, "apps.user_service.main", "router", "/api/v1/users", ["
 include_router_safe(app, "apps.candidate_service.main", "router", "/api/v1/candidates", ["Candidates"])
 include_router_safe(app, "apps.candidate_service.main", "jobs_scoring_router", "/api/v1/jobs", ["Jobs", "Candidates"])
 include_router_safe(app, "apps.resume_service.main", "router", "/api/v1/resumes", ["Resumes"])
+include_router_safe(app, "apps.brain_service.main", "router", "/api/v1/brain", ["AI"])
 include_router_safe(app, "apps.job_service.main", "router", "/api/v1/jobs", ["Jobs"])
+include_router_safe(app, "apps.review_service.main", "router", "/api/v1/reviews", ["Reviews"])
+include_router_safe(app, "apps.decision_letter_service.main", "router", "/api/v1/decision-letters", ["Decision letters"])
+include_router_safe(app, "apps.interview_guide_service.main", "router", "/api/v1/interview-guides", ["Interview guides"])
+include_router_safe(app, "apps.share_service.main", "router", "/api/v1/shares", ["Shares"])
 include_router_safe(app, "apps.tag_service.main", "router", "/api/v1/tags", ["Tags"])
 include_router_safe(app, "apps.interview_service.main", "router", "/api/v1/interviews", ["Interviews"])
 include_router_safe(app, "apps.ppe_service.main", "router", "/api/v1/ppe", ["PPE"])
@@ -302,6 +328,7 @@ include_router_safe(app, "apps.health_service.main", "router", "/api/v1/health",
 include_router_safe(app, "apps.activity_service.main", "router", "/api/v1/activity", ["Activity"])
 include_router_safe(app, "apps.onboarding_service.main", "router", "/api/v1/onboarding", ["Onboarding"])
 include_router_safe(app, "apps.support_service.main", "router", "/api/v1/support", ["Support"])
+include_router_safe(app, "apps.contact_service.main", "router", "/api/v1/contact", ["Contact"])
 include_router_safe(app, "apps.batch_service.main", "router", "/api/v1", ["Batch"])
 include_router_safe(app, "apps.bulk_service.main", "router", "/api/v1/bulk", ["Bulk Operations"])
 include_router_safe(app, "apps.jobs_status_service.main", "router", "/api/v1/background-jobs", ["Background Jobs"])

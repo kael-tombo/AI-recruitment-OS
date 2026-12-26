@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { Eye, ArrowRightLeft, User, Briefcase, DollarSign } from 'lucide-react';
 import { Badge, Button } from '@/components';
-import { useLocaleStore, translate, formatDate } from '@/stores/locale-store';
+import { useLocaleStore, translator, formatDate } from '@/stores/locale-store';
 import type { ReferralTypes } from '@/services/api/types';
 
 const STATUS_VARIANT: Record<string, 'info' | 'warning' | 'success' | 'default' | 'danger' | 'purple'> = {
@@ -24,7 +24,7 @@ interface ReferralCardProps {
 
 export function ReferralCard({ referral, onUpdateStatus }: ReferralCardProps) {
   const locale = useLocaleStore((s) => s.locale);
-  const t = (key: string, fb?: string) => translate(locale, key, fb);
+  const t = translator(locale);
 
   const rewardSymbol = referral.reward_currency === 'EUR' ? '€' : referral.reward_currency === 'GBP' ? '£' : '$';
 

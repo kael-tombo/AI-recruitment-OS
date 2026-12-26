@@ -6,6 +6,12 @@ from typing import Any
 
 from fastapi import APIRouter
 from pydantic import BaseModel, Field
+from shared.core.withheld import withheld
+
+_WITHHELD_CAPABILITY = "fraud_detection"
+_WITHHELD_REASON = (
+    "Every candidate was declared legitimate without any check. It returned invented results and is withheld until a real implementation exists."
+)
 
 
 # ── In-Memory Store ─────────────────────────────────────────────────────────────
@@ -46,22 +52,7 @@ async def health():
 
 @router.post("/analyze", tags=["Fraud Detection"], summary="Analyze candidate for fraud indicators")
 async def analyze_candidate(data: FraudAnalyzeRequest):
-    analysis_id = f"fd_{uuid.uuid4().hex[:12]}"
-    result = {
-        "id": analysis_id,
-        "candidate_id": data.candidate_id,
-        "risk_score": 0.15,
-        "risk_level": "low",
-        "signals": [
-            {"type": "resume_consistency", "score": 0.92, "description": "Resume is consistent across sections"},
-            {"type": "experience_verification", "score": 0.88, "description": "Work history appears verifiable"},
-            {"type": "skill_claim_validation", "score": 0.85, "description": "Skills match job requirements"},
-        ],
-        "flags": [],
-        "recommendation": "No fraud indicators detected. Candidate appears legitimate.",
-    }
-    _fraud_analyses[analysis_id] = result
-    return result
+    withheld(_WITHHELD_CAPABILITY, _WITHHELD_REASON)
 
 
 @router.get("/patterns", tags=["Fraud Detection"], summary="List known fraud patterns")

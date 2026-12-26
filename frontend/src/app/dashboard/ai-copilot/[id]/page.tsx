@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { use, useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import Link from 'next/link';
 import {
   ArrowLeft,
@@ -33,7 +33,7 @@ import {
   Markdown,
   useToast,
 } from '@/components';
-import { useLocaleStore, translate, formatDate, formatRelativeTime } from '@/stores/locale-store';
+import { useLocaleStore, translator, formatDate, formatRelativeTime } from '@/stores/locale-store';
 
 function extractMessagesFromTask(task: any, taskResult: any): Array<{
   role: 'user' | 'assistant';
@@ -176,9 +176,10 @@ function buildMarkdownExport(task: any, taskResult: any, messages: any[]): strin
   return lines.join('\n');
 }
 
-export default function AICopilotConversationDetailPage({ params }: { params: { id: string } }) {
+export default function AICopilotConversationDetailPage(props: { params: Promise<{ id: string }> }) {
+  const params = use(props.params);
   const locale = useLocaleStore((s) => s.locale);
-  const t = (key: string, fb?: string) => translate(locale, key, fb);
+  const t = translator(locale);
   const [task, setTask] = useState<any | null>(null);
   const [taskResult, setTaskResult] = useState<any | null>(null);
   const [loading, setLoading] = useState(true);

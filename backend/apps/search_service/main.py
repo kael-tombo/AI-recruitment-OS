@@ -1,7 +1,6 @@
 """Search Service — Cross-resource global search with autocomplete.
 
-Federates over the in-memory indexes maintained by the ``vector_search_service``
-for candidates / jobs and adds an in-memory index for interviews. Provides:
+Searches the caller's own candidates, jobs and interviews in the database. Provides:
 
 * Multi-field text search (name, email, skills, location, title, …)
 * Fuzzy matching (typo tolerance) via :class:`difflib.SequenceMatcher`
@@ -9,22 +8,29 @@ for candidates / jobs and adds an in-memory index for interviews. Provides:
 * Search analytics — popular queries and zero-result queries
 * Autocomplete suggestions with prefix and fuzzy fallback
 
-All persistence is in-memory (per-process) but indexed through the SQLModel
-``SearchHistory`` definition so it can be promoted to a real table by
-swapping the storage helper.
+Search history and analytics are kept in memory, per process.
 """
 from __future__ import annotations
 
 import difflib
+import json
 import time
 from collections import Counter, defaultdict
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any, Iterable, Literal, Optional
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Query
+from fastapi import APIRouter, Depends, Header, Query
 from pydantic import BaseModel, Field
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from shared.auth import require_tenant_id
+from shared.auth.dependencies import require_member
+from shared.core.database import get_db_dependency
+from shared.core.models.candidate import Candidate
+from shared.core.models.interview import Interview
+from shared.core.models.recruitment import Job
 from shared.core.models.search import (
     NoResultsQueryItem,
     NoResultsResponse,
@@ -32,34 +38,85 @@ from shared.core.models.search import (
     PopularQueryItem,
     RecentSearchesResponse,
     SearchAnalyticsResponse,
-    SearchHistory,
     SearchHistoryRead,
 )
 
 
-# Reuse the vector_search store so any data added there is searchable here.
-try:
-    from apps.vector_search_service.main import (
-        _candidate_index,
-        _job_index,
-        _cosine_similarity,
-    )
-except Exception:  # pragma: no cover
-    _candidate_index: list[dict[str, Any]] = []
-    _job_index: list[dict[str, Any]] = []
+# ── Records ────────────────────────────────────────────────────────────────────
 
-    def _cosine_similarity(a, b):
-        return 0.0
+# Newest records first. Matching runs in Python, so one search reads at most this many of each kind.
+MAX_RECORDS = 2000
+
+
+@dataclass
+class SearchIndex:
+    candidates: list[dict[str, Any]] = field(default_factory=list)
+    jobs: list[dict[str, Any]] = field(default_factory=list)
+    interviews: list[dict[str, Any]] = field(default_factory=list)
+
+
+def _names(raw: str | None) -> list[str]:
+    try:
+        value = json.loads(raw or "[]")
+    except ValueError:
+        return []
+    return [str(item) for item in value] if isinstance(value, list) else []
+
+
+async def load_index(db: AsyncSession, tenant_id: str) -> SearchIndex:
+    """This workspace's own records, and nobody else's."""
+
+    async def rows(model: Any) -> list[Any]:
+        query = select(model).where(model.tenant_id == tenant_id).order_by(model.created_at.desc()).limit(MAX_RECORDS)
+        return list((await db.execute(query)).scalars())
+
+    candidates, jobs, interviews = await rows(Candidate), await rows(Job), await rows(Interview)
+    people = {c.id: c.full_name for c in candidates}
+    titles = {j.id: j.title for j in jobs}
+    return SearchIndex(
+        candidates=[
+            {
+                "candidate_id": c.id,
+                "name": c.full_name,
+                "email": c.email,
+                "location": c.location or "",
+                "skills": c.tag_list(),
+            }
+            for c in candidates
+        ],
+        jobs=[
+            {
+                "job_id": j.id,
+                "title": j.title,
+                "description": j.description,
+                "location": j.location or "",
+                "department": j.department or "",
+                "required_skills": _names(j.required_skills),
+                "preferred_skills": _names(j.preferred_skills),
+            }
+            for j in jobs
+        ],
+        interviews=[
+            {
+                "interview_id": i.id,
+                "title": " — ".join(filter(None, (titles.get(i.job_id), people.get(i.candidate_id)))),
+                "type": i.interview_type,
+                "status": i.status.value,
+            }
+            for i in interviews
+        ],
+    )
+
+
+async def search_index(
+    db: AsyncSession = Depends(get_db_dependency),
+    tenant_id: str = Depends(require_tenant_id),
+    _member: dict = Depends(require_member),
+) -> SearchIndex:
+    return await load_index(db, tenant_id)
 
 
 # ── In-Memory Store ────────────────────────────────────────────────────────────
-
-# Interview records don't live in the vector service, so we keep our own index.
-_interview_index: list[dict[str, Any]] = [
-    {"interview_id": "i1", "title": "Senior Backend Engineer — John Smith", "type": "technical", "status": "scheduled", "tenant_id": "*"},
-    {"interview_id": "i2", "title": "Platform Engineer — Sarah Chen", "type": "system_design", "status": "completed", "tenant_id": "*"},
-    {"interview_id": "i3", "title": "Frontend Lead — Alex Rivera", "type": "behavioral", "status": "scheduled", "tenant_id": "*"},
-]
 
 # Per-tenant + per-user recent search history (in-memory mirror of
 # ``SearchHistory`` rows).  Keyed by ``(tenant_id, user_id)``.
@@ -252,16 +309,11 @@ def _interview_field_specs(it: dict[str, Any]) -> list[tuple[str, str]]:
 
 
 def _candidate_results(
-    query: str, limit: int, tenant_id: Optional[str] = None
+    query: str, limit: int, records: list[dict[str, Any]]
 ) -> list[SearchResult]:
     results: list[SearchResult] = []
     query_lc = query.lower().strip()
-    for c in _candidate_index:
-        # Optional tenant filter (the in-memory indexes don't always carry
-        # a tenant id — when missing we still include the record so the
-        # service stays useful in single-tenant deployments).
-        if tenant_id and c.get("tenant_id") and c.get("tenant_id") != tenant_id:
-            continue
+    for c in records:
         scored = _search_record(c, query_lc, _candidate_field_specs(c))
         if not scored:
             continue
@@ -284,13 +336,11 @@ def _candidate_results(
 
 
 def _job_results(
-    query: str, limit: int, tenant_id: Optional[str] = None
+    query: str, limit: int, records: list[dict[str, Any]]
 ) -> list[SearchResult]:
     results: list[SearchResult] = []
     query_lc = query.lower().strip()
-    for j in _job_index:
-        if tenant_id and j.get("tenant_id") and j.get("tenant_id") != tenant_id:
-            continue
+    for j in records:
         scored = _search_record(j, query_lc, _job_field_specs(j))
         if not scored:
             continue
@@ -312,13 +362,11 @@ def _job_results(
 
 
 def _interview_results(
-    query: str, limit: int, tenant_id: Optional[str] = None
+    query: str, limit: int, records: list[dict[str, Any]]
 ) -> list[SearchResult]:
     results: list[SearchResult] = []
     query_lc = query.lower().strip()
-    for it in _interview_index:
-        if tenant_id and it.get("tenant_id") and it.get("tenant_id") not in (tenant_id, "*"):
-            continue
+    for it in records:
         scored = _search_record(it, query_lc, _interview_field_specs(it))
         if not scored:
             continue
@@ -367,27 +415,27 @@ def _record_analytics(tenant_id: str, query: str, result_count: int) -> None:
         _zero_result_count[tenant_id] += 1
 
 
-def _suggestion_candidates() -> list[SuggestionItem]:
+def _suggestion_candidates(index: SearchIndex) -> list[SuggestionItem]:
     items: list[SuggestionItem] = []
-    for c in _candidate_index:
+    for c in index.candidates:
         items.append(SuggestionItem(text=c.get("name", ""), type="candidate", id=c.get("candidate_id")))
         for s in c.get("skills", []) or []:
             items.append(SuggestionItem(text=s, type="skill"))
-    for j in _job_index:
+    for j in index.jobs:
         items.append(SuggestionItem(text=j.get("title", ""), type="job", id=j.get("job_id")))
-    for it in _interview_index:
+    for it in index.interviews:
         items.append(SuggestionItem(text=it.get("title", ""), type="interview", id=it.get("interview_id")))
     return items
 
 
-def _suggest(query: str, limit: int) -> tuple[list[SuggestionItem], bool]:
+def _suggest(query: str, limit: int, index: SearchIndex) -> tuple[list[SuggestionItem], bool]:
     """Build suggestion list for ``query``.
 
     Returns ``(items, used_fuzzy)``.  Used-fuzzy is True when at least one
     suggestion was a fuzzy (non-prefix / non-substring) match.
     """
     q = query.lower().strip()
-    items = _suggestion_candidates()
+    items = _suggestion_candidates(index)
     scored: list[tuple[float, SuggestionItem, bool]] = []
     seen: set[tuple[str, str]] = set()
     for item in items:
@@ -432,13 +480,7 @@ router = APIRouter()
 
 @router.get("/health", response_model=HealthResponse, tags=["Search"])
 async def health() -> HealthResponse:
-    return HealthResponse(
-        indexes={
-            "candidates": len(_candidate_index),
-            "jobs": len(_job_index),
-            "interviews": len(_interview_index),
-        },
-    )
+    return HealthResponse()
 
 
 @router.get("/", response_model=SearchResponse, tags=["Search"], summary="Global search")
@@ -449,17 +491,18 @@ async def global_search(
     offset: int = Query(0, ge=0),
     fuzzy: bool = Query(True, description="Enable typo-tolerant fuzzy matching"),
     tenant_id: str = Depends(require_tenant_id),
+    index: SearchIndex = Depends(search_index),
     authorization: Optional[str] = Header(None),
     x_user_id: Optional[str] = Header(None, alias="X-User-ID"),
 ):
     start = time.perf_counter()
     grouped = GroupedResults()
     if type in ("candidates", "all"):
-        grouped.candidates = _candidate_results(q, limit + offset, tenant_id) if fuzzy else _candidate_results(q, limit + offset, tenant_id)
+        grouped.candidates = _candidate_results(q, limit + offset, index.candidates)
     if type in ("jobs", "all"):
-        grouped.jobs = _job_results(q, limit + offset, tenant_id) if fuzzy else _job_results(q, limit + offset, tenant_id)
+        grouped.jobs = _job_results(q, limit + offset, index.jobs)
     if type in ("interviews", "all"):
-        grouped.interviews = _interview_results(q, limit + offset, tenant_id) if fuzzy else _interview_results(q, limit + offset, tenant_id)
+        grouped.interviews = _interview_results(q, limit + offset, index.interviews)
 
     flat = grouped.candidates + grouped.jobs + grouped.interviews
     flat.sort(key=lambda r: r.score, reverse=True)
@@ -487,11 +530,9 @@ async def suggest(
     limit: int = Query(10, ge=1, le=25),
     fuzzy: bool = Query(True, description="Enable typo-tolerant fuzzy matching"),
     tenant_id: str = Depends(require_tenant_id),
+    index: SearchIndex = Depends(search_index),
 ):
-    items, used_fuzzy = _suggest(q, limit)
-    if not items and fuzzy:
-        # Force a fuzzy pass even if no prefix/substring was found.
-        items, used_fuzzy = _suggest(q, limit)
+    items, used_fuzzy = _suggest(q, limit, index)
     return SuggestResponse(query=q, suggestions=items, fuzzy=used_fuzzy)
 
 

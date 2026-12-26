@@ -30,6 +30,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from shared.core.models.audit_log import AuditLog
 from shared.core.models.candidate_activity import CandidateActivity
+from shared.core.models.claim_share import ClaimShare, ClaimShareView
 from shared.core.models.compliance import ConsentRecord
 from shared.core.models.identity import APIKey, Credential, Session, User, UserStatus
 from shared.core.models.notification import Notification
@@ -37,7 +38,9 @@ from shared.core.models.notification_preference import (
     NotificationChannel,
     NotificationPreference,
 )
+from shared.core.models.resume_intelligence import ResumeClaim, ResumeDocument
 from shared.core.models.search import SearchHistory
+from shared.resume_intelligence.service import erase_document
 
 
 logger = logging.getLogger("gdpr.engine")
@@ -166,6 +169,18 @@ async def export_user_data(
         )
     )
 
+    resumes = await _all(
+        select(ResumeDocument).where(
+            ResumeDocument.owner_user_id == user_id, ResumeDocument.tenant_id == tenant_id
+        )
+    )
+    claims = await _all(
+        select(ResumeClaim).where(ResumeClaim.owner_user_id == user_id, ResumeClaim.tenant_id == tenant_id)
+    )
+    shares = await _all(
+        select(ClaimShare).where(ClaimShare.owner_user_id == user_id, ClaimShare.tenant_id == tenant_id)
+    )
+
     sensitive_user_excludes = ("hashed_password", "mfa_secret", "totp_secret", "backup_codes")
     sensitive_session_excludes = ("refresh_token_hash",)
     sensitive_apikey_excludes = ("key_hash",)
@@ -192,7 +207,31 @@ async def export_user_data(
         "audit_log": [_serialize_row(a) for a in audit_rows],
         "candidate_activities": [_serialize_row(c) for c in cand_acts],
         "consent_records": [_serialize_row(c) for c in consents],
+        # The text is included; the original file can be large and is left out.
+        "resumes": [_serialize_row(d, exclude=("content",)) for d in resumes],
+        "resume_claims": [_serialize_row(c) for c in claims],
+        "claim_shares": [_serialize_row(s, exclude=("code_hash",)) for s in shares],
     }
+
+
+async def _erase_resumes_and_shares(db: AsyncSession, user_id: str, tenant_id: str) -> None:
+    """Resumes, claims, shares, and this person's name in other people's lists of readers.
+
+    Copies in CENTRAL-BRAIN are recorded as erasure obligations.
+    """
+    mine = select(ClaimShare.id).where(ClaimShare.owner_user_id == user_id, ClaimShare.tenant_id == tenant_id)
+    documents = select(ResumeDocument.id).where(
+        ResumeDocument.owner_user_id == user_id, ResumeDocument.tenant_id == tenant_id
+    )
+    for document_id in list((await db.execute(documents)).scalars()):
+        await erase_document(db, None, document_id, tenant_id)
+    await db.execute(delete(ClaimShareView).where(ClaimShareView.share_id.in_(mine)))
+    await db.execute(delete(ClaimShare).where(ClaimShare.owner_user_id == user_id, ClaimShare.tenant_id == tenant_id))
+    await db.execute(
+        update(ClaimShareView)
+        .where(ClaimShareView.viewer_user_id == user_id, ClaimShareView.viewer_tenant_id == tenant_id)
+        .values(viewer_user_id="deleted", viewer_name="Deleted account")
+    )
 
 
 async def anonymize_user(
@@ -219,6 +258,7 @@ async def anonymize_user(
     * ``status``         → ``INACTIVE``
     * ``deactivated_at`` → now
     * notification channels: ``address`` → SHA-256 hash of original
+    * resumes, claims and shares → deleted
     """
     user = await _load_user(db, user_id, tenant_id)
     if user is None:
@@ -270,6 +310,8 @@ async def anonymize_user(
         .values(revoked_at=now)
     )
 
+    await _erase_resumes_and_shares(db, user_id, tenant_id)
+
     await db.flush()
     return True
 
@@ -292,7 +334,8 @@ async def delete_user_data(
     5. Audit log rows are NOT deleted — instead the ``user_id`` field is
        set to ``NULL`` so the audit trail survives erasure (a regulatory
        requirement that overrides Art. 17 for security-relevant logs).
-    6. Finally, the ``User`` row itself.
+    6. Resumes with their claims, and shares with their list of readers.
+    7. Finally, the ``User`` row itself.
     """
     user = await _load_user(db, user_id, tenant_id)
     if user is None:
@@ -351,6 +394,8 @@ async def delete_user_data(
         .where(AuditLog.user_id == user_id, AuditLog.tenant_id == tenant_id)
         .values(user_id=None)
     )
+
+    await _erase_resumes_and_shares(db, user_id, tenant_id)
 
     await db.delete(user)
     await db.flush()

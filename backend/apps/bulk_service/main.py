@@ -36,8 +36,15 @@ from shared.bulk.operations import (
     start_bulk_operation,
 )
 from shared.core.database import get_db_dependency
+from shared.core.models.application import Application
 from shared.core.models.candidate import Candidate, CandidateStatus
 from shared.core.models.recruitment import Job, JobStatus
+from shared.core.models.review import (
+    DECISION_REQUIRED,
+    DECISION_STATUSES,
+    erase_applications,
+    status_needs_decision,
+)
 
 
 logger = logging.getLogger("airos.bulk")
@@ -62,7 +69,7 @@ class BulkIdsRequest(BaseModel):
 
 class BulkUpdateStatusRequest(BaseModel):
     ids: list[str] = Field(..., min_length=1, max_length=MAX_ITEMS)
-    status: str = Field(..., description="new | contacted | screening | interviewing | offer | hired | rejected | withdrawn")
+    status: str = Field(..., description="new | contacted | screening | interviewing | withdrawn")
 
 
 class BulkAddTagRequest(BaseModel):
@@ -143,6 +150,7 @@ async def _delete_candidate(item: dict[str, Any], db: AsyncSession) -> None:
         # the id belongs to another tenant.  The error will be recorded by
         # the bulk_apply_async wrapper.
         raise LookupError(f"candidate {candidate_id} not found in tenant")
+    await erase_applications(db, tenant_id, Application.candidate_id == candidate_id)
     await db.delete(candidate)
     await db.flush()
 
@@ -159,6 +167,8 @@ async def _update_candidate_status(item: dict[str, Any], db: AsyncSession) -> No
     candidate = result.scalar_one_or_none()
     if candidate is None:
         raise LookupError(f"candidate {candidate_id} not found in tenant")
+    if await status_needs_decision(db, candidate, target_status):
+        raise ValueError(DECISION_REQUIRED["message"])
     candidate.status = CandidateStatus(target_status)
     candidate.updated_at = datetime.now(timezone.utc).replace(tzinfo=None)
     db.add(candidate)
@@ -326,13 +336,15 @@ async def bulk_update_candidate_status(
     user: dict = Depends(require_member),
 ) -> BulkOperationAccepted:
     try:
-        CandidateStatus(payload.status)
+        target = CandidateStatus(payload.status)
     except ValueError as exc:
         valid = ", ".join(s.value for s in CandidateStatus)
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=f"invalid status '{payload.status}' (valid: {valid})",
         ) from exc
+    if target in DECISION_STATUSES:
+        raise HTTPException(status.HTTP_409_CONFLICT, DECISION_REQUIRED)
 
     items = [
         {"candidate_id": cid, "tenant_id": tenant_id, "status": payload.status}

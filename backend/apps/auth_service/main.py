@@ -34,6 +34,8 @@ from jose import JWTError, jwt
 
 from shared.core.config import get_settings
 from shared.core.database import get_db_dependency
+from shared.auth.personal_tenant import new_personal_tenant_id
+from shared.tenants.access import SUSPENDED, is_suspended
 from shared.core.models.identity import User, UserRole, UserStatus, Session, APIKey
 from shared.core.security import (
     hash_password,
@@ -45,6 +47,7 @@ from shared.core.security import (
     hash_api_key,
 )
 from shared.audit import audit
+from shared.auth.dependencies import require_admin
 from shared.auth.mfa import (
     generate_backup_codes,
     generate_secret,
@@ -107,11 +110,7 @@ class RegisterRequest(BaseModel):
     email: EmailStr = Field(..., description="User email address", examples=["user@acme.com"])
     full_name: str = Field(..., min_length=1, max_length=255, description="Full name", examples=["Jane Recruiter"])
     password: str = Field(..., min_length=8, max_length=128, description="Password (min 8 chars, must include uppercase, lowercase, digit, special char)", examples=["SecureP@ss123"])
-    role: str = Field(default="candidate", description="User role", examples=["candidate"])
-    bypass_password_complexity: bool = Field(
-        default=False,
-        description="Internal: skip complexity rules (for the demo account only).",
-    )
+    role: str = Field(default="candidate", description="Only candidate. Staff accounts are created by an operator.", examples=["candidate"])
 
     @field_validator("email")
     @classmethod
@@ -125,9 +124,8 @@ class RegisterRequest(BaseModel):
 
     @field_validator("password")
     @classmethod
-    def validate_password(cls, v: str, info) -> str:
-        bypass = bool(info.data.get("bypass_password_complexity", False))
-        return _validate_password_complexity(v, bypass=bypass)
+    def validate_password(cls, v: str) -> str:
+        return _validate_password_complexity(v)
 
     model_config = {"json_schema_extra": {"examples": [
         {"email": "user@acme.com", "full_name": "Jane Recruiter", "password": "SecureP@ss123", "role": "candidate"}
@@ -365,11 +363,13 @@ async def register(
             detail="Too many registration attempts. Please try again later.",
         )
 
-    # Map role string to enum
-    try:
-        role = UserRole(data.role)
-    except ValueError:
-        role = UserRole.CANDIDATE
+    # Anyone on the internet can call this route, so the caller never picks a
+    # role that reads other people's data.
+    if data.role != UserRole.CANDIDATE.value:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Sign-up creates candidate accounts only. Contact us for an employer account.",
+        )
 
     # Pre-check: if a user with this email already exists, fail fast. The
     # insert below also relies on a unique index on the email column to
@@ -387,9 +387,9 @@ async def register(
         email=data.email,
         full_name=data.full_name,
         hashed_password=hash_password(data.password),
-        role=role,
+        role=UserRole.CANDIDATE,
         status=UserStatus.ACTIVE,
-        tenant_id="default",
+        tenant_id=new_personal_tenant_id(),
         email_verified=False,
         is_demo=False,
     )
@@ -542,6 +542,8 @@ async def login(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Account is deactivated",
         )
+    if await is_suspended(db, user.tenant_id, user.role.value):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=SUSPENDED)
 
     # Reset failed attempts on success
     record_successful_login(user)
@@ -637,6 +639,9 @@ async def refresh(data: RefreshRequest, db: AsyncSession = Depends(get_db_depend
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="User not found or inactive",
         )
+    # 401 ends the session in the browser; signing in again then says why.
+    if await is_suspended(db, user.tenant_id, user.role.value):
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=SUSPENDED["message"])
 
     refresh_hash = hashlib.sha256(data.refresh_token.encode()).hexdigest()
     session_result = await db.execute(
@@ -722,6 +727,9 @@ async def refresh_rotation(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="User not found or inactive",
         )
+    # 401 ends the session in the browser; signing in again then says why.
+    if await is_suspended(db, user.tenant_id, user.role.value):
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=SUSPENDED["message"])
 
     refresh_hash = hashlib.sha256(data.refresh_token.encode()).hexdigest()
     session_result = await db.execute(
@@ -794,20 +802,22 @@ async def refresh_rotation(
     description="Invalidate the current session and refresh token. Optionally revoke all sessions.",
 )
 async def logout(
-    data: RefreshRequest,
+    data: RefreshRequest | None = None,
     revoke_all: bool = False,
     authorization: str | None = Header(None),
     db: AsyncSession = Depends(get_db_dependency),
 ):
     # Revoke the specific session matching the supplied refresh token
-    refresh_hash = hashlib.sha256(data.refresh_token.encode()).hexdigest()
-    result = await db.execute(
-        select(Session).where(Session.refresh_token_hash == refresh_hash)
-    )
-    session = result.scalar_one_or_none()
-    if session:
-        session.revoked_at = datetime.now(timezone.utc).replace(tzinfo=None)
-        db.add(session)
+    # (a browser that keeps no refresh token sends none).
+    if data is not None:
+        refresh_hash = hashlib.sha256(data.refresh_token.encode()).hexdigest()
+        result = await db.execute(
+            select(Session).where(Session.refresh_token_hash == refresh_hash)
+        )
+        session = result.scalar_one_or_none()
+        if session:
+            session.revoked_at = datetime.now(timezone.utc).replace(tzinfo=None)
+            db.add(session)
 
     # Optionally revoke all sessions for the user (extracted from bearer token)
     if revoke_all and authorization and authorization.startswith("Bearer "):
@@ -1048,14 +1058,28 @@ async def deactivate(
 async def reactivate(
     data: LoginRequest,
     db: AsyncSession = Depends(get_db_dependency),
+    _: None = Depends(_rate_limit_auth_dep),
 ):
     result = await db.execute(select(User).where(User.email == data.email))
     user = result.scalar_one_or_none()
+    # The same lockout as sign-in, or this route would be a way around it.
+    if user and is_account_locked(user):
+        raise HTTPException(
+            status_code=status.HTTP_423_LOCKED,
+            detail=f"Account is temporarily locked. Try again in {lockout_remaining_seconds(user)} seconds.",
+        )
     if not user or not verify_password(data.password, user.hashed_password):
+        if user:
+            record_failed_attempt(user)
+            db.add(user)
+            await db.commit()
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid email or password",
         )
+    # An administrator took this access away. Only an administrator gives it back.
+    if user.status == UserStatus.SUSPENDED:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Account is suspended")
     if user.status == UserStatus.ACTIVE and user.deactivated_at is None:
         return MessageResponse(message="Account is already active.")
     user.status = UserStatus.ACTIVE
@@ -1572,14 +1596,30 @@ class SSOLoginResponse(BaseModel):
     "/sso/{provider}",
     response_model=SSOLoginResponse,
     tags=["Auth"],
-    summary="Login via SSO provider",
+    summary="Login via SSO provider (unavailable)",
+    deprecated=True,
 )
 async def sso_login(provider: str, code: str, redirect_uri: str):
-    return SSOLoginResponse(
-        access_token=f"sso_token_{provider}",
-        refresh_token=f"sso_refresh_{provider}",
-        provider=provider,
-        is_new_user=False,
+    # SECURITY: this legacy endpoint used to return placeholder bearer tokens
+    # (``sso_token_<provider>``) that were never validated, so it was an
+    # authentication bypass. It now fails closed. Use the real OAuth flow at
+    # /api/v1/sso/{provider}/login and /api/v1/sso/{provider}/callback.
+    from shared.core.config import get_settings
+
+    if get_settings().is_production:
+        raise HTTPException(
+            status_code=status.HTTP_501_NOT_IMPLEMENTED,
+            detail=(
+                "This legacy SSO endpoint is disabled. Use "
+                "/api/v1/sso/{provider}/login and /api/v1/sso/{provider}/callback."
+            ),
+        )
+    raise HTTPException(
+        status_code=status.HTTP_501_NOT_IMPLEMENTED,
+        detail=(
+            "Legacy placeholder SSO login removed. Use "
+            "/api/v1/sso/{provider}/login and /api/v1/sso/{provider}/callback."
+        ),
     )
 
 
@@ -1593,7 +1633,16 @@ async def sso_login(provider: str, code: str, redirect_uri: str):
     summary="Seed or refresh the demo account (idempotent)",
     description="Seeds demo@airos.io with password demo1234 and sample data. Safe to call repeatedly.",
 )
-async def admin_seed_demo(db: AsyncSession = Depends(get_db_dependency)):
+async def admin_seed_demo(
+    db: AsyncSession = Depends(get_db_dependency),
+    user: dict = Depends(require_admin),
+):
+    from shared.core.config import get_settings
+
+    settings = get_settings()
+    if settings.is_production or not settings.DEMO_ENABLED:
+        # Do not reveal whether demo data exists in a production deployment.
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found")
     result = await seed_demo_account(db=db)
     return MessageResponse(message=f"Demo seed complete: {result}")
 
@@ -1715,6 +1764,9 @@ async def two_factor_setup(
     db: AsyncSession = Depends(get_db_dependency),
 ) -> TwoFactorSetupResponse:
     user = await _current_user(authorization, db)
+    # Starting again would switch the codes off without asking for the password.
+    if user.totp_enabled:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Codes are already on. Turn them off first.")
 
     secret = tf_generate_secret()
     user.totp_secret = secret
@@ -1905,6 +1957,8 @@ async def login_2fa(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="User not found or inactive",
         )
+    if await is_suspended(db, user.tenant_id, user.role.value):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=SUSPENDED)
     if not user.totp_enabled or not user.totp_secret:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,

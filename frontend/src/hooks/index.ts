@@ -108,7 +108,7 @@ export function useLocalStorage<T>(key: string, initial: T) {
   return [value, set, hydrated] as const;
 }
 
-export function useClickOutside(ref: React.RefObject<HTMLElement>, onOutside: () => void) {
+export function useClickOutside(ref: React.RefObject<HTMLElement | null>, onOutside: () => void) {
   useEffect(() => {
     const handler = (e: MouseEvent) => {
       if (ref.current && !ref.current.contains(e.target as Node)) onOutside();

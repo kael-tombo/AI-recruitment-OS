@@ -424,9 +424,8 @@ async def test_agent_receives_prior_context_window(ai_client):
     # We fed back the prior 4 messages + the brand-new user message.
     assert body["context_used"] >= 4
     reply = body["assistant_message"]["content"]
-    # Fallback embeds the prior counts directly; check they are non-zero.
-    assert "prior user" in reply
-    assert "0 prior user" not in reply
+    # No provider is set up in tests, and the app says so instead of making up an answer.
+    assert "No AI response" in reply
 
 
 @pytest.mark.asyncio

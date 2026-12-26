@@ -33,7 +33,7 @@ import {
   useToast,
   Breadcrumb,
 } from '@/components';
-import { useLocaleStore, translate, interpolate } from '@/stores/locale-store';
+import { useLocaleStore, translator, interpolate } from '@/stores/locale-store';
 import type { AssessmentTypes } from '@/services/api/types';
 
 const QUESTION_TYPE_META: Record<
@@ -102,7 +102,7 @@ const STEPS: { id: StepId; titleKey: string; fallback: string }[] = [
 export default function NewAssessmentPage() {
   const router = useRouter();
   const locale = useLocaleStore((s) => s.locale);
-  const t = (key: string, fb?: string) => translate(locale, key, fb);
+  const t = translator(locale);
   const [stepIndex, setStepIndex] = useState(0);
   const [data, setData] = useState<StepData>(INITIAL);
   const [candidates, setCandidates] = useState<Array<{ id: string; label: string; sublabel?: string }>>([]);
@@ -123,7 +123,7 @@ export default function NewAssessmentPage() {
   useEffect(() => {
     let mounted = true;
     setLoadingOptions(true);
-    Promise.allSettled([api.candidates.list({ page_size: '200' } as any), api.jobs.list({ page_size: '200' } as any)])
+    Promise.allSettled([api.candidates.list({ page_size: '100' } as any), api.jobs.list({ page_size: '100' } as any)])
       .then((results) => {
         if (!mounted) return;
         const cRes = results[0];

@@ -1,112 +1,76 @@
-"""Integration tests for auth service API endpoints."""
+"""The sign-in endpoints of the deployed app."""
 
 from __future__ import annotations
 
 import pytest
-from httpx import AsyncClient
+import pytest_asyncio
+from httpx import ASGITransport, AsyncClient
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from shared.core.database import get_db_dependency
 
 pytestmark = [pytest.mark.integration, pytest.mark.auth]
+
+AUTH = "/api/v1/auth"
+PERSON = {"email": "new.user@example.com", "full_name": "New User", "password": "SecurePass123!", "role": "candidate"}
+
+
+@pytest_asyncio.fixture
+async def client(db_engine):
+    """The deployed app, on an empty database."""
+    from main import app
+
+    factory = async_sessionmaker(db_engine, class_=AsyncSession, expire_on_commit=False)
+
+    async def _db():
+        async with factory() as session:
+            yield session
+            await session.commit()
+
+    app.dependency_overrides[get_db_dependency] = _db
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
+        yield ac
+    app.dependency_overrides.pop(get_db_dependency, None)
 
 
 @pytest.mark.asyncio
 async def test_health_check(client: AsyncClient):
-    response = await client.get("/health")
-    assert response.status_code == 200
+    assert (await client.get("/health")).status_code == 200
 
 
 @pytest.mark.asyncio
-async def test_register_returns_response(client: AsyncClient):
-    response = await client.post(
-        "/auth/register",
-        json={
-            "email": "newuser@test.com",
-            "full_name": "New User",
-            "password": "SecurePass123!",
-            "role": "recruiter",
-        },
-    )
-    assert response.status_code in [200, 201, 422, 501]
+async def test_register_then_sign_in_then_renew(client: AsyncClient):
+    resp = await client.post(f"{AUTH}/register", json=PERSON)
+    assert resp.status_code in (200, 201), resp.text
+
+    wrong = await client.post(f"{AUTH}/login", json={"email": PERSON["email"], "password": "WrongPassword123!"})
+    assert wrong.status_code == 401
+
+    login = await client.post(f"{AUTH}/login", json={"email": PERSON["email"], "password": PERSON["password"]})
+    assert login.status_code == 200, login.text
+
+    renewed = await client.post(f"{AUTH}/refresh", json={"refresh_token": login.json()["refresh_token"]})
+    assert renewed.status_code == 200, renewed.text
+    assert renewed.json()["access_token"]
 
 
 @pytest.mark.asyncio
-async def test_register_invalid_email(client: AsyncClient):
-    response = await client.post(
-        "/auth/register",
-        json={
-            "email": "not-an-email",
-            "full_name": "User",
-            "password": "SecurePass123!",
-        },
-    )
-    assert response.status_code in [400, 422]
+@pytest.mark.parametrize("change", [{"email": "not-an-email"}, {"password": "short"}, {"full_name": None}])
+async def test_register_refuses_bad_input(client: AsyncClient, change: dict):
+    resp = await client.post(f"{AUTH}/register", json={**PERSON, **change})
+    assert resp.status_code in (400, 422)
 
 
 @pytest.mark.asyncio
-async def test_register_short_password(client: AsyncClient):
-    response = await client.post(
-        "/auth/register",
-        json={
-            "email": "user@test.com",
-            "full_name": "User",
-            "password": "short",
-        },
-    )
-    assert response.status_code in [400, 422]
+async def test_nobody_can_sign_up_as_staff(client: AsyncClient):
+    resp = await client.post(f"{AUTH}/register", json={**PERSON, "role": "recruiter"})
+    assert resp.status_code == 403
 
 
 @pytest.mark.asyncio
-async def test_login_returns_response(client: AsyncClient):
-    response = await client.post(
-        "/auth/login",
-        json={
-            "email": "test@example.com",
-            "password": "TestPassword123!",
-        },
-    )
-    assert response.status_code in [200, 401, 422, 501]
-
-
-@pytest.mark.asyncio
-async def test_login_invalid_credentials(client: AsyncClient):
-    response = await client.post(
-        "/auth/login",
-        json={
-            "email": "nonexistent@test.com",
-            "password": "WrongPassword123!",
-        },
-    )
-    assert response.status_code in [401, 501]
-
-
-@pytest.mark.asyncio
-async def test_refresh_token_endpoint(client: AsyncClient):
-    response = await client.post(
-        "/auth/refresh",
-        json={"refresh_token": "some-token"},
-    )
-    assert response.status_code in [200, 401, 422, 501]
-
-
-@pytest.mark.asyncio
-async def test_mfa_enable_endpoint(client: AsyncClient):
-    response = await client.post(
-        "/auth/mfa/enable",
-        json={"user_id": "test-user-id"},
-    )
-    assert response.status_code in [200, 401, 422, 501]
-
-
-@pytest.mark.asyncio
-async def test_mfa_verify_endpoint(client: AsyncClient):
-    response = await client.post(
-        "/auth/mfa/verify",
-        json={"user_id": "test-user-id", "code": "123456"},
-    )
-    assert response.status_code in [200, 401, 422, 501]
-
-
-@pytest.mark.asyncio
-async def test_register_missing_fields(client: AsyncClient):
-    response = await client.post("/auth/register", json={})
-    assert response.status_code == 422
+async def test_unknown_account_and_bad_tokens_are_refused(client: AsyncClient):
+    login = await client.post(f"{AUTH}/login", json={"email": "nobody@example.com", "password": "WrongPassword123!"})
+    assert login.status_code == 401
+    assert (await client.post(f"{AUTH}/refresh", json={"refresh_token": "some-token"})).status_code == 401
+    assert (await client.post(f"{AUTH}/mfa/enable", json={"user_id": "x"})).status_code == 401
+    assert (await client.post(f"{AUTH}/mfa/verify", json={"user_id": "x", "code": "123456"})).status_code == 401

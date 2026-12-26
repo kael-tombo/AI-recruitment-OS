@@ -1,4 +1,8 @@
-"""API Gateway — Entry point for all external traffic."""
+"""Minimal app factory used by test fixtures. The deployed API is ``main:app``.
+
+This module mounts no routers and no authentication boundary, so it exposes no
+``app`` object: the deployment files once served it by mistake.
+"""
 
 from contextlib import asynccontextmanager
 from typing import AsyncGenerator
@@ -67,5 +71,3 @@ def create_app() -> FastAPI:
 
     return app
 
-
-app = create_app()

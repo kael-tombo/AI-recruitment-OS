@@ -15,6 +15,8 @@ from datetime import datetime, timedelta, timezone
 import pytest
 from httpx import ASGITransport, AsyncClient
 
+from shared.core.security import decode_token
+
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
@@ -67,7 +69,7 @@ async def _register_and_login(c: AsyncClient, email: str | None = None, role: st
     pwd = "TestPass123!@#"
     # Register
     r = await c.post(f"{_AUTH}/register", json={
-        "email": email, "password": pwd, "full_name": "Test User", "role": role,
+        "email": email, "password": pwd, "full_name": "Test User",
     })
     assert r.status_code in (200, 201, 409), f"Register failed: {r.status_code} {r.text}"
     # Login
@@ -76,11 +78,22 @@ async def _register_and_login(c: AsyncClient, email: str | None = None, role: st
     body = r.json()
     token = body.get("access_token") or body.get("token") or ""
     user_id = body.get("user", {}).get("id") or body.get("user_id") or ""
+    if role != "candidate":
+        # Sign-up only creates candidates; staff get their role from an operator.
+        from shared.core.security import create_access_token, decode_token
+        claims = decode_token(token)
+        token = create_access_token({k: claims[k] for k in ("sub", "email", "tenant_id")} | {"role": role})
     return {"token": token, "user_id": user_id, "email": email}
 
 
-async def _register_admin(c: AsyncClient) -> dict:
-    return await _register_and_login(c, email=f"admin_{_uid()}@airos.io", role="admin")
+def _operator_for(user: dict) -> dict[str, str]:
+    """Platform operator, acting in this customer's workspace."""
+    from shared.core.security import create_access_token, decode_token
+
+    tenant = decode_token(user["token"])["tenant_id"]
+    return _bearer(
+        create_access_token({"sub": "op", "email": "op@example.com", "role": "super_admin", "tenant_id": tenant})
+    )
 
 
 # ===========================================================================
@@ -216,9 +229,7 @@ class TestSubscriptionLifecycle:
         assert r.json()["status"] == "active"
 
         # 9. Cancel at period end
-        r = await c.delete(f"{_BILLING}/subscription/me", headers=h,
-                           content=json.dumps({"immediate": False, "reason": "testing"}).encode(),
-                           )
+        r = await c.request("DELETE", f"{_BILLING}/subscription/me", headers=h, json={"immediate": False, "reason": "testing"})
         assert r.status_code == 200
         body = r.json()
         assert body["cancel_at_period_end"] is True
@@ -229,8 +240,7 @@ class TestSubscriptionLifecycle:
         assert r.json()["cancel_at_period_end"] is False
 
         # 11. Immediate cancel
-        r = await c.delete(f"{_BILLING}/subscription/me", headers=h,
-                           content=json.dumps({"immediate": True}).encode())
+        r = await c.request("DELETE", f"{_BILLING}/subscription/me", headers=h, json={"immediate": True})
         assert r.status_code == 200
         assert r.json()["status"] == "canceled"
 
@@ -570,8 +580,7 @@ class TestAdminOperations:
     @pytest.mark.anyio
     async def test_admin_list_subscriptions(self, app_client: AsyncClient):
         c = app_client
-        admin = await _register_admin(c)
-        h = _bearer(admin["token"])
+        h = _operator_for(await _register_and_login(c))
 
         r = await c.get(f"{_BILLING}/admin/subscriptions", headers=h)
         assert r.status_code == 200
@@ -582,9 +591,9 @@ class TestAdminOperations:
     @pytest.mark.anyio
     async def test_admin_refund(self, app_client: AsyncClient):
         c = app_client
-        admin = await _register_admin(c)
-        admin_h = _bearer(admin["token"])
         user = await _register_and_login(c)
+        admin_h = _operator_for(user)
+        tenant_id = decode_token(user["token"])["tenant_id"]
         user_h = _bearer(user["token"])
 
         # Create subscription + invoice via webhook
@@ -595,7 +604,7 @@ class TestAdminOperations:
                 "object": {
                     "id": f"cs_{_uid()}",
                     "metadata": {
-                        "user_id": user["user_id"], "tenant_id": "default",
+                        "user_id": user["user_id"], "tenant_id": tenant_id,
                         "plan_id": "pro", "billing_cycle": "monthly",
                         "seats": "1", "email": user["email"],
                     },
@@ -622,9 +631,8 @@ class TestAdminOperations:
     @pytest.mark.anyio
     async def test_admin_credit(self, app_client: AsyncClient):
         c = app_client
-        admin = await _register_admin(c)
-        admin_h = _bearer(admin["token"])
         user = await _register_and_login(c)
+        admin_h = _operator_for(user)
         user_h = _bearer(user["token"])
 
         # Create subscription
@@ -641,9 +649,8 @@ class TestAdminOperations:
     @pytest.mark.anyio
     async def test_admin_force_cancel(self, app_client: AsyncClient):
         c = app_client
-        admin = await _register_admin(c)
-        admin_h = _bearer(admin["token"])
         user = await _register_and_login(c)
+        admin_h = _operator_for(user)
         user_h = _bearer(user["token"])
 
         # Create subscription
@@ -728,33 +735,20 @@ class TestAuthGuard:
 
 class TestLegacyEndpoints:
     @pytest.mark.anyio
-    async def test_legacy_subscription(self, app_client: AsyncClient):
-        r = await app_client.get(f"{_BILLING}/subscription")
-        assert r.status_code == 200
-        body = r.json()
-        assert "plan" in body or "plan_id" in body
-
-    @pytest.mark.anyio
-    async def test_legacy_invoices(self, app_client: AsyncClient):
-        r = await app_client.get(f"{_BILLING}/invoices")
-        assert r.status_code == 200
-        assert "data" in r.json()
-
-    @pytest.mark.anyio
-    async def test_legacy_payment_methods(self, app_client: AsyncClient):
-        r = await app_client.get(f"{_BILLING}/payment-methods")
-        assert r.status_code == 200
-        assert "data" in r.json()
-
-    @pytest.mark.anyio
-    async def test_legacy_usage(self, app_client: AsyncClient):
-        r = await app_client.get(f"{_BILLING}/usage")
-        assert r.status_code == 200
-        body = r.json()
-        assert "period" in body
-
-    @pytest.mark.anyio
-    async def test_legacy_subscribe(self, app_client: AsyncClient):
-        r = await app_client.post(f"{_BILLING}/subscribe?plan=pro&seats=2")
-        assert r.status_code == 200
-        assert r.json().get("created") is True
+    @pytest.mark.parametrize(
+        "method, path",
+        [
+            ("GET", "subscription"),
+            ("POST", "subscribe"),
+            ("GET", "invoices"),
+            ("GET", "usage"),
+            ("GET", "payment-methods"),
+            ("POST", "payment-methods"),
+        ],
+    )
+    async def test_legacy_routes_are_withheld(self, app_client: AsyncClient, method: str, path: str):
+        """They shared one account between customers and invented usage figures."""
+        assert (await app_client.request(method, f"{_BILLING}/{path}")).status_code in (401, 403)
+        user = await _register_and_login(app_client)
+        resp = await app_client.request(method, f"{_BILLING}/{path}", headers=_bearer(user["token"]))
+        assert resp.status_code == 501

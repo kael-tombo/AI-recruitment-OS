@@ -261,20 +261,19 @@ def fallback_screening(tenant_id: str, reason: str = "llm_unavailable") -> dict[
     """Deterministic fallback for the screening agent.
 
     Used when the LLM is unreachable, returns non-JSON, or fails validation.
-    Conservative defaults: marks the candidate as not qualified with low
-    confidence so a human recruiter must review.
+    An outage says nothing about the candidate, so every judgement is ``None``.
     """
     return {
-        "qualified": False,
-        "match_score": 0.0,
+        "qualified": None,
+        "match_score": None,
         "passed_requirements": [],
         "missing_requirements": [],
-        "red_flags": ["Automatic screening unavailable — manual review required."],
+        "red_flags": [],
         "reasons": [
             "LLM screening could not complete; result is a safety fallback.",
             f"Reason: {reason}",
         ],
-        "confidence_score": 0.0,
+        "confidence_score": None,
         "summary": "Screening unavailable; manual review required.",
         "tenant_id": tenant_id,
         "fallback": True,
@@ -284,17 +283,17 @@ def fallback_screening(tenant_id: str, reason: str = "llm_unavailable") -> dict[
 def fallback_matching(tenant_id: str, reason: str = "llm_unavailable") -> dict[str, Any]:
     """Deterministic fallback for the matching agent."""
     return {
-        "match_score": 0.0,
+        "match_score": None,
         "factors": {
-            "skill_alignment": 0.0,
-            "experience_fit": 0.0,
-            "seniority_match": 0.0,
-            "domain_relevance": 0.0,
+            "skill_alignment": None,
+            "experience_fit": None,
+            "seniority_match": None,
+            "domain_relevance": None,
         },
         "matching_skills": [],
         "missing_skills": [],
         "recommendation": "Matching unavailable; manual review required.",
-        "confidence_score": 0.0,
+        "confidence_score": None,
         "summary": "Matching unavailable; manual review required.",
         "tenant_id": tenant_id,
         "fallback": True,
