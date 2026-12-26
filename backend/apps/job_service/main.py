@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from pydantic import BaseModel, Field
-from sqlalchemy import select, func, or_
+from sqlalchemy import delete, select, func, or_
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from shared.auth import require_tenant_id
@@ -32,6 +32,7 @@ from shared.core.models.application import (
     application_to_read,
     validate_stage,
 )
+from shared.core.models.interview_guide import InterviewGuide
 from shared.core.models.review import DECISION_REQUIRED, erase_applications, needs_decision
 from shared.core.models.tag import (
     AddEntityTagRequest,
@@ -397,6 +398,7 @@ async def delete_job(job_id: str, tenant_id: str = Depends(require_tenant_id), d
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Job not found")
 
     await erase_applications(db, tenant_id, PipelineApplication.job_id == job_id)
+    await db.execute(delete(InterviewGuide).where(InterviewGuide.job_id == job_id, InterviewGuide.tenant_id == tenant_id))
     await db.delete(job)
     await db.flush()
     return JobDeleteResponse(id=job_id, deleted=True)

@@ -15,8 +15,9 @@ from shared.brain import BrainClient, BrainConfig, verify_signature
 from shared.brain.config import get_brain_config
 from shared.brain.contracts import WebhookEvent
 from shared.core.database import get_db_dependency
-from shared.core.models.resume_intelligence import BrainWebhookReceipt, ResumeExtraction
-from shared.resume_intelligence.service import advance
+from shared.brain.kinds import KINDS
+from shared.brain.tasks import advance
+from shared.core.models.resume_intelligence import BrainWebhookReceipt
 
 logger = logging.getLogger("airos.brain")
 router = APIRouter()
@@ -81,12 +82,15 @@ async def webhook(
 
     if await db.get(BrainWebhookReceipt, event.id):
         return {"status": "duplicate"}
-    found = await db.execute(select(ResumeExtraction.id).where(ResumeExtraction.brain_run_id == event.run_id))
-    extraction_id = found.scalar_one_or_none()
-    if extraction_id is None:
+    for kind in KINDS:
+        found = await db.execute(select(kind.model.id).where(kind.model.brain_run_id == event.run_id))
+        task_id = found.scalar_one_or_none()
+        if task_id is not None:
+            break
+    else:
         return {"status": "ignored"}  # deleted here, or not committed yet; the reconciler covers the latter
     # The event is only a hint. The run is read again from the platform.
-    await advance(db, client, extraction_id)
+    await advance(db, client, kind, task_id)
     db.add(BrainWebhookReceipt(event_id=event.id, run_id=event.run_id, event_type=event.type))
     try:
         await db.commit()

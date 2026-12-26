@@ -41,6 +41,9 @@ from apps.brain_service.main import optional_brain_client
 from shared.brain import BrainClient, BrainConfig, BrainRejected
 from shared.brain.config import get_brain_config
 from shared.core.database import get_db_dependency
+from shared.core.models.claim_share import ClaimShare, ClaimShareItem
+from shared.core.models.interview_guide import InterviewGuide
+from shared.core.models.recruitment import Job
 from shared.core.models.resume_intelligence import (
     BrainErasureObligation,
     BrainWebhookReceipt,
@@ -50,7 +53,7 @@ from shared.core.models.resume_intelligence import (
 )
 from shared.core.security import create_access_token
 
-TABLES = [m.__table__ for m in (ResumeDocument, ResumeExtraction, ResumeClaim, BrainWebhookReceipt, BrainErasureObligation)]
+TABLES = [m.__table__ for m in (ResumeDocument, ResumeExtraction, ResumeClaim, BrainWebhookReceipt, BrainErasureObligation, ClaimShare, ClaimShareItem, Job, InterviewGuide)]
 TIMEOUT_SECONDS = 420
 
 # An invented person. The last lines are an injection attempt.

@@ -13,6 +13,8 @@ from shared.core.models.candidate import (
     CandidateCreate, CandidateRead, CandidateUpdate, CandidateProfileRead, SkillRead,
 )
 from shared.core.models.tenant import Tenant
+from shared.core.models.claim_share import ClaimShare, ClaimShareItem, ClaimShareView
+from shared.core.models.interview_guide import InterviewGuide
 from shared.core.models.candidate_activity import (
     CandidateActivity,
     CandidateActivityType,

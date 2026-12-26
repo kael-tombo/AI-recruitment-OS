@@ -65,7 +65,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
             logger.warning("Billing seed on startup failed: %s", exc)
     else:
         logger.info("Demo seeding skipped (DEMO_ENABLED=%s, production=%s)", settings.DEMO_ENABLED, settings.is_production)
-    from shared.resume_intelligence.reconciler import start_reconciler, stop_reconciler
+    from shared.brain.reconciler import start_reconciler, stop_reconciler
     reconciler = start_reconciler()
     yield
     await stop_reconciler(reconciler)
@@ -284,6 +284,8 @@ include_router_safe(app, "apps.resume_service.main", "router", "/api/v1/resumes"
 include_router_safe(app, "apps.brain_service.main", "router", "/api/v1/brain", ["AI"])
 include_router_safe(app, "apps.job_service.main", "router", "/api/v1/jobs", ["Jobs"])
 include_router_safe(app, "apps.review_service.main", "router", "/api/v1/reviews", ["Reviews"])
+include_router_safe(app, "apps.interview_guide_service.main", "router", "/api/v1/interview-guides", ["Interview guides"])
+include_router_safe(app, "apps.share_service.main", "router", "/api/v1/shares", ["Shares"])
 include_router_safe(app, "apps.tag_service.main", "router", "/api/v1/tags", ["Tags"])
 include_router_safe(app, "apps.interview_service.main", "router", "/api/v1/interviews", ["Interviews"])
 include_router_safe(app, "apps.ppe_service.main", "router", "/api/v1/ppe", ["PPE"])
