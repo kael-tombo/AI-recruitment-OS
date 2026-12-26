@@ -45,7 +45,8 @@ Each horizon starts only when the one before it is proven with real people.
 - Measure: reviewer agreement, time for each application, share of criteria with
   evidence, share of AI questions kept unchanged.
 - Needed first: deletion in CENTRAL-BRAIN (ADR 0013), an invitation for the first
-  admin of an employer (backlog 19), a privacy review (backlog 14).
+  admin of an employer (backlog 19), answers to the open
+  gaps of the privacy review (`docs/engineering/PRIVACY_REVIEW.md`).
 
 ### Horizon 2: give the evidence back
 - A candidate sees the decision, its reason and the evidence, and can answer (HIRE-005): built, not tested with people.

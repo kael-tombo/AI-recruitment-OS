@@ -89,6 +89,7 @@ from shared.core.models.compliance import (
     DataExportRequest,
     DataDeletionRequest,
 )
+from shared.core.models.screening import ScreeningResult
 from shared.core.models.search import (
     SearchHistory,
     SearchHistoryRead,
@@ -239,6 +240,7 @@ from shared.core.models.performance_review import (
 )
 
 __all__ = [
+    "ScreeningResult",
     "ApiKey",
     "User", "Session", "APIKey", "Credential",
     "UserRole", "UserStatus",

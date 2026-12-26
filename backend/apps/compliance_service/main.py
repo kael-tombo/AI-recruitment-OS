@@ -25,7 +25,7 @@ from shared.compliance import (
     run_security_checks,
 )
 from shared.core.database import get_db_dependency
-from shared.core.models.candidate import Candidate, CandidateProfile, CandidateStatus
+from shared.core.models.candidate import Candidate, CandidateProfile
 from shared.core.models.compliance import (
     AuditEntry,
     ConsentRecord,
@@ -33,6 +33,7 @@ from shared.core.models.compliance import (
     DataExportRequest,
 )
 from shared.core.security import require_tenant, require_user
+from shared.gdpr.candidate import erase_candidate
 from shared.gdpr import (
     anonymize_user,
     consent_log,
@@ -277,7 +278,7 @@ async def list_consent(
 @router.post("/data-export", tags=["Compliance"], summary="Request a GDPR data export")
 async def request_data_export(
     data: DataExportRequestIn,
-    user: dict = Depends(require_user),
+    user: dict = Depends(require_admin),
     db: AsyncSession = Depends(get_db_dependency),
     _tenant_id: str = Depends(require_tenant_id),
 ):
@@ -360,7 +361,7 @@ async def request_data_export(
 @router.get("/data-export/{export_id}", tags=["Compliance"], summary="Download a data export")
 async def get_data_export(
     export_id: str,
-    user: dict = Depends(require_user),
+    user: dict = Depends(require_admin),
     db: AsyncSession = Depends(get_db_dependency),
     _tenant_id: str = Depends(require_tenant_id),
 ):
@@ -387,23 +388,23 @@ async def get_data_export(
     }
 
 
-# ── GDPR data deletion / anonymisation ─────────────────────────────────────────
+_PERSONAL_FIELDS = (
+    "full_name", "email", "phone", "location", "linkedin_url", "portfolio_url", "notes", "resume_file_name",
+)
+
+# ── GDPR data deletion ─────────────────────────────────────────
 
 
-@router.post("/data-deletion", tags=["Compliance"], summary="Anonymise / delete a candidate's data")
+@router.post("/data-deletion", tags=["Compliance"], summary="Erase a candidate's data")
 async def request_data_deletion(
     data: DataDeletionRequestIn,
-    user: dict = Depends(require_user),
+    user: dict = Depends(require_admin),
     db: AsyncSession = Depends(get_db_dependency),
     _tenant_id: str = Depends(require_tenant_id),
 ):
-    """Anonymise the candidate in place (soft delete) and record the action.
+    """Erase the candidate and everything written about them, and record that it was done.
 
-    Real PII fields (name, email, phone, location, linkedin_url, notes) are
-    replaced with anonymised markers.  The row is kept so referential integrity
-    with interviews / applications is preserved.  This matches the GDPR Art. 17
-    "right to erasure" as commonly implemented — pseudonymisation rather than
-    hard delete.
+    ``anonymized_fields`` names what the candidate record held. The record itself is gone.
     """
     if not data.confirm:
         raise HTTPException(status_code=400, detail="Deletion must be confirmed")
@@ -420,28 +421,8 @@ async def request_data_deletion(
         raise HTTPException(status_code=404, detail="Candidate not found")
 
     now = datetime.now(timezone.utc)
-    anonymised_marker = f"anonymised-{now.strftime('%Y%m%d%H%M%S')}"
-    fields = []
-    if candidate.full_name:
-        candidate.full_name = anonymised_marker
-        fields.append("full_name")
-    if candidate.email:
-        candidate.email = f"{anonymised_marker}@deleted.invalid"
-        fields.append("email")
-    if candidate.phone:
-        candidate.phone = None
-        fields.append("phone")
-    if candidate.location:
-        candidate.location = None
-        fields.append("location")
-    if candidate.linkedin_url:
-        candidate.linkedin_url = None
-        fields.append("linkedin_url")
-    if candidate.notes:
-        candidate.notes = None
-        fields.append("notes")
-    candidate.status = CandidateStatus.WITHDRAWN
-    candidate.updated_at = now.replace(tzinfo=None)
+    fields = [name for name in _PERSONAL_FIELDS if getattr(candidate, name)]
+    await erase_candidate(db, candidate)
 
     deletion = DataDeletionRequest(
         tenant_id=user["tenant_id"],

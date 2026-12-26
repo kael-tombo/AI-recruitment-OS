@@ -11,6 +11,7 @@ from sqlmodel import Field, SQLModel
 
 from shared.core.models.application import Application, ApplicationStage
 from shared.core.models.candidate import Candidate, CandidateStatus
+from shared.core.models.notification import Notification
 
 #: Nobody enters or leaves these stages without a recorded decision.
 DECISION_STAGES = frozenset({ApplicationStage.OFFER, ApplicationStage.HIRED, ApplicationStage.REJECTED})
@@ -161,6 +162,9 @@ async def erase_applications(db: AsyncSession, tenant_id: str, *conditions: Any)
     ids = list(people)
     decisions = select(HiringDecision.id).where(HiringDecision.application_id.in_(ids))
     await db.execute(delete(DecisionLetter).where(DecisionLetter.decision_id.in_(decisions)))
+    # A notification about an application names the person.
+    links = [f"/dashboard/reviews/{id_}" for id_ in ids]
+    await db.execute(delete(Notification).where(Notification.tenant_id == tenant_id, Notification.link.in_(links)))
     for table in (ApplicationEvidence, HiringDecision):
         await db.execute(delete(table).where(table.application_id.in_(ids)))
     await db.execute(delete(Application).where(Application.id.in_(ids)))

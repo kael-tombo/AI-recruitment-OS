@@ -36,15 +36,14 @@ from shared.bulk.operations import (
     start_bulk_operation,
 )
 from shared.core.database import get_db_dependency
-from shared.core.models.application import Application
 from shared.core.models.candidate import Candidate, CandidateStatus
 from shared.core.models.recruitment import Job, JobStatus
 from shared.core.models.review import (
     DECISION_REQUIRED,
     DECISION_STATUSES,
-    erase_applications,
     status_needs_decision,
 )
+from shared.gdpr.candidate import erase_candidate
 
 
 logger = logging.getLogger("airos.bulk")
@@ -150,9 +149,7 @@ async def _delete_candidate(item: dict[str, Any], db: AsyncSession) -> None:
         # the id belongs to another tenant.  The error will be recorded by
         # the bulk_apply_async wrapper.
         raise LookupError(f"candidate {candidate_id} not found in tenant")
-    await erase_applications(db, tenant_id, Application.candidate_id == candidate_id)
-    await db.delete(candidate)
-    await db.flush()
+    await erase_candidate(db, candidate)
 
 
 async def _update_candidate_status(item: dict[str, Any], db: AsyncSession) -> None:
