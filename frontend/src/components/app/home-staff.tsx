@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useText } from '@/hooks/use-text';
 import { ALL_STAGES, daysSince, OPEN_STAGES, STAGE, waiting } from '@/lib/applications';
 import { api } from '@/services/api/client';
-import type { ApplicationTypes, JobTypes } from '@/services/api/types';
+import type { ApplicationTypes, JobTypes, LetterTypes } from '@/services/api/types';
 import { Coverage, errorText, Failure, FOCUS, LINK, PageTitle, PRIMARY, Rows } from './ui';
 
 const QUEUE = 8;
@@ -15,12 +15,18 @@ export function StaffHome() {
   const text = useText();
   const [list, setList] = useState<ApplicationTypes.List | null>(null);
   const [jobs, setJobs] = useState<JobTypes.JobSummary[] | null>(null);
+  const [answers, setAnswers] = useState<LetterTypes.Waiting[]>([]);
   const [failure, setFailure] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setFailure(null);
     try {
-      const [applications, allJobs] = await Promise.all([api.applications.list({ limit: '500' }), api.jobs.list({ page_size: '100' })]);
+      const [applications, allJobs, unanswered] = await Promise.all([
+        api.applications.list({ limit: '500' }),
+        api.jobs.list({ page_size: '100' }),
+        api.letters.waiting(),
+      ]);
+      setAnswers(unanswered);
       setList(applications);
       setJobs(allJobs.data);
     } catch (error) {
@@ -61,12 +67,35 @@ export function StaffHome() {
     <>
       <PageTitle lead={open > 0 ? text({ en: 'Longest wait first.', fr: 'L’attente la plus longue d’abord.' }) : undefined}>
         {open === 0
-          ? text({ en: 'Nobody is waiting', fr: 'Personne n’attend' })
+          ? answers.length > 0
+            ? text({ en: 'No open applications', fr: 'Aucune candidature en cours' })
+            : text({ en: 'Nobody is waiting', fr: 'Personne n’attend' })
           : text({
               en: `${open} ${open === 1 ? 'person is' : 'people are'} waiting for an answer`,
               fr: `${open} ${open === 1 ? 'personne attend' : 'personnes attendent'} une réponse`,
             })}
       </PageTitle>
+
+      {answers.length > 0 && (
+        <section aria-labelledby="answers-title" className="mb-12">
+          <h2 id="answers-title" className="text-xl font-semibold">
+            {text({ en: 'Candidates who answered a decision', fr: 'Personnes qui ont répondu à une décision' })}
+          </h2>
+          <p className="mt-1 text-site-muted">{text({ en: 'Nobody has replied to them yet.', fr: 'Personne ne leur a encore répondu.' })}</p>
+          <ul className="mt-3 border-t border-site-line">
+            {answers.map((item) => (
+              <li key={`${item.application_id}${item.answered_at}`} className="border-b border-site-line py-3">
+                <Link href={`/dashboard/reviews/${item.application_id}`} className={`break-words text-lg ${LINK}`}>
+                  {item.candidate_name}
+                </Link>
+                <span className="block text-[0.95rem] text-site-muted">
+                  {item.job_title}, {text(waiting(daysSince(item.answered_at))).toLowerCase()}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       <div className="grid gap-x-14 gap-y-12 xl:grid-cols-[minmax(0,1fr)_20rem]">
         <section aria-label={text({ en: 'Waiting', fr: 'En attente' })}>

@@ -56,10 +56,16 @@ async def test_the_candidate_reads_the_record_answers_and_gets_a_named_reply(htt
         note = (await session.execute(select(Notification))).scalar_one()
     assert (note.user_id, note.tenant_id, note.link) == ("u1", "t1", "/dashboard/reviews/a1") and ANSWER not in note.message
 
+    waiting = (await http.get(f"{URL}/waiting")).json()
+    assert [(w["application_id"], w["candidate_name"]) for w in waiting] == [("a1", "Alex Doe")]
+    assert (await http.get(f"{URL}/waiting", headers=_auth(tenant="t2"))).json() == []
+    assert (await http.get(f"{URL}/waiting", headers=_auth("candidate"))).status_code == 403
+
     reply = "We read it again. The two reviews were not in your file."
     assert (await http.post(f"{URL}/{letter['id']}/reply", json={"reply": reply})).json()["replied_by_name"] == "u1@example.com"
     assert (await http.post(f"{URL}/{letter['id']}/reply", json={"reply": reply})).status_code == 409
     assert (await _public(http, "open", code=letter["code"])).json()["reply"] == reply
+    assert (await http.get(f"{URL}/waiting")).json() == []
     async with sessions() as session:
         actions = set((await session.execute(select(AuditEntry.action))).scalars())
     assert {"decision_letter.created", "decision_letter.replied"} <= actions
@@ -80,7 +86,9 @@ async def test_a_code_stops_when_replaced_closed_or_expired(http, sessions):  # 
     assert (await _public(http, "open", code=first["code"])).status_code == 404
     assert (await _public(http, "open", code=second["code"])).status_code == 200
 
+    assert len((await http.get(f"{URL}/waiting")).json()) == 1
     assert (await http.post(f"{URL}/{first['id']}/revoke")).json()["revoked_at"]
+    assert (await http.get(f"{URL}/waiting")).json() == []  # a reply would reach nobody
     assert (await _public(http, "open", code=second["code"])).status_code == 404
     third = (await http.post(URL, json={"decision_id": decision})).json()
     async with sessions() as session:

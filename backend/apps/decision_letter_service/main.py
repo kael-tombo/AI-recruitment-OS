@@ -81,6 +81,13 @@ class LetterCreated(LetterRead):
     code: str = Field(description="Shown once. AIROS keeps only a hash of it.")
 
 
+class WaitingAnswer(BaseModel):
+    application_id: str
+    candidate_name: str
+    job_title: str
+    answered_at: datetime
+
+
 class Reply(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
 
@@ -133,6 +140,18 @@ def _hash(code: str) -> str:
     return hashlib.sha256(code.encode()).hexdigest()
 
 
+def _with_people(*columns: Any):
+    return (
+        select(*columns)
+        .select_from(DecisionLetter)
+        .join(HiringDecision, HiringDecision.id == DecisionLetter.decision_id)
+        .join(Application, Application.id == HiringDecision.application_id)
+        .join(Candidate, Candidate.id == Application.candidate_id)
+        .join(Job, Job.id == Application.job_id)
+        .where(DecisionLetter.revoked_at.is_(None), DecisionLetter.expires_at > now())
+    )
+
+
 async def _of_tenant(db: AsyncSession, tenant_id: str, letter_id: str) -> tuple[DecisionLetter, HiringDecision]:
     stmt = (
         select(DecisionLetter, HiringDecision)
@@ -179,6 +198,18 @@ async def create_letter(data: LetterCreate, db: Db, tenant_id: MyTenant, user: D
     return LetterCreated(**LetterRead.model_validate(letter).model_dump(), code=code)
 
 
+@router.get("/waiting", response_model=list[WaitingAnswer], summary="Answers nobody replied to, oldest first")
+async def waiting_answers(db: Db, tenant_id: MyTenant, _user: dict = Depends(require_member)) -> list[WaitingAnswer]:
+    """Only while the link is open: a reply to a closed one would reach nobody."""
+    stmt = _with_people(Application.id, Candidate.full_name, Job.title, DecisionLetter.answered_at).where(
+        DecisionLetter.tenant_id == tenant_id, DecisionLetter.answer.is_not(None), DecisionLetter.reply.is_(None)
+    )
+    rows = await db.execute(stmt.order_by(DecisionLetter.answered_at).limit(100))
+    return [
+        WaitingAnswer(application_id=id_, candidate_name=name, job_title=title, answered_at=at) for id_, name, title, at in rows.tuples()
+    ]
+
+
 @router.post("/{letter_id}/revoke", response_model=LetterRead, summary="Close the candidate's link")
 async def revoke(letter_id: str, db: Db, tenant_id: MyTenant, user: Decider) -> DecisionLetter:
     letter, decision = await _of_tenant(db, tenant_id, letter_id)
@@ -206,14 +237,7 @@ async def reply(letter_id: str, data: Reply, db: Db, tenant_id: MyTenant, user: 
 
 
 async def _opened(db: AsyncSession, code: str, *, lock: bool = False) -> tuple[Any, ...]:
-    stmt = (
-        select(DecisionLetter, HiringDecision, Candidate, Job)
-        .join(HiringDecision, HiringDecision.id == DecisionLetter.decision_id)
-        .join(Application, Application.id == HiringDecision.application_id)
-        .join(Candidate, Candidate.id == Application.candidate_id)
-        .join(Job, Job.id == Application.job_id)
-        .where(DecisionLetter.code_hash == _hash(code), DecisionLetter.revoked_at.is_(None), DecisionLetter.expires_at > now())
-    )
+    stmt = _with_people(DecisionLetter, HiringDecision, Candidate, Job).where(DecisionLetter.code_hash == _hash(code))
     row = (await db.execute(stmt.with_for_update(of=DecisionLetter) if lock else stmt)).first()
     if row is None:  # one answer for wrong, closed and expired
         raise HTTPException(status.HTTP_404_NOT_FOUND, "This link does not open anything. It may have expired. Ask the employer for a new one.")

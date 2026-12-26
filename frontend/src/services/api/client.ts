@@ -565,6 +565,7 @@ class APIClient {
   };
 
   letters = {
+    waiting: () => this.request<LetterTypes.Waiting[]>('/decision-letters/waiting'),
     create: (decisionId: string) =>
       this.request<LetterTypes.Letter & { code: string }>('/decision-letters', { method: 'POST', body: JSON.stringify({ decision_id: decisionId }) }),
     revoke: (id: string) => this.request<LetterTypes.Letter>(`/decision-letters/${id}/revoke`, { method: 'POST' }),

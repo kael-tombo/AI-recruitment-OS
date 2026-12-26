@@ -735,6 +735,13 @@ export namespace LetterTypes {
     first_opened_at: ISODateString | null;
   }
 
+  export interface Waiting {
+    application_id: UUID;
+    candidate_name: string;
+    job_title: string;
+    answered_at: ISODateString;
+  }
+
   /** What the candidate sees. */
   export interface Open extends Conversation {
     candidate_name: string;

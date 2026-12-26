@@ -37,7 +37,9 @@ test('a candidate without an account reads a decision, answers, and reads the re
   const overflow = await visitor.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   expect(overflow).toBeLessThanOrEqual(0);
 
-  await page.reload();
+  await page.goto('/dashboard');
+  await expect(page.getByRole('heading', { name: 'Candidates who answered a decision' })).toBeVisible();
+  await page.getByRole('link', { name }).last().click();
   await expect(page.getByText(ANSWER)).toBeVisible();
   await page.getByLabel(/Your reply/).fill(REPLY);
   await page.getByRole('button', { name: 'Reply under my name' }).click();
