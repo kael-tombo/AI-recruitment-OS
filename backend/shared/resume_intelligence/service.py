@@ -1,6 +1,7 @@
 """Business state for resume extraction. The run itself is driven by ``shared.brain.tasks``."""
 from __future__ import annotations
 
+import asyncio
 import logging
 from typing import Any
 
@@ -21,6 +22,7 @@ from shared.core.models.resume_intelligence import (
 )
 from shared.resume_intelligence.evidence import ExtractorOutput, check_claims, redact_contacts
 from shared.resume_intelligence.workflow import EXTRACTOR_AGENT, RESUME_WORKFLOW, STEP_ID
+from shared.skills.standard_names import find_standard_name
 
 logger = logging.getLogger("airos.resume_intelligence")
 
@@ -82,6 +84,7 @@ async def _store_output(session: AsyncSession, extraction: ResumeExtraction, out
                 organization=checked.claim.organization,
                 period=checked.claim.period,
                 normalized_skill=checked.normalized_skill,
+                skill_match=await asyncio.to_thread(find_standard_name, checked.claim.label) if checked.claim.kind == "skill" else None,
                 quote=checked.claim.quote,
                 evidence_status=checked.evidence_status.value,
             )

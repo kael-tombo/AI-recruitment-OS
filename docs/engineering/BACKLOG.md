@@ -8,7 +8,7 @@ met. Status words: planned, in progress, verified, blocked.
 | 1 | Configure a CENTRAL-BRAIN development project and record one real run id | PP-003 | platform access | G2 | verified |
 | 2 | Check `shared/brain/contracts.py` against the platform source and fix every field | PP-003 | platform source on disk | G2 | verified |
 | 3 | Resume slice: candidate review screen that shows quote evidence and lets the owner correct a claim | PP-003 | 1, 2 | G7 | implemented, not tested with people |
-| 4 | Skill normalization to ESCO/O*NET labels, with the matching rule recorded | PP-003 | 3 | G7 | planned |
+| 4 | Skill normalization to ESCO/O*NET labels, with the matching rule recorded | PP-003 | 3 | G7 | done, share of skills matched not measured |
 | 5 | AI migration matrix for every remaining capability | — | 2 | G0 | done: `docs/audit/AI_MIGRATION_MATRIX.md` |
 | 6 | Isolated assessment runner as a separate service (container, no network, limits) | PP-006 | infra approval | G6 | blocked |
 | 7 | Versioned rubrics and hidden tests, referenced by result | PP-006 | 6 | G6 | blocked |

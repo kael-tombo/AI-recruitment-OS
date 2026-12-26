@@ -616,6 +616,19 @@ export namespace ResumeTypes {
     finished_at: ISODateString | null;
   }
 
+  /** The public name of a skill, and the rule that found it. */
+  export type SkillMatch =
+    | { rule: 'none'; compared: string }
+    | { rule: 'ambiguous'; compared: string; count: number }
+    | {
+        rule: 'name' | 'other_name' | 'name_without_qualifier' | 'airos_alias';
+        compared: string;
+        source: 'esco' | 'onet';
+        version: string;
+        id: string;
+        name: string;
+      };
+
   export interface Claim {
     id: UUID;
     kind: 'skill' | 'experience' | 'education' | 'credential' | 'language' | 'project';
@@ -623,6 +636,8 @@ export namespace ResumeTypes {
     organization: string | null;
     period: string | null;
     normalized_skill: string | null;
+    /** Null: not a skill, or read before standard names existed. */
+    skill_match: SkillMatch | null;
     quote: string;
     /** quoted: the quote names the claim. inferred: it does not. unsupported: not in the document. */
     evidence_status: 'quoted' | 'inferred' | 'unsupported';

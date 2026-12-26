@@ -8,7 +8,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 from datetime import datetime, timezone
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, File, HTTPException, Response, UploadFile
 from pydantic import BaseModel, Field, model_validator
@@ -31,6 +31,7 @@ from shared.core.models.resume_intelligence import (
 from shared.middleware.rate_limit import rate_limit_ai
 from shared.resume_intelligence import service
 from shared.resume_intelligence.documents import MAX_FILE_BYTES, DocumentRejected, read_document
+from shared.skills.standard_names import find_standard_name
 
 router = APIRouter()
 MAX_DOCUMENTS_PER_PERSON = 20
@@ -73,6 +74,7 @@ class ClaimView(BaseModel):
     organization: str | None
     period: str | None
     normalized_skill: str | None
+    skill_match: dict[str, Any] | None
     quote: str
     evidence_status: str
     review_status: str
@@ -301,6 +303,8 @@ async def review_claim(document_id: str, claim_id: str, review: ClaimReview, db:
         raise HTTPException(status_code=404, detail="Claim not found")
     claim.review_status = ReviewStatus(review.decision).value
     claim.corrected_label = review.corrected_label.strip() if review.corrected_label else None
+    if claim.kind == "skill":
+        claim.skill_match = await asyncio.to_thread(find_standard_name, claim.corrected_label or claim.label)
     claim.reviewed_at = datetime.now(timezone.utc).replace(tzinfo=None)
     await db.commit()
     return _view(ClaimView, claim)

@@ -193,6 +193,7 @@ async def test_upload_extract_review(api):
     assert (await api.call("PATCH", path, json={"decision": "corrected"})).status_code == 422
     fixed = (await api.call("PATCH", path, json={"decision": "corrected", "corrected_label": "Python 3"})).json()
     assert (fixed["label"], fixed["corrected_label"]) == ("Python", "Python 3")  # the original is kept
+    assert fixed["skill_match"]["compared"] == "Python 3"  # the standard name follows the correction
 
 
 async def test_the_platform_gets_no_contact_details_or_user_ids(api):
