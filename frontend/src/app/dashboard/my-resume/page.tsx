@@ -20,6 +20,7 @@ import { useLocaleStore } from '@/stores/locale-store';
 import { ClaimReview } from './claim-review';
 
 const POLL_MS = 3000;
+const WAITING_POLL_MS = 30_000;
 const ACTIVE = ['queued', 'running'];
 
 const message = (error: unknown) =>
@@ -87,7 +88,7 @@ export default function MyResumePage() {
       } catch {
         if (!stale) setDetail({ ...detail });
       }
-    }, POLL_MS);
+    }, extraction.waiting_until ? WAITING_POLL_MS : POLL_MS);
     return () => {
       stale = true;
       clearTimeout(timer);
@@ -230,9 +231,15 @@ export default function MyResumePage() {
                     <div className="flex flex-wrap items-center justify-between gap-3">
                       <div>
                         <p className="font-medium text-gray-900 dark:text-white">
-                          {extraction.status === 'queued' ? 'Waiting for the AI service' : 'Reading your resume'}
+                          {extraction.waiting_until
+                            ? 'The AI service is busy'
+                            : extraction.status === 'queued'
+                              ? 'Waiting for the AI service'
+                              : 'Reading your resume'}
                         </p>
                         <p className="mt-1 text-sm text-gray-600 dark:text-gray-300">
+                          {extraction.waiting_until &&
+                            `It will try again on ${new Date(extraction.waiting_until).toLocaleString(locale, { dateStyle: 'medium', timeStyle: 'short' })}. `}
                           {extraction.error ?? 'You can leave this page. The result will be here when you come back.'}
                         </p>
                       </div>

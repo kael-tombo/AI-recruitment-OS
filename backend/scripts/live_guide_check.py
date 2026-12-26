@@ -99,6 +99,9 @@ async def run_checks(connection: dict[str, str], database: Path, check: Checks) 
         seconds = round(time.monotonic() - started, 1)
         check("the draft succeeded", draft["status"] == "succeeded", draft["error"] or f"{draft['status']}, {seconds}s")
 
+        if draft["status"] == "running":
+            print(f"      AIROS says the run waits until {draft['waiting_until']} UTC")
+
         async with sessions() as session:
             row = (await session.execute(select(InterviewGuide))).scalar_one()
         if row.brain_run_id is None:

@@ -26,6 +26,8 @@ from shared.core.models.resume_intelligence import ExtractionStatus as TaskStatu
 logger = logging.getLogger("airos.brain.tasks")
 
 RECHECK_AFTER = timedelta(seconds=2)
+# A shorter pause is an ordinary retry, not worth telling a person about.
+LONG_WAIT = timedelta(seconds=30)
 # The platform gets no user identifier, only which system asked.
 ACTOR = "airos"
 SessionFactory = Callable[[], AbstractAsyncContextManager[AsyncSession]]
@@ -34,7 +36,7 @@ SessionFactory = Callable[[], AbstractAsyncContextManager[AsyncSession]]
 @dataclass(frozen=True)
 class TaskKind:
     """``model`` needs: id, tenant_id, status, error, brain_run_id, input_tokens,
-    output_tokens, cost_usd, last_checked_at, created_at and finished_at."""
+    output_tokens, cost_usd, last_checked_at, waiting_until, created_at and finished_at."""
 
     name: str
     model: type[Any]
@@ -59,7 +61,19 @@ def now() -> datetime:
 def finish(task: Any, status: TaskStatus, error: str | None = None) -> None:
     task.status = status.value
     task.error = error
+    task.waiting_until = None
     task.finished_at = now()
+
+
+def _postponed_until(run: RunView) -> datetime | None:
+    """When the platform goes on, if every step it could take now is put off for long."""
+    if any(s.status == "running" for s in run.steps):
+        return None
+    times = [s.available_at for s in run.steps if s.status == "ready" and s.available_at]
+    if not times:
+        return None
+    first = min(t.astimezone(timezone.utc).replace(tzinfo=None) if t.tzinfo else t for t in times)
+    return first if first - now() > LONG_WAIT else None
 
 
 def due_for_check(task: Any, after: timedelta = RECHECK_AFTER) -> bool:
@@ -99,6 +113,8 @@ async def _apply_run(session: AsyncSession, kind: TaskKind, task: Any, run: RunV
         logger.error("brain.tenant_mismatch kind=%s task=%s run=%s", kind.name, task.id, run.id)
         return
     if not run.finished:
+        task.error = None  # the platform answered, so an older outage is over
+        task.waiting_until = _postponed_until(run)
         return
     task.input_tokens = run.usage.input_tokens
     task.output_tokens = run.usage.output_tokens
@@ -147,6 +163,7 @@ async def advance(session: AsyncSession, client: BrainClient, kind: TaskKind, ta
     except (BrainUnavailable, BrainHeld) as exc:
         # The outcome is unknown or delayed, so keep the row active and say why.
         task.error = str(exc)
+        task.waiting_until = None
     except BrainConflict:
         finish(task, TaskStatus.FAILED, "The workflow version conflicts with the one on CENTRAL-BRAIN.")
         logger.error("brain.definition_conflict workflow=%s v%s", kind.workflow.id, kind.workflow.version)

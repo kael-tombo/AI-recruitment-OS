@@ -6,7 +6,7 @@ behaves, not that a real model writes good questions.
 from __future__ import annotations
 
 import json
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 
 import httpx
 import pytest
@@ -228,3 +228,37 @@ def test_protected_topics(question, topic):
 
     Asked.question = question
     assert [w.topic for w in check_guide([Asked], ["c"])] == ([topic] if topic else [])
+
+
+async def test_a_postponed_run_says_when_it_goes_on(world):
+    """Seen with the real platform: every model allowance was spent, for over an hour."""
+    await _start(world)
+    run = world.platform.runs["run_1"]
+
+    def step(status, wait):
+        at = (datetime.now(timezone.utc) + wait).isoformat().replace("+00:00", "Z")
+        run["steps"] = [{"stepId": "draft", "kind": "agent", "status": status, "availableAt": at}]
+        return at
+
+    at = step("ready", timedelta(minutes=70))
+    draft = (await _guides(world))["draft"]
+    assert (draft["status"], draft["error"]) == ("running", None)
+    assert draft["waiting_until"] == at.removesuffix("Z")  # UTC, like every other time here
+
+    step("ready", timedelta(seconds=2))  # an ordinary retry is not worth a message
+    assert (await _guides(world))["draft"]["waiting_until"] is None
+
+    step("ready", timedelta(minutes=70))
+    assert (await _guides(world))["draft"]["waiting_until"]
+    world.platform.fail_with = httpx.ConnectError("down")
+    draft = (await _guides(world))["draft"]
+    assert draft["error"] and draft["waiting_until"] is None  # no longer known
+    world.platform.fail_with = None
+    run["steps"] = [{"stepId": "draft", "kind": "agent", "status": "running"}]
+    assert (await _guides(world))["draft"]["error"] is None  # the outage is over
+
+    step("ready", timedelta(minutes=70))
+    await _guides(world)
+    _finish(world.platform, DRAFTED)
+    draft = (await _guides(world))["draft"]
+    assert draft["status"] == "succeeded" and draft["waiting_until"] is None

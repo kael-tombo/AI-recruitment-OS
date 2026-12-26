@@ -610,6 +610,8 @@ export namespace ResumeTypes {
     output_tokens: number | null;
     /** null means the price is unknown, not zero. */
     cost_usd: number | null;
+    /** The AI platform postponed the run until then. */
+    waiting_until: ISODateString | null;
     created_at: ISODateString;
     finished_at: ISODateString | null;
   }
@@ -736,6 +738,8 @@ export namespace GuideTypes {
     /** State of the AI run. "succeeded" and no approval means a draft. */
     status: 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled';
     error: string | null;
+    /** The AI platform postponed the run until then. */
+    waiting_until: ISODateString | null;
     questions: Question[];
     warnings: Warning[];
     requested_by_name: string;

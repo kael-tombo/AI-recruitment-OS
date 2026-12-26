@@ -76,3 +76,46 @@ test('my resume shows a real upload date', async ({ page, workspace }) => {
   await page.goto('/dashboard/my-resume');
   await expect(page.getByRole('button', { name: /test-resume\.txt/ })).toContainText(/\d{4}/);
 });
+
+// The test API has no AI service, so the answer about the run is written here. The buttons use the real API.
+test('a postponed AI draft says when it goes on, and can be written by hand instead', async ({ page, signedIn }) => {
+  void signedIn;
+  await createJob(page, `Waiting test ${Date.now()}`, ['Writes clear tickets']);
+  await page.getByRole('button', { name: 'Write it yourself' }).click();
+  await expect(page.getByRole('button', { name: 'Approve this guide' })).toBeVisible();
+
+  let postponed = true;
+  await page.route(/\/interview-guides\?/, async (route) => {
+    const response = await route.fetch();
+    const body = await response.json();
+    if (postponed && body.draft) Object.assign(body.draft, { origin: 'ai', status: 'running', waiting_until: '2027-03-04T09:30:00' });
+    await route.fulfill({ response, json: body });
+  });
+  await page.reload();
+  const status = page.getByRole('status').filter({ hasText: 'The AI service is busy' });
+  await expect(status).toContainText(/It will try again on Mar \d, 2027/);
+  const box = await status.locator('p').boundingBox();
+  expect(box?.width).toBeGreaterThan(240); // beside the buttons on a phone it was one word wide
+
+  await page.route(/\/interview-guides$/, (route) => {
+    postponed = false; // the new draft is a real one
+    return route.continue();
+  });
+  await status.getByRole('button', { name: 'Write it yourself instead' }).click();
+  await expect(page.getByRole('button', { name: 'Approve this guide' })).toBeVisible();
+  await expect(page.getByText(/An AI model wrote this draft/)).toBeHidden();
+  await deleteJob(page);
+});
+
+test('my resume says when a postponed run goes on', async ({ page, workspace }) => {
+  await page.addInitScript((value) => localStorage.setItem('airos_token', value), workspace.candidateToken);
+  await page.route(/\/resumes\/[^/?]+$/, async (route) => {
+    const response = await route.fetch();
+    const body = await response.json();
+    if (body.extraction) Object.assign(body.extraction, { status: 'running', waiting_until: '2027-03-04T09:30:00' });
+    await route.fulfill({ response, json: body });
+  });
+  await page.goto('/dashboard/my-resume');
+  await expect(page.getByText('The AI service is busy')).toBeVisible();
+  await expect(page.getByText(/It will try again on Mar \d, 2027/)).toBeVisible();
+});

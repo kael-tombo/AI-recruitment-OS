@@ -75,6 +75,7 @@ class GuideRead(BaseModel):
     origin: str
     status: str
     error: str | None
+    waiting_until: datetime | None
     questions: list[Question]
     warnings: list[Warning]
     requested_by_name: str

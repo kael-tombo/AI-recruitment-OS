@@ -10,6 +10,7 @@ import { useLocaleStore } from '@/stores/locale-choice';
 import { errorText, Failure, Field, FIELD, LINK, PRIMARY, Rows, SECONDARY } from './ui';
 
 const POLL_MS = 3000;
+const WAITING_POLL_MS = 30_000;
 const ACTIVE = ['queued', 'running'];
 const MAX_QUESTIONS = 40;
 
@@ -217,12 +218,13 @@ export function InterviewGuide({ jobId }: { jobId: string }) {
 
   const draft = guides?.draft ?? null;
   const working = draft !== null && ACTIVE.includes(draft.status);
+  const waiting = working && draft.waiting_until !== null;
   useEffect(() => {
     if (!working) return;
     // A poll that fails is tried again. It is never read as a result.
-    const timer = setInterval(() => void api.guides.ofJob(jobId).then(setGuides, () => undefined), POLL_MS);
+    const timer = setInterval(() => void api.guides.ofJob(jobId).then(setGuides, () => undefined), waiting ? WAITING_POLL_MS : POLL_MS);
     return () => clearInterval(timer);
-  }, [working, jobId]);
+  }, [working, waiting, jobId]);
 
   if (failure) return <Failure message={failure} onRetry={load} />;
   if (!guides) return <Rows count={2} />;
@@ -266,10 +268,32 @@ export function InterviewGuide({ jobId }: { jobId: string }) {
 
       {draft && working && (
         <div className="flex flex-wrap items-center gap-4 rounded-md border border-site-line p-4" role="status">
-          <p className="min-w-0 flex-1">
-            {text({ en: 'The AI is writing a draft. You can leave this page.', fr: 'L’IA écrit un brouillon. Vous pouvez quitter cette page.' })}
-            {draft.error && <span className="block text-site-muted">{draft.error}</span>}
+          <p className="min-w-0 flex-1 basis-64">
+            {draft.waiting_until
+              ? text({
+                  en: `The AI service is busy. It will try again on ${new Date(draft.waiting_until).toLocaleString(locale, { dateStyle: 'medium', timeStyle: 'short' })}.`,
+                  fr: `Le service d’IA est occupé. Il réessaiera le ${new Date(draft.waiting_until).toLocaleString(locale, { dateStyle: 'medium', timeStyle: 'short' })}.`,
+                })
+              : draft.error
+                ? text({ en: 'The AI service is not answering. AIROS keeps trying.', fr: 'Le service d’IA ne répond pas. AIROS continue d’essayer.' })
+                : text({ en: 'The AI is writing a draft.', fr: 'L’IA écrit un brouillon.' })}{' '}
+            {text({ en: 'You can leave this page.', fr: 'Vous pouvez quitter cette page.' })}
           </p>
+          {guides.can_edit && (draft.waiting_until || draft.error) && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() =>
+                void act(async () => {
+                  await api.guides.discard(draft.id);
+                  await api.guides.start(jobId, 'person', locale === 'fr' ? 'fr' : 'en');
+                })
+              }
+              className={SECONDARY}
+            >
+              {text({ en: 'Write it yourself instead', fr: 'L’écrire vous-même' })}
+            </button>
+          )}
           <button type="button" disabled={busy} onClick={() => void act(() => api.guides.discard(draft.id))} className={SECONDARY}>
             {text({ en: 'Stop', fr: 'Arrêter' })}
           </button>

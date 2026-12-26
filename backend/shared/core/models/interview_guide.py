@@ -44,6 +44,7 @@ class InterviewGuide(SQLModel, table=True):
     output_tokens: int | None = None
     cost_usd: float | None = None  # None: unknown, never zero
     last_checked_at: datetime | None = None
+    waiting_until: datetime | None = None  # the platform postponed the run
     created_at: datetime = Field(default_factory=_now)
     finished_at: datetime | None = None
 

@@ -875,3 +875,24 @@ only "running". The platform reports when it will try again; AIROS does not read
 The first try stopped before any AI call, because the sign-in boundary could not reach the
 database. `live_resume_check.py` had the same fault. Both scripts are changed; the
 resume script was not run again.
+
+### A postponed AI run says so — 2026-12-26
+
+CENTRAL-BRAIN reports when it will try a postponed step (`availableAt`). AIROS now
+stores it (`waiting_until`, migration 0009) and shows it for interview guides and
+resumes. On the job page a person can write the guide by hand instead. A pause under
+30 seconds is not shown. An old "not reachable" message now goes away when the
+platform answers again; before, it stayed until the run ended.
+
+| Check | Result |
+| --- | --- |
+| `pytest`, all test files, migrated Postgres for each group | 2788 passed, 1 skipped |
+| `npx playwright test`, desktop and phone, production build | 104 passed |
+| The 10 guide and sharing browser tests, after a last layout fix | 10 passed |
+| Migration 0009 on Postgres 17, down and up; lint, tsc, build, ruff | passed |
+
+A screenshot showed the message one word wide on a phone. Fixed, and the browser
+test now checks its width.
+
+Limits: the tests write the platform's answer themselves. The field was read in the
+platform's source, not yet seen in AIROS from a real postponed run.

@@ -95,6 +95,8 @@ class StepView(_Received):
     kind: str
     status: str
     attempts: int = 0
+    # Only on a step that is ready: when the platform tries it next.
+    available_at: datetime | None = Field(default=None, alias="availableAt")
     output: Any = None
     error: str | None = None
 

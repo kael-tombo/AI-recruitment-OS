@@ -61,6 +61,7 @@ class ExtractionView(BaseModel):
     input_tokens: int | None
     output_tokens: int | None
     cost_usd: float | None
+    waiting_until: datetime | None
     created_at: datetime
     finished_at: datetime | None
 
