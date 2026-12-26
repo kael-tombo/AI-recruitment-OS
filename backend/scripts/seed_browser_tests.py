@@ -28,6 +28,7 @@ from shared.core.models.offer import Offer
 from shared.core.models.recruitment import Job, JobStatus
 from shared.core.models.resume_intelligence import ResumeClaim, ResumeDocument, ResumeExtraction
 from shared.core.security import create_access_token, hash_password
+from shared.skills.standard_names import find_standard_name
 
 PASSWORD = "Browser-test-2026!"
 PEOPLE = ("Aina Test", "Bao Sample", "Chidi Example")
@@ -64,7 +65,7 @@ def _workspace(hashed: str) -> tuple[list, list, dict]:
                                   consented_at=tomorrow, workflow_id="browser-test", workflow_version=1, status="succeeded")
     claims = [
         ResumeClaim(tenant_id=home, owner_user_id=person.id, document_id=document.id, extraction_id=extraction.id, position=n,
-                    kind=kind, label=label, quote=quote, evidence_status="quoted", review_status=review)
+                    kind=kind, label=label, quote=quote, skill_match=find_standard_name(label) if kind == "skill" else None, evidence_status="quoted", review_status=review)
         for n, (kind, label, quote, review) in enumerate((
             ("skill", "PostgreSQL", "Moved reporting jobs to PostgreSQL", "accepted"),
             ("experience", "Backend Engineer", "Backend Engineer, Example SARL", "accepted"),

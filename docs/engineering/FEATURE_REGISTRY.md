@@ -36,7 +36,7 @@ Only `verified` and `pilot` may be advertised as available.
 | AI-001 | No mock completions in production | verified | `resolve_allow_mock`, tests; production always refuses |
 | AI-002 | Model gateway with retries, budget, versioning | implemented | `LLMRouter`; retries/budgets incomplete |
 | AI-003 | Evidence extraction with page/span citations | implemented | Parsers exist; accuracy not evaluated |
-| AI-004 | Skill normalization to ESCO/O*NET/ISCO | planned | Alias tables not confirmed |
+| AI-004 | Standard name of a skill from ESCO or the O*NET database, with the rule | implemented | `shared/skills/standard_names.py`, migration 0011, ADR 0017, `tests/test_skill_names.py`, `guides-and-sharing.spec.ts`. Whole names only. Shown to the person; not shared, not used for matching. ISCO not done |
 | CAREER-001 | Private candidate workspace | planned | Only the resume page exists (RESUME-003) |
 | CAREER-002 | A person shares confirmed claims with an employer, sees who opened them, and stops | implemented | `apps/share_service`, migration 0008, `tests/test_shares.py`, `guides-and-sharing.spec.ts`. Claims are not verified by a third party. Not tested with people |
 | PASSPORT-001 | Portable credentials (W3C VC) | planned | — |

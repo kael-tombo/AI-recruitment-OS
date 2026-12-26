@@ -1001,3 +1001,23 @@ two live AI checks now create the account they use; they were not run.
 Limits: a role change and a password reset can still take 30 minutes to reach an open
 session. An open live-update connection closes within 30 seconds. A request already
 being answered at the moment of erasure is not stopped.
+
+## Batch 31 — A standard name for a skill, with the rule that found it — 2026-12-26
+
+Backlog 4. Each skill read from a resume is looked up in ESCO 1.2.1 and in the software
+names of the O*NET 31.1 Database. The person sees the standard name, its source and the
+rule, or that none was found. Whole names only: no similarity score, no AI. A correction
+is looked up again. The page shows the credits that both sources ask for. ADR 0017.
+
+| Check | Result |
+| --- | --- |
+| Migration 0011 up, down and up again, Postgres 17 | passed |
+| Full `pytest` suite, migrated Postgres 17, three parallel groups | 2834 passed, 1 skipped |
+| `npx playwright test`, desktop and phone, production build | 114 passed |
+| `tsc`, lint of the changed files, `npm run build`, ruff (CI rules) | passed |
+| The page, desktop and phone, in screenshots | read, no defect seen |
+
+Limits: the share of real skills that get a name is not measured. In a try with 51 common
+words, AWS, Leadership and Teamwork had none, and "Spark" found another language with the
+same name. The names are not shared with employers and not used for matching. The page is in
+English only. Redis was not running locally.

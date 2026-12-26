@@ -119,3 +119,20 @@ test('my resume says when a postponed run goes on', async ({ page, workspace }) 
   await expect(page.getByText('The AI service is busy')).toBeVisible();
   await expect(page.getByText(/It will try again on Mar \d, 2027/)).toBeVisible();
 });
+
+test('a skill shows its standard name and the rule, and a correction finds it again', async ({ page, workspace }) => {
+  await page.addInitScript((value) => localStorage.setItem('airos_token', value), workspace.candidateToken);
+  await page.goto('/dashboard/my-resume');
+  const skills = page.getByRole('region', { name: 'Skills' }).getByRole('listitem');
+  const postgres = skills.filter({ hasText: 'Moved reporting jobs' });
+  await expect(postgres).toContainText('Standard name: PostgreSQL (ESCO 1.2.1, the same name)');
+  await expect(skills.filter({ hasNotText: 'Moved reporting jobs' })).toContainText('O*NET® database 31.1');
+  await expect(page.getByText('This service uses the ESCO classification of the European Commission.', { exact: false })).toBeVisible();
+  await expect(page.getByText('USDOL/ETA has not approved', { exact: false })).toBeVisible();
+
+  await postgres.getByRole('button', { name: 'Correct PostgreSQL' }).click();
+  await page.getByLabel('Correct wording').fill('Our own report tool');
+  await page.getByRole('button', { name: 'Save' }).click();
+  await expect(postgres).toContainText('No standard name found.');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)).toBe(false);
+});

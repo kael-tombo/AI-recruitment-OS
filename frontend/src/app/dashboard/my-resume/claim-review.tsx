@@ -29,6 +29,48 @@ const REVIEWED: Record<Claim['review_status'], string> = {
   rejected: 'You rejected this',
 };
 
+const RULE = {
+  name: 'the same name',
+  other_name: 'which gives your word as another name',
+  name_without_qualifier: 'the same name, without the words in brackets',
+  airos_alias: 'a spelling that AIROS knows',
+};
+const SOURCE = { esco: 'ESCO', onet: 'O*NET® database' };
+
+function StandardName({ match }: { match: ResumeTypes.SkillMatch }) {
+  if (match.rule === 'none') return <>No standard name found.</>;
+  if (match.rule === 'ambiguous') return <>{match.count} standard skills have this name, so none was chosen.</>;
+  return (
+    <>
+      {match.rule === 'other_name' ? 'Listed under:' : 'Standard name:'}{' '}
+      {match.source === 'esco' ? (
+        <a href={`http://data.europa.eu/esco/skill/${match.id}`} target="_blank" rel="noreferrer" className="font-medium underline underline-offset-2">
+          {match.name}
+        </a>
+      ) : (
+        <span className="font-medium">{match.name}</span>
+      )}{' '}
+      ({SOURCE[match.source]} {match.version}, {RULE[match.rule]})
+    </>
+  );
+}
+
+/** Both sources ask for these words. */
+function Credits({ claims }: { claims: Claim[] }) {
+  const versions = (source: 'esco' | 'onet') =>
+    Array.from(new Set(claims.flatMap(({ skill_match: m }) => (m && 'source' in m && m.source === source ? [m.version] : []))));
+  const [esco, onet] = [versions('esco'), versions('onet')];
+  if (!esco.length && !onet.length) return null;
+  return (
+    <p className="text-xs text-gray-600 dark:text-gray-400">
+      A standard name helps compare skills. It is not proof of one. If it is wrong, correct the wording above it.
+      {esco.length > 0 && ' This service uses the ESCO classification of the European Commission.'}
+      {onet.length > 0 &&
+        ` This page includes information from the O*NET ${onet.join(', ')} Database by the U.S. Department of Labor, Employment and Training Administration (USDOL/ETA), used under the CC BY 4.0 license. O*NET® is a trademark of USDOL/ETA. AIROS has modified some of this information. USDOL/ETA has not approved, endorsed, or tested these modifications.`}
+    </p>
+  );
+}
+
 /** Every claim starts undecided. Only the owner's choice changes that. */
 export function ClaimReview({
   documentId,
@@ -65,6 +107,7 @@ export function ClaimReview({
           </section>
         );
       })}
+      <Credits claims={claims} />
     </div>
   );
 }
@@ -107,6 +150,11 @@ function ClaimRow({
           {context && <p className="text-sm text-gray-600 dark:text-gray-300">{context}</p>}
           {claim.corrected_label && (
             <p className="text-xs text-gray-600 dark:text-gray-400">The AI model wrote: {claim.label}</p>
+          )}
+          {claim.skill_match && (
+            <p className="mt-1 break-words text-sm text-gray-600 dark:text-gray-300">
+              <StandardName match={claim.skill_match} />
+            </p>
           )}
         </div>
         <Badge variant={evidence.variant}>{evidence.label}</Badge>

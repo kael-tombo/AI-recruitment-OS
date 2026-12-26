@@ -8,8 +8,9 @@ from __future__ import annotations
 import uuid
 from datetime import datetime, timezone
 from enum import Enum
+from typing import Any
 
-from sqlalchemy import Column, LargeBinary, Text, UniqueConstraint
+from sqlalchemy import JSON, Column, LargeBinary, Text, UniqueConstraint
 from sqlmodel import Field as SQLField
 from sqlmodel import SQLModel
 
@@ -106,6 +107,8 @@ class ResumeClaim(SQLModel, table=True):
     organization: str | None = None
     period: str | None = None
     normalized_skill: str | None = None
+    #: From ``shared/skills/standard_names.py``. None: not a skill, or read before this existed.
+    skill_match: dict[str, Any] | None = SQLField(default=None, sa_column=Column(JSON(none_as_null=True), nullable=True))
     quote: str
     evidence_status: str
     review_status: str = ReviewStatus.PENDING.value
