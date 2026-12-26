@@ -979,3 +979,25 @@ Redis was not running for these checks; Docker did not answer. GitHub CI has it.
 
 Limits: not tested with people. An open session elsewhere works for up to 30
 minutes after erasure. An SSO account has no password to confirm with.
+
+## Batch 30 — An ended account loses access at once — 2026-12-26
+
+A token stays valid for 30 minutes. An account that was erased, or a member whose access
+was removed, could use the API until then on another device. The API boundary and the
+live-update connections now also ask whether the account still exists and is active, as
+they already did for a suspended workspace. That is one more database read per request.
+
+Most backend tests sign tokens for people who are not in the database, so `conftest.py`
+replaces this one question for them. Tests marked `real_accounts` ask the database. The
+two live AI checks now create the account they use; they were not run.
+
+| Check | Result |
+| --- | --- |
+| Full `pytest` suite, migrated Postgres 17, three parallel groups | 2817 passed, 1 skipped |
+| `npx playwright test`, desktop and phone, production build | 112 passed |
+| `workspace.spec.ts` after adding a second device to the erasure test and correcting the text of the team screen, new build | 18 passed |
+| Lint of the changed files, ruff (CI rules) | passed |
+
+Limits: a role change and a password reset can still take 30 minutes to reach an open
+session. An open live-update connection closes within 30 seconds. A request already
+being answered at the moment of erasure is not stopped.

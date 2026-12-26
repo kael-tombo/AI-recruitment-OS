@@ -23,6 +23,7 @@ text is sent. Removing contact details does not make a resume anonymous.
 | --- | --- |
 | A candidate is erased, alone, in bulk, by a data request, or as a duplicate | The record and everything that points to it are deleted. `tests/test_candidate_erasure.py` fills each of these tables and finds nothing left |
 | An account is erased | Resumes, claims, shares, assistant chats, API keys, assessment sessions and support tickets are deleted. A test fills every table with an owner and finds nothing left, except the employer's own work records |
+| A session open on another device | Refused at its next request. An open live-update connection closes within 30 seconds |
 | The audit trail | Keeps the action and its date. For an erased candidate the details go; for an erased account also the person, email, network address and browser |
 | Proof | The audit trail records each erasure. A data request also leaves a row with its date, its reason and who asked. Neither names the candidate |
 
@@ -55,7 +56,6 @@ Found and fixed on 2026-12-26, with backlog 29:
 | Copies in CENTRAL-BRAIN cannot be deleted. AIROS records each one | Backlog 21, platform owner |
 | Copies outside the database: backups, sent email, a webhook's receiver, a video provider | A rule for each, and a time limit for backups |
 | No time limit on anything | The owner decides how long, for each kind of data |
-| A session that is open on another device can still call the API for up to 30 minutes after an account is erased, and could add new data | A check of the account at the API boundary |
 | An account made through SSO has no password its owner knows, so it cannot be erased from the screen. No live SSO provider is configured | Before SSO is switched on |
 | Names typed in free text about something else, and a colleague's name on a recorded decision | Accepted: no search can find them safely, and a decision needs its author |
 | Erasing also removes the record of a decision, which an employer may need in a dispute | The owner decides, with legal advice |
