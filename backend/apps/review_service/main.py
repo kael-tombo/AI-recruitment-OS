@@ -45,6 +45,7 @@ class EvidenceRead(BaseModel):
     source: str
     supports: bool
     excerpt: str
+    quote: str | None = Field(description="Words from a transcript that the candidate agreed to")
     author_id: str
     author_name: str
     created_at: datetime
@@ -99,7 +100,7 @@ class ReviewDetail(ReviewSummary):
     decisions: list[DecisionRead]
 
 
-def _criteria(job: Job) -> list[str]:
+def criteria_of(job: Job) -> list[str]:
     try:
         raw = json.loads(job.required_skills or "[]")
     except ValueError:
@@ -109,7 +110,7 @@ def _criteria(job: Job) -> list[str]:
 
 def _reviewed(job: Job, evidence: list[ApplicationEvidence]) -> list[str]:
     """The job's criteria, then any that were removed after evidence was written."""
-    return list(dict.fromkeys([*_criteria(job), *(e.criterion for e in evidence)]))
+    return list(dict.fromkeys([*criteria_of(job), *(e.criterion for e in evidence)]))
 
 
 def _may_decide(user: dict) -> bool:
@@ -118,7 +119,7 @@ def _may_decide(user: dict) -> bool:
 
 
 def _summary(application: Application, candidate: Candidate, job: Job, covered: set[str]) -> dict[str, Any]:
-    criteria = _criteria(job)
+    criteria = criteria_of(job)
     return {
         "id": application.id,
         "candidate_id": candidate.id,
@@ -241,7 +242,7 @@ async def add_evidence(
     db: AsyncSession = Depends(get_db_dependency),
 ) -> ApplicationEvidence:
     _, _, job = await _load(db, tenant_id, application_id)
-    if data.criterion not in _criteria(job):
+    if data.criterion not in criteria_of(job):
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "This is not a criterion of the job")
     row = ApplicationEvidence(
         tenant_id=tenant_id,

@@ -703,6 +703,8 @@ export namespace ApplicationTypes {
     source: Source;
     supports: boolean;
     excerpt: string;
+    /** Words from a transcript that the candidate agreed to. */
+    quote: string | null;
     author_id: UUID;
     author_name: string;
     created_at: ISODateString;
@@ -1002,17 +1004,6 @@ export namespace InterviewTypes {
     weaknesses: string[];
     recommendation: string;
     notes: string;
-  }
-
-  export interface InterviewTranscript {
-    interview_id: UUID;
-    segments: Array<{
-      speaker: string;
-      text: string;
-      timestamp: ISODateString;
-      confidence: number;
-    }>;
-    language: string;
   }
 
   export interface InterviewAnalytics {
@@ -2984,5 +2975,43 @@ export namespace OfferTypes {
 
   export interface SignatureRequest {
     signature_data: string;
+  }
+}
+
+export namespace TranscriptTypes {
+  export type State = 'not_asked' | 'asked' | 'expired' | 'refused' | 'agreed' | 'withdrawn';
+
+  export interface Transcript {
+    id: UUID | null;
+    state: State;
+    expires_at: ISODateString | null;
+    answered_at: ISODateString | null;
+    withdrawn_at: ISODateString | null;
+    text: string | null;
+    text_added_by_name: string | null;
+    text_added_at: ISODateString | null;
+    application_id: UUID | null;
+    criteria: string[];
+    evidence: ApplicationTypes.Evidence[];
+  }
+
+  export interface Quote {
+    criterion: string;
+    supports: boolean;
+    quote: string;
+    excerpt: string;
+  }
+
+  /** What the candidate sees with their code. */
+  export interface Open {
+    candidate_name: string;
+    workspace_name: string | null;
+    job_title: string;
+    scheduled_at: ISODateString | null;
+    state: Exclude<State, 'not_asked'>;
+    expires_at: ISODateString;
+    answered_at: ISODateString | null;
+    withdrawn_at: ISODateString | null;
+    text: string | null;
   }
 }

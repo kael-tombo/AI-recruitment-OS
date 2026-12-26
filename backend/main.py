@@ -285,6 +285,7 @@ include_router_safe(app, "apps.brain_service.main", "router", "/api/v1/brain", [
 include_router_safe(app, "apps.job_service.main", "router", "/api/v1/jobs", ["Jobs"])
 include_router_safe(app, "apps.review_service.main", "router", "/api/v1/reviews", ["Reviews"])
 include_router_safe(app, "apps.decision_letter_service.main", "router", "/api/v1/decision-letters", ["Decision letters"])
+include_router_safe(app, "apps.interview_transcript_service.main", "router", "/api/v1/interview-transcripts", ["Interview transcripts"])
 include_router_safe(app, "apps.interview_guide_service.main", "router", "/api/v1/interview-guides", ["Interview guides"])
 include_router_safe(app, "apps.share_service.main", "router", "/api/v1/shares", ["Shares"])
 include_router_safe(app, "apps.tag_service.main", "router", "/api/v1/tags", ["Tags"])

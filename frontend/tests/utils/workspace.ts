@@ -5,7 +5,7 @@ import { test as base, type Page } from '@playwright/test';
 export { expect } from '@playwright/test';
 
 /** Made by backend/scripts/seed_browser_tests.py: three candidates, one job, one application, interview and offer. */
-type Workspace = { email: string; password: string; token: string; adminToken: string; operatorToken: string; candidateToken: string; tenantId: string; candidateId: string; jobId: string };
+type Workspace = { email: string; password: string; token: string; adminToken: string; operatorToken: string; candidateToken: string; tenantId: string; candidateId: string; jobId: string; interviewId: string };
 
 const FILE = process.env.E2E_WORKSPACES ?? path.join(__dirname, '..', '.workspaces.json');
 /** Takes a workspace that no test has used, whatever worker or run asks. */

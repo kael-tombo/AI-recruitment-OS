@@ -23,6 +23,7 @@ import type {
   ResumeTypes,
   GuideTypes,
   LetterTypes,
+  TranscriptTypes,
   ShareTypes,
   JobTypes,
   InterviewTypes,
@@ -581,6 +582,21 @@ class APIClient {
       this.request<LetterTypes.Open>('/decision-letters/answer', { method: 'POST', body: JSON.stringify({ code, answer }) }),
   };
 
+  transcripts = {
+    get: (interviewId: string) => this.request<TranscriptTypes.Transcript>(`/interview-transcripts?interview_id=${encodeURIComponent(interviewId)}`),
+    ask: (interviewId: string) =>
+      this.request<TranscriptTypes.Transcript & { code: string }>('/interview-transcripts', { method: 'POST', body: JSON.stringify({ interview_id: interviewId }) }),
+    putText: (id: string, text: string) =>
+      this.request<TranscriptTypes.Transcript>(`/interview-transcripts/${id}/text`, { method: 'PUT', body: JSON.stringify({ text }) }),
+    deleteText: (id: string) => this.request<TranscriptTypes.Transcript>(`/interview-transcripts/${id}/text`, { method: 'DELETE' }),
+    addEvidence: (id: string, data: TranscriptTypes.Quote) =>
+      this.request<ApplicationTypes.Evidence>(`/interview-transcripts/${id}/evidence`, { method: 'POST', body: JSON.stringify(data) }),
+    /** The next two need no account, only the code. */
+    open: (code: string) => this.request<TranscriptTypes.Open>('/interview-transcripts/open', { method: 'POST', body: JSON.stringify({ code }) }),
+    answer: (code: string, agree: boolean) =>
+      this.request<TranscriptTypes.Open>('/interview-transcripts/answer', { method: 'POST', body: JSON.stringify({ code, agree }) }),
+  };
+
   shares = {
     claims: () => this.request<ShareTypes.Claim[]>('/shares/claims'),
     list: () => this.request<ShareTypes.Share[]>('/shares'),
@@ -695,8 +711,6 @@ class APIClient {
         method: 'POST',
         body: JSON.stringify(data),
       }),
-    getTranscript: (interviewId: string) =>
-      this.request<InterviewTypes.InterviewTranscript>(`/interviews/${interviewId}/transcript`),
     getAnalytics: (interviewId: string) =>
       this.request<InterviewTypes.InterviewAnalytics>(`/interviews/${interviewId}/analytics`),
   };

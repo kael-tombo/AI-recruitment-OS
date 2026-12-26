@@ -28,6 +28,7 @@ from shared.core.models.compliance import AuditEntry, ConsentRecord, DataExportR
 from shared.core.models.email_sequence import EmailSequenceEnrollment
 from shared.core.models.evaluation import Evaluation
 from shared.core.models.interview import Interview, InterviewFeedback, InterviewQuestion, InterviewSession
+from shared.core.models.interview_transcript import InterviewTranscript
 from shared.core.models.message import Conversation, Message
 from shared.core.models.offer import Offer, OfferSignature
 from shared.core.models.pair_programming import CodeSnapshot, CodingSession, ExecutionResult, PPEEvaluation
@@ -69,6 +70,7 @@ def rows_about(candidate_id: str, tenant_id: str) -> tuple[tuple[Any, Any], ...]
         (InterviewQuestion, InterviewQuestion.session_id.in_(interview_sessions)),
         (InterviewSession, InterviewSession.interview_id.in_(interviews)),
         (InterviewFeedback, InterviewFeedback.interview_id.in_(interviews)),
+        (InterviewTranscript, InterviewTranscript.interview_id.in_(interviews)),
         (VideoParticipant, VideoParticipant.room_id.in_(rooms)),
         (VideoRoom, VideoRoom.id.in_(rooms)),
         (VideoRecording, VideoRecording.video_interview_id.in_(mine(VideoInterview))),

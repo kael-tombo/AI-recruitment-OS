@@ -11,6 +11,7 @@
 | Resume file and its text (`resume_documents`) | The person who uploaded it | Text only, with email addresses, phone numbers and links removed, after consent. Refused in production (ADR 0013) | The person deletes it, or their account is erased |
 | Claims and their quotes (`resume_claims`) | The person; employers they share confirmed claims with | No | Same |
 | Candidate record, evidence, decisions, letters, interviews, offers, messages | The employer's workspace. The candidate reads a decision through a link | To the employer's own webhooks, if set | An employer erases it |
+| Transcript of an interview, and quotes from it (backlog 12) | The employer's workspace, only after the candidate agreed. The candidate reads it through their link | No | The candidate withdraws, or an employer deletes it or erases the candidate |
 | Resume file that an employer uploads | The workspace | No | Held in memory: gone at each restart |
 | Audit trail | Workspace admins | No | No limit is set |
 
@@ -23,6 +24,7 @@ text is sent. Removing contact details does not make a resume anonymous.
 | --- | --- |
 | A candidate is erased, alone, in bulk, by a data request, or as a duplicate | The record and everything that points to it are deleted. `tests/test_candidate_erasure.py` fills each of these tables and finds nothing left |
 | An account is erased | Resumes, claims, shares, assistant chats, API keys, assessment sessions and support tickets are deleted. A test fills every table with an owner and finds nothing left, except the employer's own work records |
+| A candidate withdraws from a transcript | The text and every quote are deleted. Notes in other people's words stay, and the page says so before they agree |
 | A session open on another device | Refused at its next request. An open live-update connection closes within 30 seconds |
 | The audit trail | Keeps the action and its date. For an erased candidate the details go; for an erased account also the person, email, network address and browser |
 | Proof | The audit trail records each erasure. A data request also leaves a row with its date, its reason and who asked. Neither names the candidate |

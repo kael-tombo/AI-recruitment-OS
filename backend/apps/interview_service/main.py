@@ -320,30 +320,6 @@ async def submit_feedback(interview_id: str, _tenant_id: str = Depends(require_t
     )
 
 
-@router.get("/{interview_id}/transcript")
-async def get_transcript(
-    interview_id: str,
-    tenant_id: str = Depends(require_tenant_id),
-    user: dict = Depends(require_authenticated_user),
-    db: AsyncSession = Depends(get_db_dependency),
-):
-    result = await db.execute(
-        select(Interview).where(
-            Interview.id == interview_id,
-            Interview.tenant_id == tenant_id,
-        )
-    )
-    interview = result.scalar_one_or_none()
-    if not interview:
-        raise HTTPException(404, "Interview not found")
-
-    return {
-        "interview_id": interview_id,
-        "transcript": interview.transcript or "",
-        "total_messages": 0,
-    }
-
-
 @router.get("/{interview_id}/analytics")
 async def get_interview_analytics(
     interview_id: str,

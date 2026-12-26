@@ -102,6 +102,9 @@ class ApplicationEvidence(SQLModel, table=True):
     source: str = Field(max_length=20)
     supports: bool = True
     excerpt: str = Field(sa_column=Column(Text, nullable=False))
+    #: The candidate's words, checked against the transcript. Erased with it, and never copied into a decision.
+    quote: str | None = Field(default=None, sa_column=Column(Text, nullable=True))
+    transcript_id: str | None = Field(default=None, index=True)
     author_id: str
     author_name: str
     created_at: datetime = Field(default_factory=_now)

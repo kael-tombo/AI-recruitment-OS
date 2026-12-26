@@ -15,7 +15,6 @@ import {
   ExternalLink,
   Edit3,
   XCircle,
-  MessageSquare,
   Star,
   Award,
   Play,
@@ -41,6 +40,7 @@ import {
 } from '@/components';
 import { useLocaleStore, translator, formatDate, type Locale } from '@/stores/locale-store';
 import { useText } from '@/hooks/use-text';
+import { Transcript } from './transcript';
 
 function formatTime(iso: string, locale: Locale): string {
   if (!iso) return '';
@@ -306,10 +306,6 @@ export default function InterviewDetailPage(props: { params: Promise<{ id: strin
     }
   };
 
-  const handleAddNotes = () => {
-    push('info', t('interviewDetail.notesSoon', 'Notes editor will be available soon'));
-  };
-
   if (loading) {
     return (
       <div className="space-y-6">
@@ -520,15 +516,6 @@ export default function InterviewDetailPage(props: { params: Promise<{ id: strin
                 aria-label={t('interviewDetail.reschedule', 'Reschedule')}
               >
                 {t('interviewDetail.reschedule', 'Reschedule')}
-              </Button>
-              <Button
-                variant="outline"
-                size="sm"
-                leftIcon={<MessageSquare className="h-4 w-4" />}
-                onClick={handleAddNotes}
-                aria-label={t('interviewDetail.addNotes', 'Add notes')}
-              >
-                {t('interviewDetail.addNotes', 'Add notes')}
               </Button>
               {canCancel && (
                 <Button
@@ -760,9 +747,20 @@ export default function InterviewDetailPage(props: { params: Promise<{ id: strin
                   </p>
                 ) : (
                   <p className="text-sm text-gray-500 dark:text-gray-400 italic">
-                    {t('interviewDetail.noNotes', 'No preparation notes yet. Use the "Add notes" button to add some.')}
+                    {text({ en: 'No preparation notes.', fr: 'Pas de notes de préparation.' })}
                   </p>
                 )}
+              </CardContent>
+            </Card>
+          </section>
+
+          <section aria-labelledby="transcript-section-title">
+            <Card>
+              <CardContent className="p-6">
+                <h2 id="transcript-section-title" className="mb-4 text-xl font-semibold text-site-text">
+                  {text({ en: 'Transcript and evidence', fr: 'Transcription et preuves' })}
+                </h2>
+                <Transcript interviewId={interview.id} cancelled={interview.status === 'cancelled'} />
               </CardContent>
             </Card>
           </section>

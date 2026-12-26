@@ -37,7 +37,7 @@ LEFT_OUT = [
 _SKIPPED_TABLES = (DataExportRequest, WebhookDelivery)
 _NEVER = {
     "tenant_id", "code_hash", "embedding_id", "resume_file_id",
-    "room_url", "recording_url", "recording_provider_id", "provider_recording_id", "author_name",
+    "room_url", "recording_url", "recording_provider_id", "provider_recording_id", "author_name", "text_added_by_name",
 }
 _ANSWERS = {"correct_answer", "explanation"}  # of a question; an evaluation's explanation is shown
 #: Shown as "candidate" or "workspace", never as an id.
