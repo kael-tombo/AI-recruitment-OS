@@ -229,3 +229,44 @@ async def test_an_erased_account_leaves_no_email_in_the_trail_and_no_working_key
     assert tag not in str((await connection.execute(select(logs.c.ip_address, logs.c.user_agent).where(logs.c.tenant_id == "t1"))).all())
     for name in ("user_api_keys", "ai_conversations", "ai_conversation_messages"):
         assert name not in await _where(connection, tag), name
+
+
+#: Work done for the employer. It keeps an id that leads to nobody once the account is gone.
+WORK_FOR_THE_EMPLOYER = {"bulk_operations", "conversations"}
+#: Part of an interview, and erased with it.
+OF_AN_INTERVIEW = {"video_participants"}
+
+
+async def test_no_table_that_belongs_to_an_account_is_forgotten(connection):
+    """Every table with an owner column is filled, so a new one fails here until erasure knows it."""
+    user_id, other_id = str(uuid.uuid4()), str(uuid.uuid4())
+    owner = {t.name: c for t in _real_tables() for c in ("user_id", "owner_user_id") if c in t.columns and t.name not in OF_AN_INTERVIEW}
+    owner["support_tickets"] = "created_by"
+    for person in (user_id, other_id):
+        await connection.execute(insert(TABLES["users"]).values(_row("users", f"{SECRET}-{person[:8]}", "t1") | {"id": person}))
+        document = f"document-{person}"
+        for name in sorted(owner, key=lambda name: name != "resume_documents"):  # the document before its claims
+            links = {c.name: document for c in TABLES[name].columns if c.name == "document_id"}
+            if name == "resume_claims":
+                extraction = _row("resume_extractions", person, "t1") | {"id": f"extraction-{person}", "document_id": document, "requested_by": person}
+                await connection.execute(insert(TABLES["resume_extractions"]).values(extraction))
+                links["extraction_id"] = extraction["id"]
+            row = {k: v for k, v in _row(name, person, "t1").items() if k in TABLES[name].columns}
+            row |= links | {owner[name]: person} | ({"id": document} if name == "resume_documents" else {})
+            row |= {c.name: None for c in TABLES[name].columns if c.foreign_keys and c.nullable}
+            await connection.execute(insert(TABLES[name]).values(row))
+
+    async def owned_by(person: str) -> set[str]:
+        found = set()
+        for name, column in owner.items():
+            if (await connection.execute(select(TABLES[name].c.id).where(TABLES[name].c[column] == person))).first():
+                found.add(name)
+        return found
+
+    assert await owned_by(user_id) == set(owner)
+    async with async_sessionmaker(connection, expire_on_commit=False, join_transaction_mode="create_savepoint")() as session:
+        assert await delete_user_data(session, user_id, "t1")
+        await session.commit()
+
+    assert await owned_by(user_id) == WORK_FOR_THE_EMPLOYER
+    assert await owned_by(other_id) == set(owner)  # a colleague loses nothing

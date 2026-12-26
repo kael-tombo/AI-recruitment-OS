@@ -190,6 +190,7 @@ products:
       fr: "Consentement et suppression fonctionnent pour les CV dans AIROS. La suppression dans la plateforme d'IA partagée n'est pas encore possible."
     features:
       - { id: resume-consent, name: { en: "Consent before AI reads a resume", fr: "Consentement avant la lecture d'un CV par l'IA" }, status: in_development }
+      - { id: own-data, name: { en: "Download your data and erase your account", fr: "Télécharger vos données et effacer votre compte" }, status: in_development }
       - { id: rights, name: { en: "Data rights requests", fr: "Demandes liées aux droits" }, status: planned }
 
   - id: cloud

@@ -131,14 +131,10 @@ async def test_health(app_and_client):
 
 
 @pytest.mark.asyncio
-async def test_policies_and_retention(app_and_client):
+async def test_policies_and_retention_are_withheld_because_nothing_applies_them(app_and_client):
     _, c = app_and_client
-    r = await c.get("/policies")
-    assert r.status_code == 200
-    assert r.json()["total"] >= 3
-    r = await c.get("/retention")
-    assert r.status_code == 200
-    assert "policies" in r.json()
+    assert (await c.get("/policies")).status_code == 501
+    assert (await c.get("/retention")).status_code == 501
 
 
 @pytest.mark.asyncio

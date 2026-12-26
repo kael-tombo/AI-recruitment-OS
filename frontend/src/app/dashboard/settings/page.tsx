@@ -8,6 +8,7 @@ import { useMe } from '@/hooks/use-me';
 import { useText } from '@/hooks/use-text';
 import { api } from '@/services/api/client';
 import type { AuthTypes } from '@/services/api/types';
+import { isCandidate } from '@/lib/registry';
 import { useAuthStore } from '@/stores';
 import { useLocaleStore, type Locale } from '@/stores/locale-choice';
 import { useThemeStore, type ThemeMode } from '@/stores/theme-store';
@@ -296,6 +297,118 @@ function Display() {
   );
 }
 
+/** A copy of everything, and the way out. Only for a person's own account, not for an employer's staff. */
+function YourData() {
+  const text = useText();
+  const [asking, setAsking] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState('');
+
+  const run = async (action: () => Promise<void>) => {
+    setBusy(true);
+    setFailure('');
+    try {
+      await action();
+    } catch (error) {
+      setFailure(errorText(error));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const download = async () => {
+    const data = await api.auth.exportMyData();
+    const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'airos-my-data.json';
+    link.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const erase = async (password: string) => {
+    await api.auth.eraseMyAccount(password);
+    api.setToken(null);
+    window.location.assign('/login?account=erased');
+  };
+
+  return (
+    <Section
+      title={text({ en: 'Your data', fr: 'Vos données' })}
+      lead={text({ en: 'Take a copy, or erase everything in your account.', fr: 'Prenez une copie, ou effacez tout ce que contient votre compte.' })}
+    >
+      <p>
+        {text({
+          en: 'The copy is a JSON file, made to be read by software. Your original resume file is not in it, only its text.',
+          fr: 'La copie est un fichier JSON, fait pour être lu par un logiciel. Le fichier d’origine de votre CV n’y est pas, seulement son texte.',
+        })}
+      </p>
+      <button type="button" disabled={busy} onClick={() => void run(download)} className={SECONDARY}>
+        {text({ en: 'Download my data', fr: 'Télécharger mes données' })}
+      </button>
+      {!asking && (
+        <div className="border-t border-site-line pt-5">
+          <button type="button" onClick={() => setAsking(true)} className={SECONDARY}>
+            {text({ en: 'Erase my account', fr: 'Effacer mon compte' })}
+          </button>
+        </div>
+      )}
+      {asking && (
+        <form
+          className="space-y-5 border-t border-site-line pt-5"
+          onSubmit={(event) => {
+            event.preventDefault();
+            const password = value(event.currentTarget, 'password');
+            void run(() => erase(password));
+          }}
+        >
+          <p className="font-semibold">{text({ en: 'This cannot be undone.', fr: 'Cette action est définitive.' })}</p>
+          <ul className="list-disc space-y-2 pl-5">
+            <li>
+              {text({
+                en: 'Erased: your profile, resumes, claims, assistant chats and support messages. Everything you shared stops opening.',
+                fr: 'Effacés : votre profil, vos CV, vos acquis, vos échanges avec l’assistant et avec l’assistance. Tout ce que vous avez partagé cesse de s’ouvrir.',
+              })}
+            </li>
+            <li>
+              {text({
+                en: 'Not erased: what an employer keeps about you in its own workspace. Ask that employer.',
+                fr: 'Non effacé : ce qu’un employeur garde sur vous dans son propre espace. Demandez-le à cet employeur.',
+              })}
+            </li>
+            <li>
+              {text({
+                en: 'Not erased yet: backups, and any copy in our AI service if it read a resume of yours.',
+                fr: 'Pas encore effacés : les sauvegardes, et toute copie dans notre service d’IA s’il a lu un de vos CV.',
+              })}
+            </li>
+          </ul>
+          <Field label={text({ en: 'Your password, to erase the account', fr: 'Votre mot de passe, pour effacer le compte' })}>
+            <input name="password" type="password" required autoFocus maxLength={128} autoComplete="current-password" className={INPUT} />
+          </Field>
+          <div className="flex flex-wrap gap-3">
+            <button type="submit" disabled={busy} className={PRIMARY}>
+              {text({ en: 'Erase everything', fr: 'Tout effacer' })}
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => {
+                setAsking(false);
+                setFailure('');
+              }}
+              className={SECONDARY}
+            >
+              {text({ en: 'Keep my account', fr: 'Garder mon compte' })}
+            </button>
+          </div>
+        </form>
+      )}
+      {failure && <Failure message={failure} />}
+    </Section>
+  );
+}
+
 export default function SettingsPage() {
   const text = useText();
   const me = useMe();
@@ -306,6 +419,7 @@ export default function SettingsPage() {
       <Password />
       <SignInCodes />
       <Display />
+      {me && isCandidate(me.role) && <YourData />}
     </>
   );
 }

@@ -54,24 +54,6 @@ logger = logging.getLogger("compliance_service")
 router = APIRouter()
 
 
-# ── Static policy data (in code; not user-mutable) ─────────────────────────────
-
-_POLICIES: list[dict[str, Any]] = [
-    {"id": "p1", "name": "Data Retention Policy", "type": "data_retention", "status": "active",
-     "description": "Defines data retention periods for different data types"},
-    {"id": "p2", "name": "Access Control Policy", "type": "access_control", "status": "active",
-     "description": "Defines role-based access control rules"},
-    {"id": "p3", "name": "Encryption Policy", "type": "encryption", "status": "active",
-     "description": "Defines encryption standards for data at rest and in transit"},
-]
-
-_RETENTION: list[dict[str, Any]] = [
-    {"data_type": "candidate_resumes", "retention_days": 365, "auto_delete": True},
-    {"data_type": "interview_transcripts", "retention_days": 730, "auto_delete": True},
-    {"data_type": "audit_logs", "retention_days": 2555, "auto_delete": False},
-]
-
-
 # ── Request / Response Models ──────────────────────────────────────────────────
 
 
@@ -126,12 +108,12 @@ async def get_status():
 
 @router.get("/policies", tags=["Compliance"], summary="List compliance policies")
 async def list_policies():
-    return {"data": _POLICIES, "total": len(_POLICIES)}
+    withheld("compliance_policies", "No policy has been written or approved. This route listed three that did not exist.")
 
 
 @router.get("/retention", tags=["Compliance"], summary="Get retention policy")
 async def get_retention():
-    return {"policies": _RETENTION}
+    withheld("data_retention", "AIROS sets no time limit and deletes nothing by itself. A person has to erase the data.")
 
 
 # ── Audit log ──────────────────────────────────────────────────────────────────

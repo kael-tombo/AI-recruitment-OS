@@ -28,6 +28,7 @@ from typing import Any
 from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from shared.core.models.assessment_session import AssessmentSession
 from shared.core.models.audit_log import AuditLog
 from shared.core.models.candidate_activity import CandidateActivity
 from shared.core.models.claim_share import ClaimShare, ClaimShareView
@@ -43,6 +44,7 @@ from shared.core.models.notification_preference import (
 )
 from shared.core.models.resume_intelligence import ResumeClaim, ResumeDocument
 from shared.core.models.search import SearchHistory
+from shared.core.models.support import SupportMessage, SupportTicket
 from shared.resume_intelligence.service import erase_document
 
 
@@ -184,6 +186,33 @@ async def export_user_data(
         select(ClaimShare).where(ClaimShare.owner_user_id == user_id, ClaimShare.tenant_id == tenant_id)
     )
 
+    chats = await _all(
+        select(AssistantConversation).where(
+            AssistantConversation.user_id == user_id, AssistantConversation.tenant_id == tenant_id
+        )
+    )
+    chat_messages = await _all(
+        select(AssistantMessage)
+        .where(AssistantMessage.conversation_id.in_([chat.id for chat in chats]))
+        .order_by(AssistantMessage.created_at)
+    )
+    personal_keys = await _all(
+        select(UserApiKey).where(UserApiKey.user_id == user_id, UserApiKey.tenant_id == tenant_id)
+    )
+    assessments = await _all(
+        select(AssessmentSession).where(
+            AssessmentSession.user_id == user_id, AssessmentSession.tenant_id == tenant_id
+        )
+    )
+    tickets = await _all(
+        select(SupportTicket).where(SupportTicket.created_by == user_id, SupportTicket.tenant_id == tenant_id)
+    )
+    ticket_messages = await _all(
+        select(SupportMessage)
+        .where(SupportMessage.ticket_id.in_([ticket.id for ticket in tickets]))
+        .order_by(SupportMessage.created_at)
+    )
+
     sensitive_user_excludes = ("hashed_password", "mfa_secret", "totp_secret", "backup_codes")
     sensitive_session_excludes = ("refresh_token_hash",)
     sensitive_apikey_excludes = ("key_hash",)
@@ -214,6 +243,15 @@ async def export_user_data(
         "resumes": [_serialize_row(d, exclude=("content",)) for d in resumes],
         "resume_claims": [_serialize_row(c) for c in claims],
         "claim_shares": [_serialize_row(s, exclude=("code_hash",)) for s in shares],
+        "personal_api_keys": [_serialize_row(k, exclude=sensitive_apikey_excludes) for k in personal_keys],
+        "assistant_chats": [_serialize_row(c) for c in chats],
+        "assistant_messages": [_serialize_row(m) for m in chat_messages],
+        "assessment_sessions": [_serialize_row(a) for a in assessments],
+        "support_tickets": [_serialize_row(t, exclude=("assigned_to",)) for t in tickets],
+        "support_messages": [
+            _serialize_row(m, exclude=("author",)) | {"author": "you" if m.author == user_id else "support"}
+            for m in ticket_messages
+        ],
     }
 
 
@@ -233,6 +271,12 @@ async def _erase_private_rows(db: AsyncSession, user_id: str, tenant_id: str) ->
         )
     )
     await db.execute(delete(UserApiKey).where(UserApiKey.user_id == user_id, UserApiKey.tenant_id == tenant_id))
+    await db.execute(
+        delete(AssessmentSession).where(AssessmentSession.user_id == user_id, AssessmentSession.tenant_id == tenant_id)
+    )
+    tickets = select(SupportTicket.id).where(SupportTicket.created_by == user_id, SupportTicket.tenant_id == tenant_id)
+    await db.execute(delete(SupportMessage).where(SupportMessage.ticket_id.in_(tickets)))
+    await db.execute(delete(SupportTicket).where(SupportTicket.created_by == user_id, SupportTicket.tenant_id == tenant_id))
     await db.execute(
         update(AuditEntry)
         .where(AuditEntry.actor_id == user_id, AuditEntry.tenant_id == tenant_id)
@@ -293,7 +337,7 @@ async def anonymize_user(
     * ``status``         → ``INACTIVE``
     * ``deactivated_at`` → now
     * notification channels: ``address`` → SHA-256 hash of original
-    * resumes, claims, shares and assistant chats → deleted
+    * resumes, claims, shares, assistant chats, assessments and support tickets → deleted
     * audit trail → the person, email, address and browser removed
     """
     user = await _load_user(db, user_id, tenant_id)
@@ -372,7 +416,8 @@ async def delete_user_data(
        email, address, browser and the details are removed
        so the audit trail survives erasure (a regulatory
        requirement that overrides Art. 17 for security-relevant logs).
-    6. Resumes with their claims, and shares with their list of readers.
+    6. Assistant chats, personal API keys, assessment sessions, support tickets.
+       Resumes with their claims, and shares with their list of readers.
     7. Finally, the ``User`` row itself.
     """
     user = await _load_user(db, user_id, tenant_id)

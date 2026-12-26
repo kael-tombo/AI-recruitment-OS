@@ -38,6 +38,7 @@ from shared.auth.personal_tenant import new_personal_tenant_id
 from shared.tenants.access import SUSPENDED, is_suspended
 from shared.core.models.identity import User, UserRole, UserStatus, Session, APIKey
 from shared.core.security import (
+    require_user,
     hash_password,
     verify_password,
     create_access_token,
@@ -47,6 +48,7 @@ from shared.core.security import (
     hash_api_key,
 )
 from shared.audit import audit
+from shared.gdpr import delete_user_data, export_user_data
 from shared.auth.dependencies import require_admin
 from shared.auth.mfa import (
     generate_backup_codes,
@@ -1363,6 +1365,51 @@ async def get_current_user(
         last_login_at=user.last_login_at,
         is_demo=bool(user.is_demo),
     )
+
+
+# ── A person's own data ───────────────────────────────────────────────────────
+
+
+class EraseAccountRequest(BaseModel):
+    password: str = Field(..., min_length=1, max_length=128)
+
+
+async def _own_private_account(
+    token: dict[str, Any] = Depends(require_user),  # a signed-in person, never an API key
+    db: AsyncSession = Depends(get_db_dependency),
+) -> User:
+    """A candidate's account. What a member of staff wrote belongs to their employer's records."""
+    user = await db.get(User, token["id"])
+    if user is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
+    if user.role != UserRole.CANDIDATE:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Your employer's workspace manages this account. Ask its admin.",
+        )
+    return user
+
+
+@router.get("/me/export", tags=["Auth"], summary="Everything kept about my account")
+async def export_own_data(user: User = Depends(_own_private_account), db: AsyncSession = Depends(get_db_dependency)):
+    return await export_user_data(db, user.id, user.tenant_id)
+
+
+@router.post("/me/erase", response_model=MessageResponse, tags=["Auth"], summary="Erase my account and my data")
+async def erase_own_account(
+    data: EraseAccountRequest,
+    user: User = Depends(_own_private_account),
+    db: AsyncSession = Depends(get_db_dependency),
+    _: None = Depends(_rate_limit_auth_dep),
+):
+    if not verify_password(data.password, user.hashed_password):
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Current password is incorrect")
+    user_id, tenant_id = user.id, user.tenant_id
+    await delete_user_data(db, user_id, tenant_id)
+    # That it happened, and when. The id leads to nobody now.
+    await audit(db, tenant_id=tenant_id, action="user.erased_own_account", resource_type="user", resource_id=user_id)
+    await db.commit()
+    return MessageResponse(message="Your account and its data are erased.")
 
 
 # ── API Key management ────────────────────────────────────────────────────────

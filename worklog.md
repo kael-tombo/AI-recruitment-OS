@@ -953,3 +953,23 @@ and says what it leaves out. It no longer accepts csv or pdf, which gave JSON an
 | Postgres, full suite, browser tests | not run locally: Docker was down |
 
 Limits: no screen, and the export is written for a computer. Free text can still name another person.
+
+## Batch 29 — A person takes a copy and erases their account — 2026-12-26
+
+In Settings, a candidate downloads their data and erases their account with their
+password. Staff cannot: their employer's workspace manages the account. Erasing now
+also removes assessment sessions and support tickets, which stayed before. The invented
+policy and retention answers of the compliance API are withheld (501). Two outdated
+sentences on the public trust page are corrected.
+
+| Check | Result |
+| --- | --- |
+| Batch 28: erasure, export and GDPR tests, migrated Postgres 17, before this change | 58 passed |
+| Refusal, compliance, GDPR and sharing tests, same Postgres | 173 passed |
+| `test_own_account.py`, `test_candidate_erasure.py`, compliance, SQLite | 29 passed |
+| Sign-up, sharing and support tests (27), and all of `test_all_endpoints.py` (76), SQLite | passed |
+| `tsc`, eslint on the changed files, ruff (CI rules) | passed |
+| Full suite, `npm run build`, browser tests, the new account-table test on Postgres | not run: drive C: had 0.3 GB left and Docker stopped answering |
+
+Limits: the screen has not been seen in a browser. An open session elsewhere works for up to 30
+minutes after erasure. An SSO account has no password to confirm with.

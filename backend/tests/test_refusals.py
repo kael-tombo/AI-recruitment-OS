@@ -36,6 +36,8 @@ WITHHELD = [
     "POST /api/v1/chat/candidate/schedule-interview",
     "POST /api/v1/compliance-automation/audit",
     "GET /api/v1/compliance-automation/status",
+    "GET /api/v1/compliance/policies",
+    "GET /api/v1/compliance/retention",
     "GET /api/v1/compliance/status",
     "GET /api/v1/innovations/candidate-experience/c1",
     "GET /api/v1/innovations/diversity-report",
