@@ -969,7 +969,13 @@ sentences on the public trust page are corrected.
 | `test_own_account.py`, `test_candidate_erasure.py`, compliance, SQLite | 29 passed |
 | Sign-up, sharing and support tests (27), and all of `test_all_endpoints.py` (76), SQLite | passed |
 | `tsc`, eslint on the changed files, ruff (CI rules) | passed |
-| Full suite, `npm run build`, browser tests, the new account-table test on Postgres | not run: drive C: had 0.3 GB left and Docker stopped answering |
+| Full `pytest` suite, migrated Postgres 17, three parallel groups | 2810 passed, 1 skipped, 3 failed: two old tests expected the invented policies, and the new account-table test filled tables that no migration creates |
+| The three files with failures, corrected, run whole | passed |
+| Lint, `npm run build`, ruff (CI rules) | passed |
+| `npx playwright test`, desktop and phone, production build | 110 passed, 2 failed: the new test expected other words for a refused sign-in |
+| `workspace.spec.ts` after correcting those words | 18 passed |
 
-Limits: the screen has not been seen in a browser. An open session elsewhere works for up to 30
+Redis was not running for these checks; Docker did not answer. GitHub CI has it.
+
+Limits: not tested with people. An open session elsewhere works for up to 30
 minutes after erasure. An SSO account has no password to confirm with.

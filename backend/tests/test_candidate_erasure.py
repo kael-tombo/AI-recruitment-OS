@@ -50,7 +50,7 @@ SPECIAL = {
     ("video_participants", "room_id"): "video_interview_rooms",
 }
 #: Models without a migration: the tables do not exist in a real database.
-NOT_MIGRATED = {"candidate_onboarding", "onboarding_tasks", "onboarding_workflows"}
+NOT_MIGRATED = {"candidate_onboarding", "onboarding_tasks", "onboarding_workflows", "push_devices", "push_notifications"}
 #: Has a matching column name, but belongs to an account and not to a candidate.
 NOT_ABOUT_A_CANDIDATE = {"ai_conversation_messages"}
 #: Kept on purpose: it proves that the erasure was done, and names nobody.

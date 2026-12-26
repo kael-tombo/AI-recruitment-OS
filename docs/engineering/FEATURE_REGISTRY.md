@@ -64,7 +64,7 @@ Only `verified` and `pilot` may be advertised as available.
 | AI-005 | CENTRAL-BRAIN gateway client (register, submit, poll, cancel, health) | verified | Contract checked against platform `3b2cdce`; `scripts/live_resume_check.py` |
 | AI-006 | Signed, deduplicated platform webhooks | implemented | `apps/brain_service`, `tests/test_resume_slice.py`; no real delivery yet |
 | PRIVACY-002 | Export everything kept about a candidate | implemented | `shared/gdpr/candidate_export.py`, tested against every table that erasure reads. JSON only; API only, admin only. The resume file is downloaded apart |
-| PRIVACY-003 | A person downloads their data and erases their own account | implemented | `/dashboard/settings`, `tests/test_own_account.py`. Candidate accounts only, with the password. Browser tests written, not run yet |
+| PRIVACY-003 | A person downloads their data and erases their own account | implemented | `/dashboard/settings`, `tests/test_own_account.py`. `workspace.spec.ts`. Candidate accounts only, with the password. Not tested with people |
 | PRIVACY-001 | Erase a candidate or an account, with proof | implemented | `shared/gdpr`, `tests/test_candidate_erasure.py` searches the whole database after erasing. Copies outside the database remain (`PRIVACY_REVIEW.md`). For a candidate record: API only, admin only |
 | AI-007 | No personal data to the platform until cross-system deletion exists | implemented | `CB_PERSONAL_DATA_APPROVED`, ADR 0013 |
 | RESUME-001 | Resume upload, deterministic text extraction, duplicate detection | implemented | `apps/resume_service`; PDF and DOCX; scans refused with a reason |

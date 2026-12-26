@@ -184,7 +184,7 @@ test('a person takes a copy of their data, then erases their account', async ({ 
   expect(await page.evaluate(() => localStorage.getItem('airos_token'))).toBeNull();
 
   await signIn(page, email, workspace.password);
-  await expect(page.getByRole('alert').filter({ hasText: /incorrect|invalid/i })).toBeVisible();
+  await expect(page.getByText('That email and password do not match.')).toBeVisible();
 });
 
 test('staff are not offered to erase an account that their employer manages', async ({ page, signedIn }) => {
