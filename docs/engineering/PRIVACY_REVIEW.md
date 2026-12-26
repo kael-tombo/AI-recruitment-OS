@@ -26,6 +26,9 @@ text is sent. Removing contact details does not make a resume anonymous.
 | The audit trail | Keeps the action and its date. For an erased candidate the details go; for an erased account also the person, email, network address and browser |
 | Proof | The audit trail records each erasure. A data request also leaves a row with its date, its reason and who asked. Neither names the candidate |
 
+The export of a candidate reads the same rows as erasure, and each export lists what it
+leaves out. It names a reference without quoting it and does not identify colleagues.
+
 Found and fixed during this review:
 
 - A data request answered "completed" after it had emptied six fields. Interviews,
@@ -36,6 +39,9 @@ Found and fixed during this review:
 - Any signed-in role could send a data request to erase or export a candidate. Now only
   an admin can. The plain delete button's route now refuses candidate accounts.
 
+- The export held only the record and the profile. It answered "csv" or "pdf" and gave
+  JSON, and ignored the choice of sections. Now only JSON is accepted.
+
 ## What is still open
 
 | Gap | Needs |
@@ -43,7 +49,6 @@ Found and fixed during this review:
 | Copies in CENTRAL-BRAIN cannot be deleted. AIROS records each one | Backlog 21, platform owner |
 | Copies outside the database: backups, sent email, a webhook's receiver, a video provider | A rule for each, and a time limit for backups |
 | No time limit on anything | The owner decides how long, for each kind of data |
-| The export of a candidate leaves out evidence, decisions, interviews and messages | Backlog 28 |
 | A person cannot erase their own account from a screen; an admin has to | Backlog 29 |
 | Names typed in free text about something else, and a colleague's name on a recorded decision | Accepted: no search can find them safely, and a decision needs its author |
 | Erasing also removes the record of a decision, which an employer may need in a dispute | The owner decides, with legal advice |

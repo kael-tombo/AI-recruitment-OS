@@ -240,6 +240,9 @@ async def test_gdpr_export_returns_real_data(app_and_client, tenant_with_user):
     assert payload["profile"]["years_experience"] == 8
     assert payload["export_metadata"]["format"] == "json"
     assert payload["export_metadata"]["exported_by"] == "u1"
+    assert payload["export_metadata"]["left_out"]
+    csv = await c.post("/data-export", headers=headers, json={"candidate_id": "c1", "format": "csv"})
+    assert csv.status_code == 422  # it used to answer "csv" and give JSON
 
 
 @pytest.mark.asyncio

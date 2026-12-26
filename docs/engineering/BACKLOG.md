@@ -31,7 +31,7 @@ met. Status words: planned, in progress, verified, blocked.
 | 25 | Withhold the other invented API answers: enrichment status, interview feedback score, compliance report and checks. Then search every router for more | PP-016 | none | G3 | done; also job analytics and AI screening |
 | 26 | Draft one interview guide with a real model and record the run id | PP-012 | 1 | G2 | tried twice on 2026-12-26, no draft: the free allowance was spent both times |
 | 27 | Show a candidate the decision, its reason and its evidence, and let them answer (HIRE-005) | PP-005, PP-016 | none: a link needs no account | G7 | done, not tested with people |
-| 28 | Export everything AIROS keeps about a candidate, not only the record and the profile | PP-016 | 14 | G8 | planned |
+| 28 | Export everything AIROS keeps about a candidate, not only the record and the profile | PP-016 | 14 | G8 | done, API only |
 | 29 | A person erases their own account from a screen | PP-016 | 14 | G8 | planned |
 | 21 | Delete one run on the platform side, then close ADR 0013 | PP-016 | platform repository owner | G8 | blocked |
 

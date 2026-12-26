@@ -14,7 +14,7 @@ from datetime import date, datetime
 
 import pytest
 import pytest_asyncio
-from sqlalchemy import JSON, Boolean, Date, DateTime, Enum, Float, Integer, LargeBinary, Numeric, insert, select, text
+from sqlalchemy import JSON, Boolean, Date, DateTime, Enum, Float, Integer, LargeBinary, Numeric, insert, select, text, update
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool, StaticPool
 from sqlmodel import SQLModel
@@ -23,6 +23,7 @@ import main  # noqa: F401 - loads every model
 from shared.core.models.candidate import Candidate
 from shared.files import storage
 from shared.gdpr.candidate import erase_candidate
+from shared.gdpr.candidate_export import export_candidate
 from shared.gdpr.engine import anonymize_user, delete_user_data
 
 TABLES = SQLModel.metadata.tables
@@ -142,6 +143,41 @@ async def _where(conn, needle: str) -> set[str]:
         if any(needle in str(tuple(row)) for row in rows):
             found.add(name)
     return found
+
+
+#: In the database about the candidate, and named in ``LEFT_OUT`` of the export.
+NOT_EXPORTED = {"data_deletion_requests", "data_export_requests", "webhook_deliveries", "audit_entries", "audit_logs", "notifications"}
+
+
+async def test_the_export_holds_what_erasure_would_delete_and_protects_other_people(connection):
+    ids, tag = await _fill(connection, "t1")
+    _, other_tag = await _fill(connection, "t2")
+    evidence, decisions = TABLES["application_evidence"], TABLES["hiring_decisions"]
+    said = {"text": "zq-reference words"}
+    await connection.execute(update(evidence).where(evidence.c.tenant_id == "t1").values(source="reference", excerpt=said["text"], author_name="zq-colleague"))
+    snapshot = [{"criterion": "SQL", "evidence": [
+        {"source": "reference", "supports": True, "excerpt": said["text"], "author": "zq-colleague"},
+        {"source": "interview", "supports": True, "excerpt": "Explained indexes", "author": "zq-colleague"},
+    ]}]
+    await connection.execute(update(decisions).where(decisions.c.tenant_id == "t1").values(evidence_snapshot=snapshot, decided_by_name="Dana Decider"))
+    questions = TABLES["assessment_questions"]
+    await connection.execute(update(questions).where(questions.c.tenant_id == "t1").values(correct_answer="zq-right-answer"))
+    letters = TABLES["decision_letters"]
+    await connection.execute(update(letters).where(letters.c.tenant_id == "t1").values(code_hash="zq-code-hash"))
+    everywhere = await _where(connection, ids["candidates"]) | await _where(connection, tag)
+
+    async with async_sessionmaker(connection, expire_on_commit=False)() as session:
+        export = await export_candidate(session, await session.get(Candidate, ids["candidates"]))
+
+    assert set(export["records"]) | {"candidates", "candidate_profiles"} == everywhere - NOT_EXPORTED
+    assert export["candidate"]["email"] == tag and export["profile"]["summary"] == tag
+    written = json.dumps(export)  # plain JSON, nothing left to convert
+    for secret in (said["text"], "zq-colleague", "zq-right-answer", "zq-code-hash", other_tag):
+        assert secret not in written, secret
+    decision = export["records"]["hiring_decisions"][0]
+    assert decision["decided_by_name"] == "Dana Decider" and decision["decided_by"] == "workspace"
+    shown = decision["evidence_snapshot"][0]["evidence"]
+    assert [(item["source"], item["excerpt"]) for item in shown] == [("reference", None), ("interview", "Explained indexes")]
 
 
 async def test_nothing_about_an_erased_candidate_is_left(connection):

@@ -9,7 +9,7 @@ from __future__ import annotations
 import json
 import logging
 from datetime import datetime, timezone
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
@@ -25,7 +25,7 @@ from shared.compliance import (
     run_security_checks,
 )
 from shared.core.database import get_db_dependency
-from shared.core.models.candidate import Candidate, CandidateProfile
+from shared.core.models.candidate import Candidate
 from shared.core.models.compliance import (
     AuditEntry,
     ConsentRecord,
@@ -34,6 +34,7 @@ from shared.core.models.compliance import (
 )
 from shared.core.security import require_tenant, require_user
 from shared.gdpr.candidate import erase_candidate
+from shared.gdpr.candidate_export import LEFT_OUT, export_candidate
 from shared.gdpr import (
     anonymize_user,
     consent_log,
@@ -85,8 +86,7 @@ class ConsentRecordRequest(BaseModel):
 
 class DataExportRequestIn(BaseModel):
     candidate_id: str
-    format: str = Field(default="json", description="json | csv | pdf")
-    include_sections: list[str] | None = None
+    format: Literal["json"] = "json"
 
 
 class DataDeletionRequestIn(BaseModel):
@@ -282,7 +282,7 @@ async def request_data_export(
     db: AsyncSession = Depends(get_db_dependency),
     _tenant_id: str = Depends(require_tenant_id),
 ):
-    """Build a real export of the candidate's data and return the populated record."""
+    """Export everything kept about the candidate. ``left_out`` says what is not in it, and why."""
     candidate = (
         await db.execute(
             select(Candidate).where(
@@ -294,44 +294,12 @@ async def request_data_export(
     if not candidate:
         raise HTTPException(status_code=404, detail="Candidate not found")
 
-    profile = (
-        await db.execute(
-            select(CandidateProfile).where(CandidateProfile.candidate_id == data.candidate_id)
-        )
-    ).scalar_one_or_none()
-
-    payload = {
-        "candidate": {
-            "id": candidate.id,
-            "email": candidate.email,
-            "full_name": candidate.full_name,
-            "phone": candidate.phone,
-            "location": candidate.location,
-            "linkedin_url": candidate.linkedin_url,
-            "status": candidate.status.value if hasattr(candidate.status, "value") else candidate.status,
-            "source": candidate.source,
-            "notes": candidate.notes,
-            "created_at": candidate.created_at.isoformat() if candidate.created_at else None,
-            "updated_at": candidate.updated_at.isoformat() if candidate.updated_at else None,
-        },
-        "profile": (
-            {
-                "summary": profile.summary,
-                "seniority_level": profile.seniority_level,
-                "years_experience": profile.years_experience,
-                "domains": json.loads(profile.domains) if profile and profile.domains else [],
-                "education": profile.education,
-                "languages": profile.languages,
-            }
-            if profile
-            else None
-        ),
-        "export_metadata": {
-            "format": data.format,
-            "include_sections": data.include_sections,
-            "exported_at": datetime.now(timezone.utc).isoformat(),
-            "exported_by": user["id"],
-        },
+    payload = await export_candidate(db, candidate)
+    payload["export_metadata"] = {
+        "format": data.format,
+        "exported_at": datetime.now(timezone.utc).isoformat(),
+        "exported_by": user["id"],
+        "left_out": LEFT_OUT,
     }
 
     export = DataExportRequest(

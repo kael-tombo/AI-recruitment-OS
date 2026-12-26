@@ -941,3 +941,15 @@ named that table.
 
 Limits: copies in CENTRAL-BRAIN, backups, sent email and webhook receivers are not
 reached. Nothing has a time limit. Erasing also removes the decision record.
+
+## Batch 28 — A complete export of a candidate — 2026-12-26
+
+Backlog 28. The export now reads the rows that erasure deletes, from one shared list,
+and says what it leaves out. It no longer accepts csv or pdf, which gave JSON anyway.
+
+| Check | Result |
+| --- | --- |
+| `test_candidate_erasure.py`, `test_compliance.py`, SQLite | 20 passed |
+| Postgres, full suite, browser tests | not run locally: Docker was down |
+
+Limits: no screen, and the export is written for a computer. Free text can still name another person.
