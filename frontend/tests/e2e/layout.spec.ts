@@ -9,6 +9,7 @@ const PAGES: [path: string, heading: RegExp][] = [
   ['/dashboard/jobs/:job', /Support Engineer/],
   ['/dashboard/interviews', /Interviews/],
   ['/dashboard/offers', /Offers/],
+  ['/dashboard/shared', /Shared with us/],
   ['/dashboard/settings', /Settings/],
   ['/dashboard/help', /Help/],
   ['/dashboard/notifications', /Notifications/],

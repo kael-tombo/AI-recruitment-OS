@@ -825,3 +825,39 @@ kept) while the computer was out of memory. The group passed when run again.
 Limits: other API answers are still invented (enrichment status, interview feedback
 score, compliance report). No open screen calls them; they are backlog item 25. The
 old score card component is still in the code, and no screen uses it.
+
+## Batches 23 to 25 — 2026-12-26 — Interview guides, consented sharing, a wider vision
+
+**23.** The remaining invented answers of backlog item 25 are withheld (501): job
+analytics, candidate enrichment, interview feedback (always 8.2), compliance check
+and report, and the four AI screening routes.
+
+**24.** A job has an interview guide. AI drafts it through CENTRAL-BRAIN from the
+title, description and criteria, or a person writes it. Word rules warn about
+protected topics and criteria without a question. Nobody uses a guide until a named
+person approves it. The review screen shows the questions under each criterion.
+`shared/brain/tasks.py` now drives every AI task, resumes included.
+
+**25.** A person shares confirmed claims by a code with an end date, sees who opened
+them, and stops at any time. Employers open them in "Shared with us". Erasing an
+account now also erases resumes, claims and shares; before, they were left behind.
+
+`docs/product/VISION.md` proposes a wider direction for the owner to accept or
+change. Decisions are in ADR 0014. Migration 0008.
+
+| Check | Result |
+| --- | --- |
+| `pytest`, all test files in parallel groups | 2786 passed, 1 skipped, 1 failed: `test_compliance_check` still expected the invented answer |
+| The corrected test and 6 of the 7 other files of its group, run again | 197 passed |
+| `npx playwright test`, desktop and phone, production build, real API and Postgres 17 | 100 passed |
+| Migration 0008 on Postgres 17, down and up; resume tests on Postgres | passed |
+| `npm run lint`, `npx tsc --noEmit`, `npm run build`, `ruff` (CI rules) | exit 0 |
+
+Screenshots found a fault the tests had missed: dates read "Invalid Date" on the new
+screens and on the resume page, because a time zone was added twice. Fixed, and the
+browser tests now check these dates.
+
+Limits: no real model has drafted a guide; the tests use a stand-in, and the browser
+tests cover only a guide written by hand. Production refuses AI drafts until the owner approves
+(ADR 0013). The word rules miss things. A shared claim is not verified by anyone.
+Nobody outside the project has used either feature.

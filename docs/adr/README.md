@@ -33,3 +33,4 @@ repeating it. A file named `000N-...` is the record; the numbers below are ours.
 | 0011 | Product availability comes from one registry |
 | 0012 | Incremental modular architecture, no rewrite |
 | 0013 | Do not send personal data to a system that cannot delete it |
+| 0014 | AI drafts need a named approval, and sharing is a revocable grant |

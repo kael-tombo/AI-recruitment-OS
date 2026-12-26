@@ -21,6 +21,7 @@ Only `verified` and `pilot` may be advertised as available.
 | IDENTITY-003 | Legacy `/auth/sso/{provider}` token endpoint | deprecated | Returned unvalidated placeholder tokens; now 501 |
 | HIRE-001 | Employer requisitions, candidates, applications | implemented | Dashboard routes; not verified |
 | HIRE-002 | Structured interviews and notes | implemented | Not verified |
+| INTERVIEW-001 | Interview guide for a job: drafted by AI or by hand, approved by a named person | implemented | `apps/interview_guide_service`, migration 0008, `tests/test_interview_guides.py`, `guides-and-sharing.spec.ts`. The AI draft ran against a stand-in only, never a real model. Production refuses it (ADR 0013) |
 | HIRE-003 | Evidence for each criterion and a decision a person records | implemented | `apps/review_service`, migration 0006, `tests/test_review.py`. An offer, hire or rejection is refused (409) without a decision and a reason. The record cannot be edited; deleting the candidate, application or job erases it. The status shown for a candidate follows the decision and cannot be set to offer, hired or rejected by hand |
 | HIRE-005 | A candidate sees and appeals a decision | planned | Not found in code |
 | JOBS-001 | Public job board | implemented | `/jobs`; anonymous visitors get 401 from the job API, so the list is not public yet |
@@ -37,7 +38,7 @@ Only `verified` and `pilot` may be advertised as available.
 | AI-003 | Evidence extraction with page/span citations | implemented | Parsers exist; accuracy not evaluated |
 | AI-004 | Skill normalization to ESCO/O*NET/ISCO | planned | Alias tables not confirmed |
 | CAREER-001 | Private candidate workspace | planned | Only the resume page exists (RESUME-003) |
-| CAREER-002 | Candidate-approved sharing to employers | planned | No `ShareGrant` model found |
+| CAREER-002 | A person shares confirmed claims with an employer, sees who opened them, and stops | implemented | `apps/share_service`, migration 0008, `tests/test_shares.py`, `guides-and-sharing.spec.ts`. Claims are not verified by a third party. Not tested with people |
 | PASSPORT-001 | Portable credentials (W3C VC) | planned | — |
 | LEARN-001 | Learning pathways | planned | — |
 | WORKFORCE-001 | Task-level workforce planning | planned | — |
@@ -49,6 +50,7 @@ Only `verified` and `pilot` may be advertised as available.
 | OPS-003 | Live dashboard updates over WebSocket | implemented | Uses the API address; signs in with its first message (SEC-23). No part of the app publishes an event yet, so only an operator broadcast arrives |
 | OPS-005 | Shared editing rooms | blocked | Withheld (501): joining handed out another person's token (SEC-29), and the room socket could never open |
 | AI-008 | Candidate chat and interview coach (API only) | implemented | 503 when no model answers, no prepared text; not run with a real model. Scheduling by chat is withheld (501) |
+| AI-009 | AI screening of candidates | blocked | Withheld (501): the model got a name and contact details, and a failed call was stored as "no match" |
 | TENANT-001 | Workspace record: name, plan, status, usage, limits | implemented | `tenants` table, migration 0007, `test_tenant_management.py`. Plan and status are operator only. A workspace that is not active is refused at the API boundary, at sign-in and on sockets, open ones within 30 s (`test_suspended_workspace.py`). The operator does it, and sets the plan, on `/dashboard/admin/workspaces` (`workspaces.spec.ts`). Every way to add a member, a candidate or a job checks the plan limit (`test_plan_limits.py`). Settings and branding withheld (501) |
 | SUPPORT-001 | Support tickets (API only) | implemented | Tables, migration 0007, `test_support.py`. No screen, and nobody is notified |
 | CALENDAR-001 | Google and Outlook calendars, interviewer availability | planned | Withheld (501): the meetings were invented |
@@ -58,7 +60,7 @@ Only `verified` and `pilot` may be advertised as available.
 | WEB-004 | Dashboard screens outside `feature-registry.yaml` are closed | verified | `isOpenScreen` in `lib/registry.ts`, `workspace.spec.ts`. Assessments and coding sessions are switched off until a runner exists |
 | WEB-003 | A withheld capability is shown as unavailable, never as zero | implemented | `Unavailable` component, `isWithheld`, analytics page; other screens pending |
 | SEC-007 | Default-deny API boundary; identity headers come from the token | verified | `tests/test_default_deny.py` (public list reviewed, other routes 401) |
-| SEC-008 | Withhold invented results instead of returning them | implemented | `shared/core/withheld.py`, 48 routes, ADR 0006 |
+| SEC-008 | Withhold invented results instead of returning them | implemented | `shared/core/withheld.py`, more than 50 routes, ADR 0006 |
 | AI-005 | CENTRAL-BRAIN gateway client (register, submit, poll, cancel, health) | verified | Contract checked against platform `3b2cdce`; `scripts/live_resume_check.py` |
 | AI-006 | Signed, deduplicated platform webhooks | implemented | `apps/brain_service`, `tests/test_resume_slice.py`; no real delivery yet |
 | AI-007 | No personal data to the platform until cross-system deletion exists | implemented | `CB_PERSONAL_DATA_APPROVED`, ADR 0013 |

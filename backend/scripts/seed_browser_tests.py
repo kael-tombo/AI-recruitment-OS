@@ -26,13 +26,14 @@ from shared.core.models.identity import User, UserRole
 from shared.core.models.interview import Interview
 from shared.core.models.offer import Offer
 from shared.core.models.recruitment import Job, JobStatus
+from shared.core.models.resume_intelligence import ResumeClaim, ResumeDocument, ResumeExtraction
 from shared.core.security import create_access_token, hash_password
 
 PASSWORD = "Browser-test-2026!"
 PEOPLE = ("Aina Test", "Bao Sample", "Chidi Example")
 
 
-def _workspace(hashed: str) -> tuple[list, dict]:
+def _workspace(hashed: str) -> tuple[list, list, dict]:
     tenant = f"browser-{uuid.uuid4().hex[:12]}"
     email = f"{tenant}@example.com"
     user = User(id=f"u-{tenant}", tenant_id=tenant, email=email, full_name="Test Recruiter",
@@ -53,16 +54,34 @@ def _workspace(hashed: str) -> tuple[list, dict]:
     offer = Offer(tenant_id=tenant, candidate_id=people[0].id, job_id=job.id, title=job.title)
     operator = User(id=f"o-{tenant}", tenant_id=f"operator-{tenant}", email=f"operator.{email}", full_name="Test Operator",
                     hashed_password=hashed, role=UserRole.SUPER_ADMIN, email_verified=True)
-    token, admin_token, operator_token = (
+    # A person who signed up alone, with claims from a made-up resume.
+    home = f"home-{tenant}"
+    person = User(id=f"c-{tenant}", tenant_id=home, email=f"person.{email}", full_name="Lanto Test",
+                  hashed_password=hashed, role=UserRole.CANDIDATE, email_verified=True)
+    document = ResumeDocument(id=f"d-{tenant}", tenant_id=home, owner_user_id=person.id, file_name="test-resume.txt",
+                              content_type="text/plain", size_bytes=1, sha256=tenant, content=b"x", text="x", text_status="extracted")
+    extraction = ResumeExtraction(id=f"e-{tenant}", tenant_id=home, document_id=document.id, requested_by=person.id,
+                                  consented_at=tomorrow, workflow_id="browser-test", workflow_version=1, status="succeeded")
+    claims = [
+        ResumeClaim(tenant_id=home, owner_user_id=person.id, document_id=document.id, extraction_id=extraction.id, position=n,
+                    kind=kind, label=label, quote=quote, evidence_status="quoted", review_status=review)
+        for n, (kind, label, quote, review) in enumerate((
+            ("skill", "PostgreSQL", "Moved reporting jobs to PostgreSQL", "accepted"),
+            ("experience", "Backend Engineer", "Backend Engineer, Example SARL", "accepted"),
+            ("skill", "Kubernetes", "Kubernetes", "pending"),
+        ))
+    ]
+    token, admin_token, operator_token, candidate_token = (
         create_access_token({"sub": u.id, "email": u.email, "role": u.role.value, "tenant_id": u.tenant_id}, timedelta(hours=4))
-        for u in (user, admin, operator)
+        for u in (user, admin, operator, person)
     )
-    return [user, admin, operator, *people, job, application, interview, offer], {
+    return [user, admin, operator, person, *people, job, application, interview, offer], [document, extraction, claims], {
         "email": email,
         "password": PASSWORD,
         "token": token,
         "adminToken": admin_token,
         "operatorToken": operator_token,
+        "candidateToken": candidate_token,
         "tenantId": tenant,
         "candidateId": people[0].id,
         "jobId": job.id,
@@ -76,8 +95,11 @@ async def seed(output: Path, count: int) -> None:
     workspaces = []
     async with async_session_factory() as db:
         for _ in range(count):
-            rows, workspace = _workspace(hashed)
+            rows, (document, extraction, claims), workspace = _workspace(hashed)
             db.add_all(rows)
+            for layer in ([document], [extraction], claims):  # parents first
+                db.add_all(layer)
+                await db.flush()
             workspaces.append(workspace)
         await db.commit()
     shutil.rmtree(f"{output}.used", ignore_errors=True)  # marks left by tests on the previous set

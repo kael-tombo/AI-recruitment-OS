@@ -714,6 +714,87 @@ export namespace ApplicationTypes {
   export type DecisionCreate = Pick<Decision, 'from_stage' | 'to_stage' | 'reason'>;
 }
 
+export namespace GuideTypes {
+  export interface Question {
+    criterion: string;
+    question: string;
+    look_for: string;
+    follow_up: string | null;
+  }
+
+  export interface Warning {
+    code: 'no_question' | 'not_in_job' | 'protected_topic';
+    criterion: string;
+    topic: string | null;
+    position: number | null;
+  }
+
+  export interface Guide {
+    id: UUID;
+    job_id: UUID;
+    origin: 'ai' | 'person';
+    /** State of the AI run. "succeeded" and no approval means a draft. */
+    status: 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled';
+    error: string | null;
+    questions: Question[];
+    warnings: Warning[];
+    requested_by_name: string;
+    edited_by_name: string | null;
+    created_at: ISODateString;
+    version: number | null;
+    approved_by_name: string | null;
+    approved_at: ISODateString | null;
+  }
+
+  export interface OfJob {
+    criteria: string[];
+    can_edit: boolean;
+    approved: Guide | null;
+    draft: Guide | null;
+  }
+}
+
+export namespace ShareTypes {
+  /** What stands behind a claim. None of them means verified. */
+  export type Evidence = 'resume_states_it' | 'resume_suggests_it' | 'own_statement';
+
+  export interface Claim {
+    id: UUID;
+    document_name: string;
+    kind: ResumeTypes.Claim['kind'];
+    label: string;
+    organization: string | null;
+    period: string | null;
+    evidence: Evidence;
+  }
+
+  export interface Share {
+    id: UUID;
+    recipient: string;
+    show_quotes: boolean;
+    created_at: ISODateString;
+    expires_at: ISODateString;
+    revoked_at: ISODateString | null;
+    active: boolean;
+    claims: number;
+    views: { viewer_name: string; workspace_name: string | null; viewed_at: ISODateString }[];
+  }
+
+  export interface Create {
+    recipient: string;
+    claim_ids: UUID[];
+    days: number;
+    show_quotes: boolean;
+  }
+
+  export interface Opened {
+    owner_name: string;
+    recipient: string;
+    expires_at: ISODateString;
+    claims: (Omit<Claim, 'id' | 'document_name'> & { quote: string | null })[];
+  }
+}
+
 export namespace JobTypes {
   export interface JobSummary {
     id: UUID;

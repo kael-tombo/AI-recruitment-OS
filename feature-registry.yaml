@@ -28,8 +28,8 @@ products:
       en: "A private workspace where you check every claim made about you."
       fr: "Un espace privé où vous vérifiez chaque affirmation faite sur vous."
     note:
-      en: "Resume review works in development. The rest of the workspace is not built."
-      fr: "La revue de CV fonctionne en développement. Le reste de l'espace n'est pas construit."
+      en: "Resume review and sharing work in development. The rest of the workspace is not built."
+      fr: "La revue de CV et le partage fonctionnent en développement. Le reste de l'espace n'est pas construit."
     features:
       - { id: home, name: { en: "Home", fr: "Accueil" }, status: in_development, route: /dashboard, roles: [candidate, staff, operator] }
       - { id: resume, name: { en: "My resume", fr: "Mon CV" }, status: in_development, route: /dashboard/my-resume, roles: [candidate], brain: true }
@@ -84,6 +84,7 @@ products:
       - { id: offers, name: { en: "Offers", fr: "Offres d'embauche" }, status: in_development, route: /dashboard/offers, roles: [staff] }
       - { id: analytics, name: { en: "Hiring reports", fr: "Rapports de recrutement" }, status: disabled }
       - { id: evidence-review, name: { en: "Evidence for each criterion", fr: "Preuves pour chaque critère" }, status: in_development }
+      - { id: shared, name: { en: "Shared with us", fr: "Partagé avec nous" }, status: in_development, route: /dashboard/shared, roles: [staff] }
       - { id: decision-record, name: { en: "Decision record", fr: "Trace des décisions" }, status: in_development }
       - { id: appeal, name: { en: "Appeal a decision", fr: "Recours contre une décision" }, status: planned }
 
@@ -115,25 +116,29 @@ products:
       en: "The same questions and criteria for everyone who applies for a role."
       fr: "Les mêmes questions et critères pour toutes les personnes qui postulent."
     note:
-      en: "Scheduling screens exist. Transcripts and evidence summaries are not built."
-      fr: "Les écrans de planification existent. Les transcriptions et synthèses ne sont pas construites."
+      en: "Scheduling and interview guides exist. Transcripts and evidence summaries are not built."
+      fr: "La planification et les guides d'entretien existent. Les transcriptions et synthèses ne sont pas construites."
     features:
       - { id: schedule, name: { en: "Interviews", fr: "Entretiens" }, status: in_development, route: /dashboard/interviews, roles: [staff] }
-      - { id: guides, name: { en: "Interview guides", fr: "Guides d'entretien" }, status: planned, brain: true }
+      - { id: guides, name: { en: "Interview guides that a person approves", fr: "Guides d'entretien validés par une personne" }, status: in_development, brain: true }
       - { id: transcripts, name: { en: "Consented transcripts", fr: "Transcriptions avec consentement" }, status: planned }
 
   - id: passport
     name: AIROS Passport
     group: skills
-    status: planned
+    status: in_development
     pains: [PP-003, PP-009]
     related: [career, assess, learn]
     summary:
       en: "Professional claims with their evidence, shared only when you say so."
       fr: "Des acquis professionnels avec leurs preuves, partagés seulement si vous le décidez."
+    note:
+      en: "Claims come from a resume and are not verified by a third party. Portable credentials are not built."
+      fr: "Les acquis viennent d'un CV et ne sont vérifiés par aucun tiers. Les attestations portables ne sont pas construites."
     features:
-      - { id: evidence-states, name: { en: "A stated evidence level for each claim", fr: "Un niveau de preuve affiché pour chaque acquis" }, status: planned }
-      - { id: sharing, name: { en: "Share and revoke", fr: "Partager et révoquer" }, status: planned }
+      - { id: evidence-states, name: { en: "A stated evidence level for each claim", fr: "Un niveau de preuve affiché pour chaque acquis" }, status: in_development }
+      - { id: sharing, name: { en: "Sharing", fr: "Partage" }, status: in_development, route: /dashboard/sharing, roles: [candidate] }
+      - { id: credentials, name: { en: "Portable credentials", fr: "Attestations portables" }, status: planned }
 
   - id: learn
     name: AIROS Learn

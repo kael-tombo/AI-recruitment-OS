@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, type FormEvent } from 'react';
+import { GuideQuestions } from '@/components/app/interview-guide';
 import { errorText, FIELD, LINK, PRIMARY, SECONDARY } from '@/components/app/ui';
 import { useToast } from '@/components/ui/toast';
 import { useMe } from '@/hooks/use-me';
@@ -8,12 +9,12 @@ import { useText } from '@/hooks/use-text';
 import { SOURCE } from '@/lib/applications';
 import { cn } from '@/lib/utils';
 import { api } from '@/services/api/client';
-import type { ApplicationTypes } from '@/services/api/types';
+import type { ApplicationTypes, GuideTypes } from '@/services/api/types';
 
-type Props = { reviewId: string; name: string; evidence: ApplicationTypes.Evidence[]; onChange: () => Promise<void> };
+type Props = { reviewId: string; name: string; questions: GuideTypes.Question[]; evidence: ApplicationTypes.Evidence[]; onChange: () => Promise<void> };
 
 /** A solid thread joins the criterion to its evidence. With no evidence the thread stays broken. */
-export function Criterion({ reviewId, name, evidence, onChange }: Props) {
+export function Criterion({ reviewId, name, questions, evidence, onChange }: Props) {
   const text = useText();
   const me = useMe();
   const { push } = useToast();
@@ -52,6 +53,18 @@ export function Criterion({ reviewId, name, evidence, onChange }: Props) {
       <span aria-hidden="true" className={cn('absolute bottom-1 start-[7px] top-4 border-s-2', shown ? 'border-site-accent' : 'border-dashed border-site-muted')} />
       <span aria-hidden="true" className={cn('absolute start-0 top-1.5 h-4 w-4 rounded-full border-2', shown ? 'border-site-accent bg-site-accent' : 'border-site-muted bg-site-page')} />
       <h3 className="text-lg font-semibold leading-snug">{name}</h3>
+
+      {questions.length > 0 && (
+        <details className="mt-1">
+          <summary className={`min-h-8 cursor-pointer ${LINK}`}>
+            {text({ en: 'What to ask', fr: 'Quoi demander' })}
+            <span className="sr-only">: {name}</span>
+          </summary>
+          <div className="py-3">
+            <GuideQuestions questions={questions} />
+          </div>
+        </details>
+      )}
 
       {!shown && <p className="mt-1 text-site-muted">{text({ en: 'No evidence yet.', fr: 'Pas encore de preuve.' })}</p>}
       <ul className="space-y-5 pt-3 empty:hidden">

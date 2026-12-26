@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { Bell, Briefcase, CalendarDays, CircleHelp, FileCheck2, FileText, House, KanbanSquare, Settings, ShieldCheck, Users, UsersRound, type LucideIcon } from 'lucide-react';
+import { Bell, Briefcase, CalendarDays, CircleHelp, FileCheck2, FileText, House, KanbanSquare, Settings, Share2, ShieldCheck, Users, UsersRound, type LucideIcon } from 'lucide-react';
 import { useMe } from '@/hooks/use-me';
 import { useText } from '@/hooks/use-text';
 import { navFor } from '@/lib/registry';
@@ -11,6 +11,8 @@ import { cn } from '@/lib/utils';
 const ICONS: Record<string, LucideIcon> = {
   '/dashboard': House,
   '/dashboard/my-resume': FileCheck2,
+  '/dashboard/sharing': Share2,
+  '/dashboard/shared': Share2,
   '/dashboard/jobs': Briefcase,
   '/dashboard/candidates': Users,
   '/dashboard/pipeline': KanbanSquare,

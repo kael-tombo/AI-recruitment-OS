@@ -6,7 +6,7 @@ import { errorText, Failure, LINK, PageTitle, Rows } from '@/components/app/ui';
 import { useText } from '@/hooks/use-text';
 import { ALL_STAGES, STAGE } from '@/lib/applications';
 import { api } from '@/services/api/client';
-import type { ApplicationTypes } from '@/services/api/types';
+import type { ApplicationTypes, GuideTypes } from '@/services/api/types';
 import { Criterion } from './criterion';
 import { DecisionForm, DecisionRecord } from './decision';
 
@@ -15,6 +15,7 @@ export default function ReviewPage(props: { params: Promise<{ id: string }>; sea
   const searchParams = use(props.searchParams);
   const text = useText();
   const [review, setReview] = useState<ApplicationTypes.Detail | null>(null);
+  const [questions, setQuestions] = useState<GuideTypes.Question[]>([]);
   const [failure, setFailure] = useState<string | null>(null);
 
   const load = useCallback(async () => {
@@ -29,6 +30,12 @@ export default function ReviewPage(props: { params: Promise<{ id: string }>; sea
   useEffect(() => {
     void load();
   }, [load]);
+
+  const jobId = review?.job_id;
+  useEffect(() => {
+    // The review works without a guide, so a failure here only hides the questions.
+    if (jobId) api.guides.ofJob(jobId).then((guides) => setQuestions(guides.approved?.questions ?? []), () => undefined);
+  }, [jobId]);
 
   if (failure) return <Failure message={failure} onRetry={load} />;
   if (!review) return <Rows />;
@@ -72,7 +79,7 @@ export default function ReviewPage(props: { params: Promise<{ id: string }>; sea
           ) : (
             <ol className="mt-6">
               {review.criteria.map((criterion) => (
-                <Criterion key={criterion} reviewId={review.id} name={criterion} evidence={review.evidence.filter((item) => item.criterion === criterion)} onChange={load} />
+                <Criterion key={criterion} reviewId={review.id} name={criterion} questions={questions.filter((item) => item.criterion === criterion)} evidence={review.evidence.filter((item) => item.criterion === criterion)} onChange={load} />
               ))}
             </ol>
           )}

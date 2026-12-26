@@ -4,6 +4,7 @@ import { use, useCallback, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { AddApplicant } from '@/components/app/add-applicant';
 import { ApplicationBoard } from '@/components/app/application-board';
+import { InterviewGuide } from '@/components/app/interview-guide';
 import { JobForm } from '@/components/app/job-form';
 import { errorText, Failure, FIELD, PageTitle, Rows, SECONDARY } from '@/components/app/ui';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
@@ -141,6 +142,13 @@ export default function JobPage(props: { params: Promise<{ id: string }> }) {
           <p className="mt-4 max-w-prose whitespace-pre-wrap break-words leading-relaxed">{job.description}</p>
         </section>
       </div>
+
+      <section aria-labelledby="guide-title" className="mt-16">
+        <h2 id="guide-title" className="mb-4 text-2xl font-semibold">
+          {text({ en: 'Interview guide', fr: 'Guide d’entretien' })}
+        </h2>
+        <InterviewGuide key={job.required_skills.join('|')} jobId={job.id} />
+      </section>
 
       <section aria-labelledby="applicants-title" className="mt-16">
         <div className="mb-8 flex flex-wrap items-start justify-between gap-4">

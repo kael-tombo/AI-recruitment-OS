@@ -62,7 +62,7 @@ export function CandidateHome({ name }: { name: string }) {
         </ul>
       )}
       <p className="mt-8 max-w-prose text-site-muted">
-        {text({ en: 'Only you can open this. Employers cannot see your resume or your claims.', fr: 'Vous seul y avez accès. Les employeurs ne voient ni votre CV ni vos acquis.' })}
+        {text({ en: 'Only you can open your resume. An employer sees a claim only if you share it.', fr: 'Vous seul pouvez ouvrir votre CV. Un employeur voit un acquis seulement si vous le partagez.' })}
       </p>
     </>
   );

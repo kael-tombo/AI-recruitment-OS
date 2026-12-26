@@ -28,7 +28,9 @@ met. Status words: planned, in progress, verified, blocked.
 | 22 | Apply the plan limit to imports, GraphQL and members, not only to one candidate at a time | — | 9 | G4 | done |
 | 23 | Make a suspended workspace lose access | — | 9 | G4 | done |
 | 24 | A screen where the operator suspends a workspace and sets its plan; close open sockets | — | 23 | G4 | done |
-| 25 | Withhold the other invented API answers: enrichment status, interview feedback score, compliance report and checks. Then search every router for more | PP-016 | none | G3 | planned |
+| 25 | Withhold the other invented API answers: enrichment status, interview feedback score, compliance report and checks. Then search every router for more | PP-016 | none | G3 | done; also job analytics and AI screening |
+| 26 | Draft one interview guide with a real model and record the run id | PP-012 | 1 | G2 | planned |
+| 27 | Show a candidate the decision, its reason and its evidence, and let them answer (HIRE-005) | PP-005, PP-016 | 20 | G7 | planned |
 | 21 | Delete one run on the platform side, then close ADR 0013 | PP-016 | platform repository owner | G8 | blocked |
 
 ## Rules

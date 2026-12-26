@@ -21,6 +21,8 @@ import type {
   ApplicationTypes,
   CandidateTypes,
   ResumeTypes,
+  GuideTypes,
+  ShareTypes,
   JobTypes,
   InterviewTypes,
   PpeTypes,
@@ -544,6 +546,30 @@ class APIClient {
         method: 'PATCH',
         body: JSON.stringify(review),
       }),
+  };
+
+  guides = {
+    ofJob: (jobId: string) => this.request<GuideTypes.OfJob>('/interview-guides', { params: { job_id: jobId } }),
+    start: (jobId: string, origin: 'ai' | 'person', language: 'en' | 'fr') =>
+      this.request<GuideTypes.Guide>('/interview-guides', { method: 'POST', body: JSON.stringify({ job_id: jobId, origin, language }) }),
+    edit: (id: string, questions: GuideTypes.Question[]) =>
+      this.request<GuideTypes.Guide>(`/interview-guides/${id}/questions`, { method: 'PUT', body: JSON.stringify({ questions }) }),
+    /** Sends the questions on the screen, so nobody approves something they did not see. */
+    approve: (id: string, questions: GuideTypes.Question[], acceptWarnings: boolean) =>
+      this.request<GuideTypes.Guide>(`/interview-guides/${id}/approve`, {
+        method: 'POST',
+        body: JSON.stringify({ questions, accept_warnings: acceptWarnings }),
+      }),
+    discard: (id: string) => this.request<void>(`/interview-guides/${id}`, { method: 'DELETE' }),
+  };
+
+  shares = {
+    claims: () => this.request<ShareTypes.Claim[]>('/shares/claims'),
+    list: () => this.request<ShareTypes.Share[]>('/shares'),
+    create: (data: ShareTypes.Create) =>
+      this.request<ShareTypes.Share & { code: string }>('/shares', { method: 'POST', body: JSON.stringify(data) }),
+    revoke: (id: string) => this.request<ShareTypes.Share>(`/shares/${id}/revoke`, { method: 'POST' }),
+    open: (code: string) => this.request<ShareTypes.Opened>('/shares/open', { method: 'POST', body: JSON.stringify({ code }) }),
   };
 
   brain = {

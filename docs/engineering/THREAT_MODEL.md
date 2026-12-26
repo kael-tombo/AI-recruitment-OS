@@ -16,6 +16,8 @@ required; nothing here is a compliance certification.
 | Privilege escalation via admin routes | High | `require_admin` dependency | Admin route coverage not audited |
 | PII in logs | Medium | Structured logging | Not verified for raw payload logging |
 | Fabricated public claims | Medium (trust/legal) | Landing page rewritten | Other public pages not audited |
+| A share code reaches someone it was not meant for | Medium | Code stored as a hash, an end date, employer account needed, every opening shown to the owner, revocable at once | The recipient is a note, not checked. A reader can copy what they saw |
+| An AI interview guide asks an unlawful question | High (legal) | Word rules warn, a named person approves, warnings accepted are in the audit log | Word rules miss things and cover English and French only |
 
 ## Invariants to enforce
 

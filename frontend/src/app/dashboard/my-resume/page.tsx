@@ -142,8 +142,8 @@ export default function MyResumePage() {
       <header>
         <h1 className="text-2xl font-bold text-gray-900 dark:text-white">My resume</h1>
         <p className="mt-1 max-w-2xl text-sm text-gray-600 dark:text-gray-300">
-          Turn your resume into claims you have checked yourself. Only you can see this page. Employers and
-          recruiters cannot open your documents or your claims.
+          Turn your resume into claims you have checked yourself. Only you can see this page. An
+          employer sees a claim only if you share it on the Sharing page, and never the document.
         </p>
       </header>
 
@@ -172,7 +172,7 @@ export default function MyResumePage() {
                       <span className="min-w-0">
                         <span className="block truncate font-medium">{d.file_name}</span>
                         <span className="block text-xs text-gray-600 dark:text-gray-400">
-                          {new Date(`${d.created_at}Z`).toLocaleDateString(locale)}
+                          {new Date(d.created_at).toLocaleDateString(locale)}
                         </span>
                       </span>
                     </button>

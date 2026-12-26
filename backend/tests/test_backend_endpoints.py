@@ -444,8 +444,7 @@ class TestComplianceEndpoints:
     @pytest.mark.asyncio
     async def test_compliance_check(self, client: AsyncClient):
         r = await client.post("/api/v1/compliance/check?framework=gdpr")
-        assert r.status_code == 200
-        assert r.json()["passed"] > 0
+        assert r.status_code == 501  # it always answered "45 of 47 passed"
 
 
 # ============================================================================
