@@ -13,6 +13,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from apps.decision_letter_service.main import LetterRead
 from shared.audit import audit
 from shared.auth.dependencies import require_member, require_tenant_id
 from shared.core.database import get_db_dependency
@@ -20,7 +21,7 @@ from shared.core.models.application import PIPELINE_STAGES, Application, Applica
 from shared.core.models.candidate import Candidate
 from shared.core.models.identity import User
 from shared.core.models.recruitment import Job
-from shared.core.models.review import ApplicationEvidence, HiringDecision, needs_decision, sync_candidate_status
+from shared.core.models.review import ApplicationEvidence, DecisionLetter, HiringDecision, needs_decision, sync_candidate_status
 
 router = APIRouter()
 
@@ -67,6 +68,7 @@ class DecisionRead(BaseModel):
     decided_by_name: str
     evidence_snapshot: list[dict[str, Any]]
     created_at: datetime
+    letter: LetterRead | None = Field(default=None, description="What the candidate was shown, and their answer")
 
 
 class ReviewSummary(BaseModel):
@@ -211,7 +213,8 @@ async def get_review(
     application, candidate, job = await _load(db, tenant_id, application_id)
     evidence = await _evidence(db, application_id)
     decisions = await db.execute(
-        select(HiringDecision)
+        select(HiringDecision, DecisionLetter)
+        .outerjoin(DecisionLetter, DecisionLetter.decision_id == HiringDecision.id)
         .where(HiringDecision.application_id == application_id)
         .order_by(HiringDecision.created_at.desc())
     )
@@ -222,7 +225,10 @@ async def get_review(
         can_decide=_may_decide(user),
         criteria=_reviewed(job, evidence),
         evidence=[EvidenceRead.model_validate(e) for e in evidence],
-        decisions=[DecisionRead.model_validate(d) for d in decisions.scalars()],
+        decisions=[
+            DecisionRead.model_validate(d).model_copy(update={"letter": LetterRead.model_validate(letter) if letter else None})
+            for d, letter in decisions.tuples()
+        ],
     )
 
 

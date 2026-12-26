@@ -22,6 +22,7 @@ import type {
   CandidateTypes,
   ResumeTypes,
   GuideTypes,
+  LetterTypes,
   ShareTypes,
   JobTypes,
   InterviewTypes,
@@ -561,6 +562,18 @@ class APIClient {
         body: JSON.stringify({ questions, accept_warnings: acceptWarnings }),
       }),
     discard: (id: string) => this.request<void>(`/interview-guides/${id}`, { method: 'DELETE' }),
+  };
+
+  letters = {
+    create: (decisionId: string) =>
+      this.request<LetterTypes.Letter & { code: string }>('/decision-letters', { method: 'POST', body: JSON.stringify({ decision_id: decisionId }) }),
+    revoke: (id: string) => this.request<LetterTypes.Letter>(`/decision-letters/${id}/revoke`, { method: 'POST' }),
+    reply: (id: string, reply: string) =>
+      this.request<LetterTypes.Letter>(`/decision-letters/${id}/reply`, { method: 'POST', body: JSON.stringify({ reply }) }),
+    /** The next two need no account, only the code. */
+    open: (code: string) => this.request<LetterTypes.Open>('/decision-letters/open', { method: 'POST', body: JSON.stringify({ code }) }),
+    answer: (code: string, answer: string) =>
+      this.request<LetterTypes.Open>('/decision-letters/answer', { method: 'POST', body: JSON.stringify({ code, answer }) }),
   };
 
   shares = {

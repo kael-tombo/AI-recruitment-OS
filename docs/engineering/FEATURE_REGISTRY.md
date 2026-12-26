@@ -23,7 +23,7 @@ Only `verified` and `pilot` may be advertised as available.
 | HIRE-002 | Structured interviews and notes | implemented | Not verified |
 | INTERVIEW-001 | Interview guide for a job: drafted by AI or by hand, approved by a named person | implemented | `apps/interview_guide_service`, migration 0008, `tests/test_interview_guides.py`, `guides-and-sharing.spec.ts`. The AI draft ran against a stand-in only, never a real model. Production refuses it (ADR 0013) |
 | HIRE-003 | Evidence for each criterion and a decision a person records | implemented | `apps/review_service`, migration 0006, `tests/test_review.py`. An offer, hire or rejection is refused (409) without a decision and a reason. The record cannot be edited; deleting the candidate, application or job erases it. The status shown for a candidate follows the decision and cannot be set to offer, hired or rejected by hand |
-| HIRE-005 | A candidate sees and appeals a decision | planned | Not found in code |
+| HIRE-005 | A candidate reads a recorded decision, answers once and gets a named reply | implemented | `apps/decision_letter_service`, migration 0010, `tests/test_decision_letters.py`, `decision-letters.spec.ts`. The employer opens it by hand; AIROS sends no message. Not tested with people |
 | JOBS-001 | Public job board | implemented | `/jobs`; anonymous visitors get 401 from the job API, so the list is not public yet |
 | HIRE-004 | Online application from the public job page | planned | No public endpoint. The form is not routed; the page says applications are not open |
 | JOBS-002 | Source provenance, freshness, salary/sponsorship transparency | planned | Source fields not confirmed in schema |

@@ -8,6 +8,7 @@ import { ALL_STAGES, needsDecision, SOURCE, STAGE } from '@/lib/applications';
 import { api } from '@/services/api/client';
 import type { ApplicationTypes } from '@/services/api/types';
 import { useLocaleStore } from '@/stores/locale-choice';
+import { DecisionLetter } from './letter';
 
 type Stage = ApplicationTypes.Stage;
 type Props = { review: ApplicationTypes.Detail; gaps: string[]; initial?: Stage; onDecided: () => Promise<void> };
@@ -68,7 +69,7 @@ export function DecisionForm({ review, gaps, initial, onDecided }: Props) {
           <label className="block">
             <span className="font-semibold">{text({ en: 'Your reason', fr: 'Votre raison' })}</span>
             <span className="mt-0.5 block text-[0.95rem] text-site-muted">
-              {text({ en: 'At least 20 characters. Write what you would tell this person.', fr: 'Au moins 20 caractères. Écrivez ce que vous diriez à cette personne.' })}
+              {text({ en: 'At least 20 characters. Write what you would tell this person: you can let them read it.', fr: 'Au moins 20 caractères. Écrivez ce que vous diriez à cette personne : vous pourrez la lui montrer.' })}
             </span>
             <textarea name="reason" required minLength={20} maxLength={4000} rows={5} className={`${FIELD} mt-1.5 font-voice text-lg`} />
           </label>
@@ -81,7 +82,7 @@ export function DecisionForm({ review, gaps, initial, onDecided }: Props) {
   );
 }
 
-export function DecisionRecord({ decision }: { decision: ApplicationTypes.Decision }) {
+export function DecisionRecord({ decision, canDecide, onChange }: { decision: ApplicationTypes.Decision; canDecide: boolean; onChange: () => Promise<void> }) {
   const text = useText();
   const locale = useLocaleStore((state) => state.locale);
   return (
@@ -114,6 +115,7 @@ export function DecisionRecord({ decision }: { decision: ApplicationTypes.Decisi
             </dl>
           </details>
         )}
+        <DecisionLetter decision={decision} canDecide={canDecide} onChange={onChange} />
       </div>
     </li>
   );

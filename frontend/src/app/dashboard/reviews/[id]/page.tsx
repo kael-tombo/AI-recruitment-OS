@@ -96,7 +96,7 @@ export default function ReviewPage(props: { params: Promise<{ id: string }>; sea
           </h2>
           <ol className="mt-6 border-t border-site-line">
             {review.decisions.map((decision) => (
-              <DecisionRecord key={decision.id} decision={decision} />
+              <DecisionRecord key={decision.id} decision={decision} canDecide={review.can_decide} onChange={load} />
             ))}
           </ol>
         </section>

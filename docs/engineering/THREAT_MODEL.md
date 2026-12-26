@@ -17,6 +17,7 @@ required; nothing here is a compliance certification.
 | PII in logs | Medium | Structured logging | Not verified for raw payload logging |
 | Fabricated public claims | Medium (trust/legal) | Landing page rewritten | Other public pages not audited |
 | A share code reaches someone it was not meant for | Medium | Code stored as a hash, an end date, employer account needed, every opening shown to the owner, revocable at once | The recipient is a note, not checked. A reader can copy what they saw |
+| A decision link reaches the wrong person | High | Code stored as a hash and kept out of addresses, an end date, tries limited per network address, closed at once by the employer | Whoever has the link reads the page. Free text can name another person |
 | An AI interview guide asks an unlawful question | High (legal) | Word rules warn, a named person approves, warnings accepted are in the audit log | Word rules miss things and cover English and French only |
 
 ## Invariants to enforce

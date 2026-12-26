@@ -26,6 +26,8 @@ EXPECTED_PUBLIC = {
     "GET /api/v1/billing/plans/{plan_id}",
     "POST /api/v1/billing/webhook",
     "POST /api/v1/contact",
+    "POST /api/v1/decision-letters/open",
+    "POST /api/v1/decision-letters/answer",
     "POST /api/v1/brain/webhook",
 }
 

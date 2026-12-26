@@ -124,6 +124,34 @@ class HiringDecision(SQLModel, table=True):
     created_at: datetime = Field(default_factory=_now, index=True)
 
 
+class DecisionLetter(SQLModel, table=True):
+    """A decision opened for the person it is about, and what they answered.
+
+    At most one for each decision. It points at the record and copies none of it.
+    """
+
+    __tablename__ = "decision_letters"
+
+    id: str = Field(default_factory=lambda: str(uuid.uuid4()), primary_key=True)
+    tenant_id: str = Field(index=True)
+    decision_id: str = Field(
+        sa_column=Column(String, ForeignKey("hiring_decisions.id", ondelete="CASCADE"), nullable=False, unique=True)
+    )
+    created_by: str
+    #: SHA-256 of the code. The code itself is shown once and never stored.
+    code_hash: str = Field(max_length=64, unique=True)
+    created_at: datetime = Field(default_factory=_now)
+    expires_at: datetime
+    revoked_at: datetime | None = None
+    first_opened_at: datetime | None = None
+
+    answer: str | None = Field(default=None, sa_column=Column(Text, nullable=True))
+    answered_at: datetime | None = None
+    reply: str | None = Field(default=None, sa_column=Column(Text, nullable=True))
+    replied_by_name: str | None = None
+    replied_at: datetime | None = None
+
+
 async def erase_applications(db: AsyncSession, tenant_id: str, *conditions: Any) -> None:
     """Erase applications with everything written about them, and update the status of the people. Does not commit."""
     found = await db.execute(select(Application.id, Application.candidate_id).where(Application.tenant_id == tenant_id, *conditions))
@@ -131,6 +159,8 @@ async def erase_applications(db: AsyncSession, tenant_id: str, *conditions: Any)
     if not people:
         return
     ids = list(people)
+    decisions = select(HiringDecision.id).where(HiringDecision.application_id.in_(ids))
+    await db.execute(delete(DecisionLetter).where(DecisionLetter.decision_id.in_(decisions)))
     for table in (ApplicationEvidence, HiringDecision):
         await db.execute(delete(table).where(table.application_id.in_(ids)))
     await db.execute(delete(Application).where(Application.id.in_(ids)))

@@ -279,10 +279,10 @@
         {
           "id": "appeal",
           "name": {
-            "en": "Appeal a decision",
-            "fr": "Recours contre une décision"
+            "en": "Candidates read and answer a decision",
+            "fr": "Les personnes lisent une décision et y répondent"
           },
-          "status": "planned"
+          "status": "in_development"
         }
       ]
     },

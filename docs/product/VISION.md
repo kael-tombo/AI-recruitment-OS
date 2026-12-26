@@ -22,10 +22,10 @@ AIROS can hold that answer once, with its evidence, under the person's control.
 | 3. Share | Who may see it, and until when? | Passport | Codes with an end date, in development |
 | 4. Observe | What was shown, in the same way for everyone? | Interview, Assess | Approved guides, in development. Work samples are blocked by the runner |
 | 5. Decide | Who decided, on which evidence, and why? | Hire, Trust | Decision record, in development |
-| 6. Return | What does the person keep? | Passport | Not built |
+| 6. Return | What does the person learn and keep? | Hire, Passport | They read the decision and answer, in development. Keeping an observation is not built |
 | 7. Grow | What is missing for the next role? | Learn, Workforce | Not built |
 
-Steps 1 to 5 now connect. Steps 6 and 7 make it more than hiring software: the
+Steps 1 to 5 now connect, and step 6 has started. Steps 6 and 7 make it more than hiring software: the
 evidence goes back to the person, and becomes the start of the next step.
 
 ## What AI does, and what it does not
@@ -48,7 +48,7 @@ Each horizon starts only when the one before it is proven with real people.
   admin of an employer (backlog 19), a privacy review (backlog 14).
 
 ### Horizon 2: give the evidence back
-- A candidate sees the decision, its reason and the evidence, and can answer (HIRE-005).
+- A candidate sees the decision, its reason and the evidence, and can answer (HIRE-005): built, not tested with people.
 - With both sides' agreement, an observation from an interview becomes an entry in
   the person's Passport, naming who observed it.
 - Interview practice on the candidate's side, from public criteria only.

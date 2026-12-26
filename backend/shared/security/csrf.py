@@ -30,6 +30,8 @@ class CSRFMiddleware(BaseHTTPMiddleware):
             "/api/v1/brain/webhook",
             # No session is involved, so there is nothing to forge. Rate limited.
             "/api/v1/contact",
+            "/api/v1/decision-letters/open",
+            "/api/v1/decision-letters/answer",
         ]
 
     async def dispatch(self, request: Request, call_next):

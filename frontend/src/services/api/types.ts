@@ -701,6 +701,7 @@ export namespace ApplicationTypes {
     decided_by_name: string;
     evidence_snapshot: { criterion: string; evidence: { source: Source; supports: boolean; excerpt: string; author: string }[] }[];
     created_at: ISODateString;
+    letter: LetterTypes.Letter | null;
   }
 
   export interface Detail extends Summary {
@@ -714,6 +715,39 @@ export namespace ApplicationTypes {
 
   export type EvidenceCreate = Pick<Evidence, 'criterion' | 'source' | 'supports' | 'excerpt'>;
   export type DecisionCreate = Pick<Decision, 'from_stage' | 'to_stage' | 'reason'>;
+}
+
+export namespace LetterTypes {
+  interface Conversation {
+    expires_at: ISODateString;
+    answer: string | null;
+    answered_at: ISODateString | null;
+    reply: string | null;
+    replied_by_name: string | null;
+    replied_at: ISODateString | null;
+  }
+
+  /** What the workspace sees. */
+  export interface Letter extends Conversation {
+    id: UUID;
+    created_at: ISODateString;
+    revoked_at: ISODateString | null;
+    first_opened_at: ISODateString | null;
+  }
+
+  /** What the candidate sees. */
+  export interface Open extends Conversation {
+    candidate_name: string;
+    workspace_name: string | null;
+    job_title: string;
+    outcome: ApplicationTypes.Stage;
+    decided_at: ISODateString;
+    decided_by_name: string;
+    reason: string;
+    /** A reference has no excerpt. */
+    criteria: { criterion: string; evidence: { source: ApplicationTypes.Source; supports: boolean; excerpt: string | null }[] }[];
+    replaced: boolean;
+  }
 }
 
 export namespace GuideTypes {

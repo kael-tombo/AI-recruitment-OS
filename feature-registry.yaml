@@ -86,7 +86,7 @@ products:
       - { id: evidence-review, name: { en: "Evidence for each criterion", fr: "Preuves pour chaque critère" }, status: in_development }
       - { id: shared, name: { en: "Shared with us", fr: "Partagé avec nous" }, status: in_development, route: /dashboard/shared, roles: [staff] }
       - { id: decision-record, name: { en: "Decision record", fr: "Trace des décisions" }, status: in_development }
-      - { id: appeal, name: { en: "Appeal a decision", fr: "Recours contre une décision" }, status: planned }
+      - { id: appeal, name: { en: "Candidates read and answer a decision", fr: "Les personnes lisent une décision et y répondent" }, status: in_development }
 
   - id: assess
     name: AIROS Assess
