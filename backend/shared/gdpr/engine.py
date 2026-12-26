@@ -31,7 +31,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from shared.core.models.audit_log import AuditLog
 from shared.core.models.candidate_activity import CandidateActivity
 from shared.core.models.claim_share import ClaimShare, ClaimShareView
-from shared.core.models.compliance import ConsentRecord
+from shared.core.models.api_key import ApiKey as UserApiKey
+from shared.core.models.compliance import AuditEntry, ConsentRecord
+from shared.core.models.conversation import Conversation as AssistantConversation
+from shared.core.models.conversation import ConversationMessage as AssistantMessage
 from shared.core.models.identity import APIKey, Credential, Session, User, UserStatus
 from shared.core.models.notification import Notification
 from shared.core.models.notification_preference import (
@@ -214,6 +217,38 @@ async def export_user_data(
     }
 
 
+async def _erase_private_rows(db: AsyncSession, user_id: str, tenant_id: str) -> None:
+    """What only this account could read, and what the audit trail knows about the person.
+
+    The trail keeps the action and its date. The email, the network address, the
+    browser and the details go.
+    """
+    chats = select(AssistantConversation.id).where(
+        AssistantConversation.user_id == user_id, AssistantConversation.tenant_id == tenant_id
+    )
+    await db.execute(delete(AssistantMessage).where(AssistantMessage.conversation_id.in_(chats)))
+    await db.execute(
+        delete(AssistantConversation).where(
+            AssistantConversation.user_id == user_id, AssistantConversation.tenant_id == tenant_id
+        )
+    )
+    await db.execute(delete(UserApiKey).where(UserApiKey.user_id == user_id, UserApiKey.tenant_id == tenant_id))
+    await db.execute(
+        update(AuditEntry)
+        .where(AuditEntry.actor_id == user_id, AuditEntry.tenant_id == tenant_id)
+        .values(actor_id=None, actor_email=None, ip_address=None, user_agent=None)
+    )
+    await db.execute(
+        update(AuditLog)
+        .where(AuditLog.user_id == user_id, AuditLog.tenant_id == tenant_id)
+        .values(user_id=None, ip_address=None, user_agent=None)
+    )
+    for model, nothing in ((AuditEntry, "{}"), (AuditLog, {})):
+        await db.execute(
+            update(model).where(model.resource_id == user_id, model.tenant_id == tenant_id).values(details=nothing)
+        )
+
+
 async def _erase_resumes_and_shares(db: AsyncSession, user_id: str, tenant_id: str) -> None:
     """Resumes, claims, shares, and this person's name in other people's lists of readers.
 
@@ -258,7 +293,8 @@ async def anonymize_user(
     * ``status``         → ``INACTIVE``
     * ``deactivated_at`` → now
     * notification channels: ``address`` → SHA-256 hash of original
-    * resumes, claims and shares → deleted
+    * resumes, claims, shares and assistant chats → deleted
+    * audit trail → the person, email, address and browser removed
     """
     user = await _load_user(db, user_id, tenant_id)
     if user is None:
@@ -310,6 +346,7 @@ async def anonymize_user(
         .values(revoked_at=now)
     )
 
+    await _erase_private_rows(db, user_id, tenant_id)
     await _erase_resumes_and_shares(db, user_id, tenant_id)
 
     await db.flush()
@@ -331,8 +368,9 @@ async def delete_user_data(
     2. Notifications, notification preferences, notification channels.
     3. Search history, candidate activities.
     4. Consent records keyed on this user_id.
-    5. Audit log rows are NOT deleted — instead the ``user_id`` field is
-       set to ``NULL`` so the audit trail survives erasure (a regulatory
+    5. Audit rows (both tables) are NOT deleted — instead the person, their
+       email, address, browser and the details are removed
+       so the audit trail survives erasure (a regulatory
        requirement that overrides Art. 17 for security-relevant logs).
     6. Resumes with their claims, and shares with their list of readers.
     7. Finally, the ``User`` row itself.
@@ -388,13 +426,7 @@ async def delete_user_data(
         )
     )
 
-    # Preserve audit log integrity — scrub the user_id but keep the row.
-    await db.execute(
-        update(AuditLog)
-        .where(AuditLog.user_id == user_id, AuditLog.tenant_id == tenant_id)
-        .values(user_id=None)
-    )
-
+    await _erase_private_rows(db, user_id, tenant_id)
     await _erase_resumes_and_shares(db, user_id, tenant_id)
 
     await db.delete(user)

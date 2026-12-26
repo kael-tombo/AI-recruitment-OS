@@ -63,6 +63,7 @@ from shared.webhooks import safe_dispatch_event
 from shared.scoring.engine import score_candidate as _engine_score_candidate
 from shared.tenants import require_room
 from shared.files import storage as file_storage
+from shared.gdpr.candidate import erase_candidate
 from shared.files.parser import (
     UnreadableDocument,
     detect_content_type,
@@ -750,7 +751,7 @@ async def delete_candidate(
     candidate_id: str,
     db: AsyncSession = Depends(get_db_dependency),
     tenant_id: str = Depends(require_tenant),
-    user: dict = Depends(require_user),
+    user: dict = Depends(require_member),
     _rl: None = Depends(candidate_write_rate),
 ):
     result = await db.execute(
@@ -760,9 +761,7 @@ async def delete_candidate(
     if not candidate:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Candidate not found")
 
-    await erase_applications(db, tenant_id, PipelineApplication.candidate_id == candidate_id)
-    await db.delete(candidate)
-    await db.flush()
+    await erase_candidate(db, candidate)
     await audit(
         db,
         tenant_id=tenant_id,
@@ -2199,9 +2198,10 @@ async def merge_candidates_endpoint(
     db.add(primary)
 
     # ── Delete the secondary ───────────────────────────────────────────
+    # What did not move, such as its profile and skills, goes with it.
     secondary_id = secondary.id
-    await db.delete(secondary)
     await db.flush()
+    await erase_candidate(db, secondary)
 
     # ── Audit + activity log ───────────────────────────────────────────
     await audit(

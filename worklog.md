@@ -919,3 +919,25 @@ first-time visitors were refused for a missing CSRF cookie; fixed.
 A second real guide run, `run_cddd37d79273481e9377111f217f1355`, gave no draft: the
 allowance was spent again and the third model was unavailable. AIROS did show the
 platform's real retry time. Backlog item 26 stays open.
+
+## Batch 27 — Erasing a person, with proof — 2026-12-26
+
+Backlog 14. `docs/engineering/PRIVACY_REVIEW.md` lists what is kept, what erasure does
+and what is still open. A data request answered "completed" after emptying six fields;
+interviews, messages, evidence, decisions and the resume file stayed. Every path that
+removes a candidate now uses `shared/gdpr/candidate.py`. Erasing an account also
+removes its assistant chats, its personal API keys, and its email address in the audit trail.
+
+`tests/test_candidate_erasure.py` fills every table that leads to a candidate, erases,
+and searches the whole database. With one table left out of the code, it failed and
+named that table.
+
+| Check | Result |
+| --- | --- |
+| 44 related test files, migrated Postgres 17 | 1187 passed, 1 skipped, 3 failed |
+| The files with failures, and the erasure and bulk tests, after the fix | passed |
+| ruff (CI rules) | passed |
+| Full suite and browser tests | not run locally: Docker was down. Left to GitHub CI |
+
+Limits: copies in CENTRAL-BRAIN, backups, sent email and webhook receivers are not
+reached. Nothing has a time limit. Erasing also removes the decision record.

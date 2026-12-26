@@ -255,7 +255,7 @@ async def test_gdpr_export_unknown_candidate(app_and_client, tenant_with_user):
 
 
 @pytest.mark.asyncio
-async def test_gdpr_deletion_anonymises_pii(app_and_client, tenant_with_user, session_factory):
+async def test_gdpr_deletion_erases_the_candidate(app_and_client, tenant_with_user, session_factory):
     _, c = app_and_client
     tok = _token(tenant_with_user["user_id"], tenant_with_user["tenant_id"])
     headers = {"Authorization": f"Bearer {tok}"}
@@ -272,15 +272,20 @@ async def test_gdpr_deletion_anonymises_pii(app_and_client, tenant_with_user, se
     assert "email" in body["anonymized_fields"]
     assert "phone" in body["anonymized_fields"]
 
-    # Read back from DB — PII must be gone
     from sqlalchemy import select
     async with session_factory() as s:
-        cand = (await s.execute(select(Candidate).where(Candidate.id == "c1"))).scalar_one()
-        assert cand.full_name.startswith("anonymised-")
-        assert cand.email.endswith("@deleted.invalid")
-        assert cand.phone is None
-        assert cand.location is None
-        assert cand.linkedin_url is None
+        assert (await s.execute(select(Candidate).where(Candidate.id == "c1"))).scalar_one_or_none() is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("role", ["candidate", "interviewer", "recruiter"])
+async def test_only_an_admin_erases_a_candidate(app_and_client, tenant_with_user, session_factory, role):
+    _, c = app_and_client
+    token = create_access_token({"sub": "x", "email": "x@x.com", "role": role, "tenant_id": tenant_with_user["tenant_id"]})
+    r = await c.post("/data-deletion", headers={"Authorization": f"Bearer {token}"}, json={"candidate_id": "c1", "confirm": True})
+    assert r.status_code == 403
+    async with session_factory() as s:
+        assert await s.get(Candidate, "c1") is not None
 
 
 @pytest.mark.asyncio

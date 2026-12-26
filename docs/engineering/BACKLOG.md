@@ -18,7 +18,7 @@ met. Status words: planned, in progress, verified, blocked.
 | 11 | Remove dev routes from the production build | — | none | G1 | verified |
 | 12 | Interview evidence: consented transcription and evidence-linked summary | PP-012 | 1 | G7 | planned |
 | 13 | Opportunity ingestion with source, freshness and duplicate rules | PP-004 | none | G7 | planned |
-| 14 | Privacy review of the resume slice and a deletion proof | PP-016 | 1 | G8 | planned |
+| 14 | Privacy review of the resume slice and a deletion proof | PP-016 | 1 | G8 | done in code: `PRIVACY_REVIEW.md`, `tests/test_candidate_erasure.py`. Not read by a lawyer; its open gaps stay open |
 | 15 | Design-partner pilot: measure time per application and reviewer agreement | PP-002 | 3, 13 | G8 | planned |
 | 16 | Review existing accounts in tenant `default`: role, and a tenant for each person | PP-016 | owner decision | G1 | planned |
 | 17 | Withhold chat "schedule interview" and the fixed interview-coach questions | PP-016 | none | G3 | done |
@@ -29,8 +29,10 @@ met. Status words: planned, in progress, verified, blocked.
 | 23 | Make a suspended workspace lose access | — | 9 | G4 | done |
 | 24 | A screen where the operator suspends a workspace and sets its plan; close open sockets | — | 23 | G4 | done |
 | 25 | Withhold the other invented API answers: enrichment status, interview feedback score, compliance report and checks. Then search every router for more | PP-016 | none | G3 | done; also job analytics and AI screening |
-| 26 | Draft one interview guide with a real model and record the run id | PP-012 | 1 | G2 | planned |
+| 26 | Draft one interview guide with a real model and record the run id | PP-012 | 1 | G2 | tried twice on 2026-12-26, no draft: the free allowance was spent both times |
 | 27 | Show a candidate the decision, its reason and its evidence, and let them answer (HIRE-005) | PP-005, PP-016 | none: a link needs no account | G7 | done, not tested with people |
+| 28 | Export everything AIROS keeps about a candidate, not only the record and the profile | PP-016 | 14 | G8 | planned |
+| 29 | A person erases their own account from a screen | PP-016 | 14 | G8 | planned |
 | 21 | Delete one run on the platform side, then close ADR 0013 | PP-016 | platform repository owner | G8 | blocked |
 
 ## Rules
